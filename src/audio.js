@@ -4,8 +4,10 @@ import { clamp, rand, choose } from './util.js';
 
 class Sfx {
   constructor() {
-    this.ctx = null; this.master = null; this.noiseBuf = null; this.volume = 0.55;
+    this.ctx = null; this.master = null; this.direct = null; this.musicGain = null; this.noiseBuf = null;
+    this.volume = 0.72; this.musicVolume = 0.45;
     this.listenerPos = new THREE.Vector3(); this.listenerRight = new THREE.Vector3(1, 0, 0);
+    this._lastTapMs = 0;
   }
   init() {
     if (this.ctx) return;
@@ -19,7 +21,22 @@ class Sfx {
     const len = ctx.sampleRate * 2; this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   }
-  resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+  resume() {
+    if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+      try { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ }
+    }
+  }
+  setSfxVolume(v) {
+    this.volume = clamp(Number.isFinite(v) ? v : 0.72, 0, 1);
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
+    if (this.ctx && this.direct) this.direct.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
+  }
+  setMusicVolume(v) {
+    this.musicVolume = clamp(Number.isFinite(v) ? v : 0.45, 0, 1);
+    if (this.ctx && this.musicGain && this._mus) {
+      this.musicGain.gain.setTargetAtTime(0.11 * this.musicVolume, this.ctx.currentTime, 0.05);
+    }
+  }
   setListener(pos, right) { this.listenerPos.copy(pos); this.listenerRight.copy(right); }
   _out(pos, base = 1) {
     const ctx = this.ctx; const g = ctx.createGain(); let vol = base;
@@ -253,7 +270,16 @@ class Sfx {
   reelLoop(on) {
     if (!this.ctx) return;
     if (on && !this._reel) { const ctx = this.ctx; const o = ctx.createBufferSource(); o.buffer = this.noiseBuf; o.loop = true; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380; f.Q.value = 0.7; const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.setTargetAtTime(0.05, ctx.currentTime, 0.12); o.connect(f); f.connect(g); g.connect(this.master); o.start(); this._reel = { o, g }; }
-    else if (!on && this._reel) { const r = this._reel; this._reel = null; r.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); r.o.stop(this.ctx.currentTime + 0.3); }
+    else if (!on && this._reel) { const r = this._reel; this._reel = null; r.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); try { r.o.stop(this.ctx.currentTime + 0.3); } catch (e) { /* already stopped */ } }
+  }
+  uiTap(pitch = 1) {
+    if (!this.ctx || this.volume <= 0.005) return;
+    const now = performance.now();
+    if (now - this._lastTapMs < 28) return;
+    this._lastTapMs = now;
+    const p = clamp(pitch, 0.6, 1.8);
+    this.noise({ dur: 0.018, gain: 0.08, type: 'bandpass', freq: 2400 * p, q: 2.2 });
+    this.tone({ freq: 520 * p, freqEnd: 280 * p, dur: 0.025, gain: 0.05, type: 'triangle' });
   }
   footstep(speedFrac = 1) { this.noise({ dur: 0.07, gain: 0.12 * speedFrac, type: 'lowpass', freq: rand(400, 800) }); }
   jump() { this.tone({ freq: 260, freqEnd: 480, dur: 0.1, gain: 0.1, type: 'triangle' }); this.noise({ dur: 0.05, gain: 0.1, type: 'lowpass', freq: 600 }); }
@@ -264,8 +290,22 @@ class Sfx {
   dash() { this.noise({ dur: 0.25, gain: 0.3, type: 'bandpass', freq: 800, freqEnd: 2500, q: 1 }); }
   hurt() { this.tone({ freq: 200, freqEnd: 90, dur: 0.2, gain: 0.35, type: 'sawtooth' }); this.noise({ dur: 0.12, gain: 0.3, type: 'lowpass', freq: 500 }); }
   death() { this.tone({ freq: 220, freqEnd: 30, dur: 1.2, gain: 0.4, type: 'sawtooth' }); this.noise({ dur: 0.8, gain: 0.35, type: 'lowpass', freq: 800, freqEnd: 80 }); }
-  hitEnemy(pos) { this.noise({ dur: 0.06, gain: 0.3, type: 'lowpass', freq: 900, pos }); this.tone({ freq: rand(200, 260), freqEnd: 120, dur: 0.1, gain: 0.15, type: 'square', pos }); }
-  headshot(pos) { this.noise({ dur: 0.05, gain: 0.5, type: 'highpass', freq: 3000, pos }); this.tone({ freq: 1500, freqEnd: 500, dur: 0.09, gain: 0.2, type: 'triangle', pos }); }
+  hitmarkerTick(crit = false) {
+    // Crisp CODM/BGMI-style tactile hit tick layered on the direct bus so it always reads through combat audio
+    this.noise({ dur: 0.022, gain: crit ? 0.28 : 0.18, type: 'highpass', freq: crit ? 3800 : 2800 });
+    this.tone({ freq: crit ? 2250 : 1450, freqEnd: crit ? 1680 : 980, dur: crit ? 0.055 : 0.032, gain: crit ? 0.16 : 0.09, type: 'triangle', out: this.direct });
+  }
+  hitEnemy(pos) {
+    this.noise({ dur: 0.06, gain: 0.3, type: 'lowpass', freq: 900, pos });
+    this.tone({ freq: rand(200, 260), freqEnd: 120, dur: 0.1, gain: 0.15, type: 'square', pos });
+    this.hitmarkerTick(false);
+  }
+  headshot(pos) {
+    this.noise({ dur: 0.05, gain: 0.52, type: 'highpass', freq: 3200, pos });
+    this.tone({ freq: 1620, freqEnd: 620, dur: 0.1, gain: 0.22, type: 'triangle', pos });
+    this.tone({ freq: 2940, freqEnd: 2480, dur: 0.09, gain: 0.11, type: 'sine', out: this.direct });
+    this.hitmarkerTick(true);
+  }
   // a kill: a short two-note ping over a thump, the kind of sound you want to hear again
   kill(strong = false) { this.tone({ freq: 880, freqEnd: 880, dur: 0.07, gain: 0.22, type: 'square' }); this.tone({ freq: 1320, freqEnd: 1320, dur: 0.16, gain: 0.2, type: 'square', delay: 0.07 }); this.tone({ freq: 140, freqEnd: 50, dur: 0.16, gain: strong ? 0.6 : 0.35, type: 'sine' }); if (strong) this.tone({ freq: 1760, dur: 0.22, gain: 0.12, type: 'triangle', delay: 0.14 }); }
   enemyDie(pos) {
@@ -321,7 +361,7 @@ class Sfx {
   // ---------- music: an 8-bit theme, two pulse voices, a triangle bass, an arpeggio and drums ----------
   musicOn(on) {
     if (!this.ctx) return;
-    if (on && !this._mus) { this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0.05; this.musicGain.connect(this.master); this._mus = { step: 0, next: this.ctx.currentTime + 0.1, timer: setInterval(() => this._musicTick(), 100) }; }
+    if (on && !this._mus) { this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0.11 * this.musicVolume; this.musicGain.connect(this.master); this._mus = { step: 0, next: this.ctx.currentTime + 0.1, timer: setInterval(() => this._musicTick(), 100) }; }
     else if (!on && this._mus) { clearInterval(this._mus.timer); this._mus = null; if (this.musicGain) this.musicGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
   }
   get musicPlaying() { return !!this._mus; }

@@ -46,12 +46,17 @@ class VoxelSmoke {
     const c = this.mesh.instanceColor.array;
     for (let i = 0; i < n; i++) {
       const s = L[i], k = 1 - s.life / s.max;
-      const size = s.size * (1 + (s.grow - 1) * Math.min(1, k * 1.8)) * (k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1);
-      const q = Math.max(0.05, size) * (1 + 0.08 * Math.sin(s.seed + k * 9.0));
-      _v.copy(s.p); _s.set(q, q * 0.9, q); _q.setFromAxisAngle(_YAX, s.seed); _m.compose(_v, _q, _s); this.mesh.setMatrixAt(i, _m);
+      const birth = Math.min(1, k / 0.14);
+      const birthE = birth * birth * (3 - 2 * birth);
+      const fade = k > 0.68 ? 1 - (k - 0.68) / 0.32 : 1;
+      const fadeE = fade * fade * (3 - 2 * fade);
+      const swell = 1 - Math.pow(1 - Math.min(1, k * 1.45), 3);
+      const size = s.size * (0.45 + 0.55 * birthE) * (1 + (s.grow - 1) * swell) * fadeE;
+      const q = Math.max(0.03, size) * (1 + 0.06 * Math.sin(s.seed + k * 7.5));
+      _v.copy(s.p); _s.set(q, q * 0.88, q); _q.setFromAxisAngle(_YAX, s.seed + k * 0.9); _m.compose(_v, _q, _s); this.mesh.setMatrixAt(i, _m);
       // colour over life: hot glow first, then smoke (lit)
       let ink = INK.SMOKE, fill = 0;
-      if (s.arcane && k < 0.35) { ink = k < 0.15 ? INK.ARCANE : INK.PINK; fill = 1; }
+      if (s.arcane && k < 0.38) { ink = k < 0.16 ? INK.ARCANE : INK.PINK; fill = 1; }
       else if (s.hot > 0 && k < s.hot) { ink = k < s.hot * 0.4 ? INK.FIRE : k < s.hot * 0.75 ? INK.ORANGE : INK.RED; fill = 1; }
       // (dark smoke keeps the grey smoke colour: iron black reads as blue in the soft light)
       c[i * 3] = ink; c[i * 3 + 1] = fill; c[i * 3 + 2] = 0;
@@ -179,7 +184,7 @@ export class SpellFX {
     this.ctx = ctx; const scene = ctx.scene;
     this.smoke = new VoxelSmoke(scene);
     this.bolts = new Ribbons(scene, INK.BOLT); this.arcs = new Ribbons(scene, INK.ARCANE, 600);
-    this.boltList = [];          // { pts, w, life } lightning that lingers a few frames
+    this.boltList = [];          // { pts, w, life, maxLife } lightning that lingers a few frames
     this.rings = [];             // shockwave rings
     // a shockwave: a thin glowing band on the ground and a short wall of light, both stay thin at any size
     this.ringGeo = new THREE.RingGeometry(0.965, 1.0, 96, 1); this.ringGeo.rotateX(-Math.PI / 2);
@@ -193,11 +198,11 @@ export class SpellFX {
   add(actor) { this.actors.push(actor); return actor; }
   // lightning that stays on screen for `life` seconds, re-jagged each time it is added
   bolt(a, b, w = 0.05, life = 0.06, jag = 0.5, branches = 2) {
-    const pts = boltPoints(a, b, jag, 5); this.boltList.push({ pts, w, life });
+    const pts = boltPoints(a, b, jag, 5); this.boltList.push({ pts, w, life, maxLife: Math.max(0.01, life) });
     for (let i = 0; i < branches; i++) {
       const at = pts[Math.floor(rand(0.2, 0.8) * pts.length)]; const len = Math.min(2.5, a.distanceTo(b) * rand(0.12, 0.28));
       _v.subVectors(b, a).normalize().add(_v2.set(rand(-1, 1), rand(-1, 1), rand(-1, 1))).normalize().multiplyScalar(len).add(at);
-      this.boltList.push({ pts: boltPoints(at, _v.clone(), 0.6, 3), w: w * 0.5, life });
+      this.boltList.push({ pts: boltPoints(at, _v.clone(), 0.6, 3), w: w * 0.5, life, maxLife: Math.max(0.01, life) });
     }
   }
   ring(pos, radius, dur = 0.45) {
@@ -210,12 +215,19 @@ export class SpellFX {
     this.smoke.update(dt, this.time);
     for (let i = this.actors.length - 1; i >= 0; i--) { const a = this.actors[i]; if (a.update(dt) === false) { if (a.dispose) a.dispose(); this.actors.splice(i, 1); } }
     this.bolts.begin();
-    let n = 0; for (const b of this.boltList) { b.life -= dt; if (b.life <= 0) continue; this.bolts.line(b.pts, b.w, b.w * 0.6, cam); this.boltList[n++] = b; }
+    let n = 0; for (const b of this.boltList) {
+      b.life -= dt; if (b.life <= 0) continue;
+      const f = clamp(b.life / (b.maxLife || b.life), 0, 1);
+      const wf = 0.25 + 0.75 * Math.sqrt(f);
+      this.bolts.line(b.pts, b.w * wf, b.w * 0.55 * wf, cam); this.boltList[n++] = b;
+    }
     this.boltList.length = n; this.bolts.end();
     this.arcs.begin(); this.arcs.end();
     for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i]; r.t += dt; const k = r.t / r.dur;
-      const s = Math.max(0.01, r.radius * (1 - Math.pow(1 - Math.min(1, k), 3))); r.m.scale.set(s, 1, s); r.wall.scale.y = (0.6 + r.radius * 0.05) * (1 - k);
+      const r = this.rings[i]; r.t += dt; const k = Math.min(1, r.t / r.dur);
+      const s = Math.max(0.01, r.radius * (1 - Math.pow(1 - k, 4)));
+      r.m.scale.set(s, 1, s);
+      r.wall.scale.y = Math.max(0.01, (0.65 + r.radius * 0.055) * Math.sin((1 - k) * Math.PI * 0.5) * (1 - k * 0.35));
       if (k >= 1) { this.ctx.scene.remove(r.m); this.rings.splice(i, 1); }
     }
   }

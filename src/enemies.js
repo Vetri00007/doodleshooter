@@ -442,7 +442,11 @@ export class EnemyManager {
     this.ctx.effects.blood(info.point || e.center, dir, amt, { ink: this._bloodInk(e) });
     if (info.crit) audio.headshot(e.center); else audio.hitEnemy(e.center);
     this.ctx.hud.hitmarker(e.hp <= 0, info.crit);
-    if (info.source !== 'deflect') this.ctx.input.rumble(0.1, 0.3, 30);
+    if (info.source !== 'deflect') {
+      if (e.hp <= 0) this.ctx.input.haptic('kill');
+      else if (info.crit) this.ctx.input.haptic('crit');
+      else this.ctx.input.haptic('hit');
+    }
     if (e.state === 'spawn') { e.state = 'hunt'; e.root.scale.setScalar(e.T.scale); }
     if (e.T.boss && this.onBoss) this.onBoss(e);
     if (e.hp > 0 && e.soldier) this._ragHit(e, amount, info, dir, limbKey);

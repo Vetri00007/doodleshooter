@@ -22,6 +22,7 @@ import { detectLan } from './lan.js';
 import { loadSoldier, buildSoldier, soldierAsset } from './soldier.js';
 import { Grass } from './grass.js';
 import { Ivy } from './ivy.js';
+import { MobileControls, TOUCH_DEFAULTS, SENS_PRESETS, resolveTouchEnabled } from './mobile.js';
 
 const canvas = document.getElementById('c');
 const R = new InkRenderer(canvas);
@@ -110,10 +111,133 @@ let best = Number(localStorage.getItem('doodle_best') || 0);
 let musicWanted = localStorage.getItem('doodle_music') !== '0';
 let checkpoint = Number(localStorage.getItem('doodle_checkpoint') || 0);
 let myName = (localStorage.getItem('doodle_name') || '').slice(0, 14) || 'Knight' + Math.floor(Math.random() * 90 + 10);
-const settings = { sens: Number(localStorage.getItem('doodle_sens') || 100), invert: localStorage.getItem('doodle_invert') === '1', fullscreen: localStorage.getItem('doodle_fs') !== '0' };
+const CLEAVE_CHARGE_SEC = 5;
+function loadTouchSettings() {
+  const num = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : Number(v); };
+  const str = (k, d) => localStorage.getItem(k) || d;
+  const bool = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : v === '1'; };
+  return {
+    touchMode: str('doodle_touch_mode', TOUCH_DEFAULTS.mode),
+    touchPreset: str('doodle_touch_preset', TOUCH_DEFAULTS.preset),
+    touchSens: num('doodle_touch_sens', TOUCH_DEFAULTS.sens),
+    touchBlockSens: num('doodle_touch_block', TOUCH_DEFAULTS.blockSens),
+    touchFireSens: num('doodle_touch_fire', TOUCH_DEFAULTS.fireSens),
+    touchFlightSens: num('doodle_touch_flight', TOUCH_DEFAULTS.flightSens),
+    touchAccelMode: str('doodle_touch_accel_mode', TOUCH_DEFAULTS.accelMode),
+    touchAccelVal: num('doodle_touch_accel_val', TOUCH_DEFAULTS.accelVal),
+    touchAccelMult: num('doodle_touch_accel_mult', TOUCH_DEFAULTS.accelMult),
+    touchVRatio: num('doodle_touch_vratio', TOUCH_DEFAULTS.vRatio),
+    touchVBoost: num('doodle_touch_vboost', TOUCH_DEFAULTS.verticalBoost),
+    touchSmooth: bool('doodle_touch_smooth', TOUCH_DEFAULTS.smoothing),
+    smoothStrength: num('doodle_touch_smooth_str', TOUCH_DEFAULTS.smoothStrength),
+    leftFire: bool('doodle_touch_leftfire', TOUCH_DEFAULTS.leftFire),
+    fireAim: bool('doodle_touch_fireaim', TOUCH_DEFAULTS.fireAim),
+    autoSprint: bool('doodle_touch_autosprint', TOUCH_DEFAULTS.autoSprint),
+    joyMode: str('doodle_touch_joymode', TOUCH_DEFAULTS.joyMode),
+    aimAssist: str('doodle_touch_aimassist', TOUCH_DEFAULTS.aimAssist),
+    gyro: bool('doodle_touch_gyro', TOUCH_DEFAULTS.gyro),
+    gyroMode: str('doodle_touch_gyromode', TOUCH_DEFAULTS.gyroMode),
+    gyroSens: num('doodle_touch_gyrosens', TOUCH_DEFAULTS.gyroSens),
+    gyroAdsSens: num('doodle_touch_gyroads', TOUCH_DEFAULTS.gyroAdsSens),
+    hudScale: num('doodle_hud_scale', TOUCH_DEFAULTS.hudScale),
+    hudOpacity: num('doodle_hud_opacity', TOUCH_DEFAULTS.hudOpacity),
+  };
+}
+const settings = {
+  sens: Number(localStorage.getItem('doodle_sens') || 100),
+  invert: localStorage.getItem('doodle_invert') === '1',
+  fullscreen: localStorage.getItem('doodle_fs') !== '0',
+  sfxVol: localStorage.getItem('doodle_sfx_vol') == null ? 72 : Number(localStorage.getItem('doodle_sfx_vol')),
+  musicVol: localStorage.getItem('doodle_music_vol') == null ? 45 : Number(localStorage.getItem('doodle_music_vol')),
+  haptics: localStorage.getItem('doodle_haptics') !== '0',
+  hapticStrength: localStorage.getItem('doodle_haptic_str') == null ? 100 : Number(localStorage.getItem('doodle_haptic_str')),
+  ...loadTouchSettings(),
+};
+let mobile = null;
+function applyTouchPreset(presetKey) {
+  const p = SENS_PRESETS[presetKey];
+  if (!p) { settings.touchPreset = 'custom'; return; }
+  settings.touchPreset = presetKey;
+  settings.touchSens = p.sens;
+  settings.touchBlockSens = p.blockSens;
+  settings.touchFireSens = p.fireSens;
+  settings.touchFlightSens = p.flightSens;
+  settings.gyroSens = p.gyroSens;
+  settings.gyroAdsSens = p.gyroAdsSens ?? p.gyroSens;
+  settings.gyroMode = p.gyroMode ?? (p.gyro ? 'always' : 'off');
+  settings.gyro = settings.gyroMode !== 'off';
+  settings.touchAccelMode = p.accelMode;
+  settings.touchAccelVal = p.accelVal ?? (p.accelMode === 'fixed' ? 0 : 90);
+  settings.touchAccelMult = p.accelMult;
+  settings.touchVRatio = p.vRatio ?? 0.78;
+  settings.touchVBoost = p.verticalBoost;
+  settings.touchSmooth = p.smoothing;
+  settings.smoothStrength = p.smoothStrength;
+}
 function applySettings() {
   input.mouseSens = 0.0022 * settings.sens / 100; input.padSensX = 3.4 * settings.sens / 100; input.padSensY = 2.6 * settings.sens / 100; input.invertY = settings.invert;
+  input.haptics = !!settings.haptics;
+  input.hapticStrength = clamp((settings.hapticStrength ?? 100) / 100, 0, 1);
+  audio.setSfxVolume(clamp((settings.sfxVol ?? 72) / 100, 0, 1));
+  audio.setMusicVolume(clamp((settings.musicVol ?? 45) / 100, 0, 1));
+  settings.gyro = settings.gyroMode !== 'off';
   localStorage.setItem('doodle_sens', String(settings.sens)); localStorage.setItem('doodle_invert', settings.invert ? '1' : '0');
+  localStorage.setItem('doodle_sfx_vol', String(settings.sfxVol));
+  localStorage.setItem('doodle_music_vol', String(settings.musicVol));
+  localStorage.setItem('doodle_haptics', settings.haptics ? '1' : '0');
+  localStorage.setItem('doodle_haptic_str', String(settings.hapticStrength));
+  localStorage.setItem('doodle_touch_mode', settings.touchMode);
+  localStorage.setItem('doodle_touch_preset', settings.touchPreset);
+  localStorage.setItem('doodle_touch_sens', String(settings.touchSens));
+  localStorage.setItem('doodle_touch_block', String(settings.touchBlockSens));
+  localStorage.setItem('doodle_touch_fire', String(settings.touchFireSens));
+  localStorage.setItem('doodle_touch_flight', String(settings.touchFlightSens));
+  localStorage.setItem('doodle_touch_accel_mode', settings.touchAccelMode);
+  localStorage.setItem('doodle_touch_accel_val', String(settings.touchAccelVal));
+  localStorage.setItem('doodle_touch_accel_mult', String(settings.touchAccelMult));
+  localStorage.setItem('doodle_touch_vratio', String(settings.touchVRatio));
+  localStorage.setItem('doodle_touch_vboost', String(settings.touchVBoost));
+  localStorage.setItem('doodle_touch_smooth', settings.touchSmooth ? '1' : '0');
+  localStorage.setItem('doodle_touch_smooth_str', String(settings.smoothStrength));
+  localStorage.setItem('doodle_touch_leftfire', settings.leftFire ? '1' : '0');
+  localStorage.setItem('doodle_touch_fireaim', settings.fireAim ? '1' : '0');
+  localStorage.setItem('doodle_touch_autosprint', settings.autoSprint ? '1' : '0');
+  localStorage.setItem('doodle_touch_joymode', settings.joyMode);
+  localStorage.setItem('doodle_touch_aimassist', settings.aimAssist);
+  localStorage.setItem('doodle_touch_gyro', settings.gyro ? '1' : '0');
+  localStorage.setItem('doodle_touch_gyromode', settings.gyroMode);
+  localStorage.setItem('doodle_touch_gyrosens', String(settings.gyroSens));
+  localStorage.setItem('doodle_touch_gyroads', String(settings.gyroAdsSens));
+  localStorage.setItem('doodle_hud_scale', String(settings.hudScale));
+  localStorage.setItem('doodle_hud_opacity', String(settings.hudOpacity));
+  if (mobile) {
+    mobile.setOptions({
+      mode: settings.touchMode,
+      preset: settings.touchPreset,
+      sens: settings.touchSens,
+      blockSens: settings.touchBlockSens,
+      fireSens: settings.touchFireSens,
+      flightSens: settings.touchFlightSens,
+      accelMode: settings.touchAccelMode,
+      accelVal: settings.touchAccelVal,
+      accelMult: settings.touchAccelMult,
+      vRatio: settings.touchVRatio,
+      verticalBoost: settings.touchVBoost,
+      smoothing: settings.touchSmooth,
+      smoothStrength: settings.smoothStrength,
+      leftFire: settings.leftFire,
+      fireAim: settings.fireAim,
+      autoSprint: settings.autoSprint,
+      joyMode: settings.joyMode,
+      aimAssist: settings.aimAssist,
+      gyro: settings.gyro,
+      gyroMode: settings.gyroMode,
+      gyroSens: settings.gyroSens,
+      gyroAdsSens: settings.gyroAdsSens,
+      hudScale: settings.hudScale,
+      hudOpacity: settings.hudOpacity,
+    });
+  }
 }
 // ---------------- game state ----------------
 const FFA_TARGET = 20, FFA_TIME = 600, RESPAWN = 2.5;
@@ -130,6 +254,48 @@ const online = () => game.mode === 'ffa';
 const enemies = ctx.enemies = new EnemyManager(ctx);
 const player = ctx.player = new Player(ctx);
 player.name = myName;
+const _aaDir = new THREE.Vector3();
+function getAimAssistFactor(mode) {
+  if (mode === 'off' || game.state !== 'play' || game.menu) return 1;
+  let best = 1;
+  const fwd = player.forward, eye = player.eye;
+  for (const e of enemies.enemies) {
+    if (!e.alive || e.state === 'spawn') continue;
+    _aaDir.subVectors(e.center, eye);
+    const dist = _aaDir.length();
+    if (dist > 36 || dist < 0.8) continue;
+    const dot = _aaDir.divideScalar(dist).dot(fwd);
+    if (dot < 0.99) continue; // outside ~8 deg cone
+    const ang = Math.acos(Math.min(1, dot));
+    const f = computeAimAssistFactor(ang, dist, mode);
+    if (f < best) best = f;
+  }
+  return best;
+}
+mobile = new MobileControls(hud.root, input, {
+  onPause: () => { if (game.menu) resume(); else { pause(); input.exitLock(); } },
+  onToggleScore: () => { if (online()) { boardToggle = !boardToggle; hud.setBoard(boardToggle && !game.menu ? boardHTML() : null); } },
+  onMusic: () => { musicWanted = !musicWanted; localStorage.setItem('doodle_music', musicWanted ? '1' : '0'); audio.musicOn(musicWanted); hud.tip(musicWanted ? 'Music on' : 'Music off', 1.4); },
+  onSelectSlot: (idx) => { if (game.state === 'play' && !game.menu && !ctx.domain.cutscene) player.switchTo(Math.min(idx, player.weapons.length - 1)); },
+  onCancelGrenade: () => { if (player.cancelGrenade) player.cancelGrenade(); },
+  onDomain: () => { if (game.state === 'play' && !game.menu && !game.focus.dash) ctx.domain.trigger(); },
+  onFullscreen: () => toggleFullscreen(),
+  onUiTap: (pitch) => { audio.init(); audio.resume(); audio.uiTap(pitch); },
+  getAimAssistFactor,
+  getPlayerState: () => ({
+    onGround: player.body.onGround,
+    hspeed: Math.hypot(player.body.vel.x, player.body.vel.z),
+    sliding: player.sliding,
+    crouching: player.crouching,
+    flying: !!player.flying,
+    blocking: player.isBlocking,
+    weaponKind: player.weapon.kind,
+  }),
+});
+const _initTouch = resolveTouchEnabled(settings.touchMode);
+mobile.setEnabled(_initTouch);
+document.documentElement.classList.toggle('touch-fs', _initTouch);
+document.body.classList.toggle('touch-fs', _initTouch);
 R.shadowExclude.push(player.rig);   // the first-person arms and weapon do not cast onto the world
 // the foot soldier's model and clips load in the background; then one is built off-screen so his
 // skinned shaders are ready before the first one walks in
@@ -142,7 +308,7 @@ const remote = new Map();      // peer id -> RemotePlayer
 const lobby = { players: new Map(), hostId: null, isPublic: true, status: '', code: '', map: null };
 const scores = new Map();      // peer id -> { name, kills, deaths }
 let screen = 'main';           // which start-screen panel is showing: main | online | lobby
-window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores };
+window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile };
 
 // anything a bullet or a blade can hit besides enemies
 ctx.targets = () => [player, ...remote.values()];
@@ -187,7 +353,9 @@ ctx.hitPlayer = (t, dmg, info) => {
   const frontHit = /^(head|torso|arm|fore)/.test(info.part || '');
   // a slash is only parried by a guard that just came up and faces you
   if (facing > 0.6 && frontHit && info.source === 'katana' && t.parryWindow) { effects.strokeBurst(info.point, INK.ORANGE, 10, 6, { life: 0.25, size: 0.04 }); audio.shieldHit(t.center); game.hitstop(0.08, 0.15); player.weapons[player.katanaIndex].cooldown = Math.max(player.weapons[player.katanaIndex].cooldown, 0.6); input.rumble(0.6, 0.3, 90); hud.tip('Blocked', 0.9); return; }
-  effects.blood(info.point, info.dir, clamp(0.4 + dmg / 80, 0.4, 1.6), { ink: INK.BLOOD }); hud.hitmarker(false, info.crit); audio.hitEnemy(t.center); t.flash();
+  effects.blood(info.point, info.dir, clamp(0.4 + dmg / 80, 0.4, 1.6), { ink: INK.BLOOD }); hud.hitmarker(false, info.crit);
+  if (info.crit) { audio.headshot(t.center); input.haptic('crit'); } else { audio.hitEnemy(t.center); input.haptic('hit'); }
+  t.flash();
   net.sendTo(t.id, 'pdmg', { amount: Math.round(dmg), from: player.center.toArray().map((v) => +v.toFixed(1)), by: net.id, crit: !!info.crit, src: info.source });
 };
 // a slash through another player's rope cuts it: their client drops the hook
@@ -695,21 +863,199 @@ function setStatus(t) { lobby.status = t; const el = hud.el.panel.querySelector(
 
 // ---------------- screens ----------------
 function settingsHTML() {
+  const showMob = mobile ? mobile.enabled || settings.touchMode !== 'off' : true;
+  const vRatioPct = Math.round((settings.touchVRatio ?? 0.78) * 100);
   return `<div class="settings" id="settings">
     <label>Mouse sensitivity <input type="range" id="setSens" min="25" max="250" step="5" value="${settings.sens}"><b id="setSensV">${settings.sens}%</b></label>
     <label><input type="checkbox" id="setInv" ${settings.invert ? 'checked' : ''}> Invert vertical look</label>
-    <label><input type="checkbox" id="setMus" ${musicWanted ? 'checked' : ''}> Music <span class="k">(M)</span></label>
-    <label><input type="checkbox" id="setFs" ${settings.fullscreen ? 'checked' : ''}> Play fullscreen <span class="k">(stops Ctrl+W and similar shortcuts closing the page)</span></label>
+    <label><input type="checkbox" id="setFs" ${settings.fullscreen ? 'checked' : ''}> Play fullscreen <span class="k">(hides browser bar)</span></label>
+    <label>Touch Controls
+      <select id="setTouchMode">
+        <option value="auto" ${settings.touchMode === 'auto' ? 'selected' : ''}>Auto (Detect)</option>
+        <option value="on" ${settings.touchMode === 'on' ? 'selected' : ''}>On (Mobile)</option>
+        <option value="off" ${settings.touchMode === 'off' ? 'selected' : ''}>Off (Desktop)</option>
+      </select>
+    </label>
+    <div class="mob-grid" id="audioSettings">
+      <div class="mob-subhead">Sound Effects &amp; Haptics</div>
+      <label>SFX Volume <input type="range" id="setSfxVol" min="0" max="100" step="5" value="${settings.sfxVol}"><b id="setSfxVolV">${settings.sfxVol}%</b></label>
+      <label>Music Volume <input type="range" id="setMusVol" min="0" max="100" step="5" value="${settings.musicVol}"><b id="setMusVolV">${settings.musicVol}%</b></label>
+      <label><input type="checkbox" id="setMus" ${musicWanted ? 'checked' : ''}> Music <span class="k">(M)</span></label>
+      <label><input type="checkbox" id="setHaptics" ${settings.haptics ? 'checked' : ''}> Haptic feedback</label>
+      <label>Haptic Strength <input type="range" id="setHapticStr" min="0" max="100" step="5" value="${settings.hapticStrength}"><b id="setHapticStrV">${settings.hapticStrength}%</b></label>
+      <div class="mob-test-cell"><button type="button" class="mob-test-btn" id="testSfxHaptic">Test Sound &amp; Haptic</button></div>
+    </div>
+    ${showMob ? `<div class="mob-grid" id="mobSettings">
+      <div class="mob-subhead">BGMI &amp; CODM Sensitivity &amp; Controls</div>
+      <label>Preset
+        <select id="setTouchPreset">
+          <option value="codm" ${settings.touchPreset === 'codm' ? 'selected' : ''}>CODM — MP (Fixed)</option>
+          <option value="codm_br" ${settings.touchPreset === 'codm_br' ? 'selected' : ''}>CODM — BR (Accel)</option>
+          <option value="bgmi" ${settings.touchPreset === 'bgmi' ? 'selected' : ''}>BGMI — Classic</option>
+          <option value="bgmi_gyro" ${settings.touchPreset === 'bgmi_gyro' ? 'selected' : ''}>BGMI — Pro Gyro</option>
+          <option value="freefire" ${settings.touchPreset === 'freefire' ? 'selected' : ''}>Free Fire — Drag</option>
+          <option value="custom" ${settings.touchPreset === 'custom' ? 'selected' : ''}>Custom</option>
+        </select>
+      </label>
+      <label>Rotation
+        <select id="setTouchAccel">
+          <option value="fixed" ${settings.touchAccelMode === 'fixed' ? 'selected' : ''}>Fixed Speed</option>
+          <option value="accel" ${settings.touchAccelMode === 'accel' ? 'selected' : ''}>Speed Accel</option>
+          <option value="distance" ${settings.touchAccelMode === 'distance' ? 'selected' : ''}>Distance Accel</option>
+        </select>
+      </label>
+      <label>Camera / General <input type="range" id="setTouchSens" min="25" max="300" step="5" value="${settings.touchSens}"><b id="setTouchSensV">${settings.touchSens}%</b></label>
+      <label>Scope / Block <input type="range" id="setTouchBlock" min="25" max="300" step="5" value="${settings.touchBlockSens}"><b id="setTouchBlockV">${settings.touchBlockSens}%</b></label>
+      <label>ADS / Fire Sens <input type="range" id="setTouchFire" min="25" max="300" step="5" value="${settings.touchFireSens}"><b id="setTouchFireV">${settings.touchFireSens}%</b></label>
+      <label>Accel Value <input type="range" id="setAccelVal" min="0" max="200" step="5" value="${settings.touchAccelVal}"><b id="setAccelValV">${settings.touchAccelVal}%</b></label>
+      <label>Flight Steering <input type="range" id="setTouchFlight" min="25" max="300" step="5" value="${settings.touchFlightSens}"><b id="setTouchFlightV">${settings.touchFlightSens}%</b></label>
+      <label>Vertical Ratio <input type="range" id="setVRatio" min="50" max="130" step="2" value="${vRatioPct}"><b id="setVRatioV">${vRatioPct}%</b></label>
+      <label>Gyro Mode
+        <select id="setGyroMode">
+          <option value="off" ${settings.gyroMode === 'off' ? 'selected' : ''}>Off</option>
+          <option value="ads" ${settings.gyroMode === 'ads' ? 'selected' : ''}>Firing &amp; Guard</option>
+          <option value="always" ${settings.gyroMode === 'always' ? 'selected' : ''}>Always On</option>
+        </select>
+      </label>
+      <label>Smooth Strength <input type="range" id="setSmoothStr" min="0" max="100" step="5" value="${settings.smoothStrength}"><b id="setSmoothStrV">${settings.smoothStrength}%</b></label>
+      <label>Gyro Camera <input type="range" id="setGyroSens" min="25" max="400" step="5" value="${settings.gyroSens}"><b id="setGyroSensV">${settings.gyroSens}%</b></label>
+      <label>Gyro ADS / Fire <input type="range" id="setGyroAds" min="25" max="400" step="5" value="${settings.gyroAdsSens}"><b id="setGyroAdsV">${settings.gyroAdsSens}%</b></label>
+      <label>Joystick
+        <select id="setJoyMode">
+          <option value="floating" ${settings.joyMode === 'floating' ? 'selected' : ''}>Floating (Dynamic)</option>
+          <option value="fixed" ${settings.joyMode === 'fixed' ? 'selected' : ''}>Fixed Position</option>
+        </select>
+      </label>
+      <label>Aim Assist
+        <select id="setAimAssist">
+          <option value="off" ${settings.aimAssist === 'off' ? 'selected' : ''}>Off</option>
+          <option value="light" ${settings.aimAssist === 'light' ? 'selected' : ''}>Light (Sticky)</option>
+          <option value="standard" ${settings.aimAssist === 'standard' ? 'selected' : ''}>Standard (BGMI)</option>
+        </select>
+      </label>
+      <label>HUD Scale <input type="range" id="setHudScale" min="75" max="130" step="5" value="${settings.hudScale}"><b id="setHudScaleV">${settings.hudScale}%</b></label>
+      <label>HUD Opacity <input type="range" id="setHudOpacity" min="40" max="100" step="5" value="${settings.hudOpacity}"><b id="setHudOpacityV">${settings.hudOpacity}%</b></label>
+      <label><input type="checkbox" id="setTouchSmooth" ${settings.touchSmooth ? 'checked' : ''}> Smooth aim (adaptive)</label>
+      <label><input type="checkbox" id="setLeftFire" ${settings.leftFire ? 'checked' : ''}> Left fire button (claw)</label>
+      <label><input type="checkbox" id="setFireAim" ${settings.fireAim ? 'checked' : ''}> Drag on fire to aim</label>
+      <label><input type="checkbox" id="setAutoSprint" ${settings.autoSprint ? 'checked' : ''}> Auto-sprint / boost lock</label>
+      <div class="mob-cust-row"><button type="button" class="mob-cust-btn" id="openHudEditor">Customize HUD Layout</button></div>
+    </div>` : ''}
   </div>`;
 }
 function wireSettings() {
   const box = hud.el.panel.querySelector('#settings'); if (!box) return;
   box.addEventListener('click', (e) => e.stopPropagation()); box.addEventListener('keydown', (e) => e.stopPropagation());
-  const sens = box.querySelector('#setSens'), out = box.querySelector('#setSensV');
+  const q = (id) => box.querySelector('#' + id);
+  const sens = q('setSens'), out = q('setSensV');
   sens.addEventListener('input', () => { settings.sens = Number(sens.value); out.textContent = settings.sens + '%'; applySettings(); });
-  box.querySelector('#setInv').addEventListener('change', (e) => { settings.invert = e.target.checked; applySettings(); });
-  box.querySelector('#setFs').addEventListener('change', (e) => { settings.fullscreen = e.target.checked; localStorage.setItem('doodle_fs', settings.fullscreen ? '1' : '0'); if (!settings.fullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
-  box.querySelector('#setMus').addEventListener('change', (e) => { musicWanted = e.target.checked; localStorage.setItem('doodle_music', musicWanted ? '1' : '0'); audio.musicOn(musicWanted); });
+  q('setInv').addEventListener('change', (e) => { settings.invert = e.target.checked; applySettings(); });
+  q('setFs').addEventListener('change', (e) => { settings.fullscreen = e.target.checked; localStorage.setItem('doodle_fs', settings.fullscreen ? '1' : '0'); if (!settings.fullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
+  q('setMus').addEventListener('change', (e) => { musicWanted = e.target.checked; localStorage.setItem('doodle_music', musicWanted ? '1' : '0'); audio.musicOn(musicWanted); });
+
+  const sfxR = q('setSfxVol'), sfxO = q('setSfxVolV');
+  if (sfxR) sfxR.addEventListener('input', () => { settings.sfxVol = Number(sfxR.value); sfxO.textContent = settings.sfxVol + '%'; applySettings(); });
+  const musR = q('setMusVol'), musO = q('setMusVolV');
+  if (musR) musR.addEventListener('input', () => { settings.musicVol = Number(musR.value); musO.textContent = settings.musicVol + '%'; applySettings(); });
+  const hapC = q('setHaptics');
+  if (hapC) hapC.addEventListener('change', () => { settings.haptics = hapC.checked; applySettings(); if (hapC.checked) input.haptic('tap'); });
+  const hapR = q('setHapticStr'), hapO = q('setHapticStrV');
+  if (hapR) hapR.addEventListener('input', () => { settings.hapticStrength = Number(hapR.value); hapO.textContent = settings.hapticStrength + '%'; applySettings(); });
+  const testBtn = q('testSfxHaptic');
+  if (testBtn) testBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.init(); audio.resume();
+    audio.headshot(player.center);
+    const vibrated = input.haptic('crit');
+    hud.tip(vibrated ? 'Sound & haptic triggered!' : 'Sound played · haptics unavailable on this device', 1.8);
+  });
+
+  const syncFsClass = () => {
+    const on = !!(mobile && mobile.enabled);
+    document.documentElement.classList.toggle('touch-fs', on);
+    document.body.classList.toggle('touch-fs', on);
+    hud.setDevice(input.deviceMode);
+  };
+  const modeSel = q('setTouchMode');
+  if (modeSel) modeSel.addEventListener('change', () => {
+    settings.touchMode = modeSel.value;
+    applySettings();
+    syncFsClass();
+    if (game.state === 'start') showStart(); else if (game.menu) showPause();
+  });
+  const presetSel = q('setTouchPreset');
+  const markCustom = () => { settings.touchPreset = 'custom'; if (presetSel) presetSel.value = 'custom'; };
+  const bindRange = (id, outId, key, custom = true, scale = 1) => {
+    const r = q(id), o = q(outId); if (!r) return;
+    r.addEventListener('input', () => {
+      const val = Number(r.value);
+      settings[key] = scale === 1 ? val : +(val / scale).toFixed(2);
+      if (o) o.textContent = val + '%';
+      if (custom) markCustom();
+      applySettings();
+    });
+  };
+  if (presetSel) presetSel.addEventListener('change', () => {
+    if (presetSel.value !== 'custom') applyTouchPreset(presetSel.value);
+    else settings.touchPreset = 'custom';
+    applySettings();
+    const setPair = (id, outId, v) => { const r = q(id), o = q(outId); if (r) r.value = String(v); if (o) o.textContent = v + '%'; };
+    setPair('setTouchSens', 'setTouchSensV', settings.touchSens);
+    setPair('setTouchBlock', 'setTouchBlockV', settings.touchBlockSens);
+    setPair('setTouchFire', 'setTouchFireV', settings.touchFireSens);
+    setPair('setAccelVal', 'setAccelValV', settings.touchAccelVal);
+    setPair('setTouchFlight', 'setTouchFlightV', settings.touchFlightSens);
+    setPair('setVRatio', 'setVRatioV', Math.round((settings.touchVRatio ?? 0.78) * 100));
+    setPair('setGyroSens', 'setGyroSensV', settings.gyroSens);
+    setPair('setGyroAds', 'setGyroAdsV', settings.gyroAdsSens);
+    setPair('setSmoothStr', 'setSmoothStrV', settings.smoothStrength);
+    const ac = q('setTouchAccel'); if (ac) ac.value = settings.touchAccelMode;
+    const gm = q('setGyroMode'); if (gm) gm.value = settings.gyroMode;
+    const sm = q('setTouchSmooth'); if (sm) sm.checked = settings.touchSmooth;
+  });
+  const accelSel = q('setTouchAccel');
+  if (accelSel) accelSel.addEventListener('change', () => { settings.touchAccelMode = accelSel.value; markCustom(); applySettings(); });
+  const joySel = q('setJoyMode');
+  if (joySel) joySel.addEventListener('change', () => { settings.joyMode = joySel.value; applySettings(); });
+  const aaSel = q('setAimAssist');
+  if (aaSel) aaSel.addEventListener('change', () => { settings.aimAssist = aaSel.value; applySettings(); });
+  bindRange('setTouchSens', 'setTouchSensV', 'touchSens');
+  bindRange('setTouchBlock', 'setTouchBlockV', 'touchBlockSens');
+  bindRange('setTouchFire', 'setTouchFireV', 'touchFireSens');
+  bindRange('setAccelVal', 'setAccelValV', 'touchAccelVal');
+  bindRange('setTouchFlight', 'setTouchFlightV', 'touchFlightSens');
+  bindRange('setVRatio', 'setVRatioV', 'touchVRatio', true, 100);
+  bindRange('setGyroSens', 'setGyroSensV', 'gyroSens');
+  bindRange('setGyroAds', 'setGyroAdsV', 'gyroAdsSens');
+  bindRange('setSmoothStr', 'setSmoothStrV', 'smoothStrength');
+  bindRange('setHudScale', 'setHudScaleV', 'hudScale', false);
+  bindRange('setHudOpacity', 'setHudOpacityV', 'hudOpacity', false);
+  const edBtn = q('openHudEditor');
+  if (edBtn) edBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (mobile) { mobile.openEditor(); syncFsClass(); }
+  });
+  const bindChk = (id, key) => { const c = q(id); if (c) c.addEventListener('change', () => { settings[key] = c.checked; applySettings(); }); };
+  bindChk('setTouchSmooth', 'touchSmooth');
+  bindChk('setLeftFire', 'leftFire');
+  bindChk('setFireAim', 'fireAim');
+  bindChk('setAutoSprint', 'autoSprint');
+  const gyroSel = q('setGyroMode');
+  if (gyroSel) gyroSel.addEventListener('change', async () => {
+    const want = gyroSel.value;
+    if (want !== 'off' && mobile) {
+      const ok = await mobile.enableGyroWithPermission(want);
+      settings.gyroMode = ok ? want : 'off';
+      settings.gyro = ok;
+      gyroSel.value = settings.gyroMode;
+      if (!ok) hud.tip('Gyroscope unavailable or permission denied', 2);
+    } else {
+      settings.gyroMode = 'off';
+      settings.gyro = false;
+    }
+    markCustom();
+    applySettings();
+  });
 }
 function wireName(box) {
   const nb = box.querySelector('#setName'); if (!nb) return;
@@ -840,7 +1186,19 @@ function enterFullscreen() {
   if (!settings.fullscreen || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
   document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* refused: fine, keep playing windowed */ });
 }
+function toggleFullscreen() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  } else if (document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => { if (input.touchMode && screen.orientation?.lock) screen.orientation.lock('landscape').catch(() => {}); })
+      .catch(() => {});
+  }
+}
 document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement && (input.touchMode || input.usingTouch) && screen.orientation?.lock) {
+    screen.orientation.lock('landscape').catch(() => {});
+  }
   const kb = navigator.keyboard;
   if (!kb || !kb.lock) return;
   if (document.fullscreenElement) kb.lock(LOCK_KEYS).catch(() => { /* not allowed here */ }); else kb.unlock();
@@ -849,7 +1207,7 @@ document.addEventListener('fullscreenchange', () => {
 window.addEventListener('beforeunload', (e) => {
   if (['play', 'dying', 'pause'].includes(game.state) || net.active) { e.preventDefault(); e.returnValue = ''; }
 });
-function beginCommon() { audio.init(); audio.resume(); enterFullscreen(); if (!input.usingGamepad) input.requestLock(); if (musicWanted && !audio.musicPlaying) audio.musicOn(true); hud.hideScreen(); hud.setGameplayVisible(true); game.menu = false; }
+function beginCommon() { audio.init(); audio.resume(); enterFullscreen(); if (!input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); if (musicWanted && !audio.musicPlaying) audio.musicOn(true); hud.hideScreen(); hud.setGameplayVisible(true); game.menu = false; }
 function begin() { game.mode = 'solo'; setArena(false); beginCommon(); if (game.state === 'start' || game.state === 'dead') { resetGame(); startWave(1); } game.state = 'play'; }
 function beginAtWave(n) { game.mode = 'solo'; setArena(false); beginCommon(); resetGame(); startWave(n); game.state = 'play'; }
 function jumpToWave(n) { enemies.clear(); effects.clear(); enemies.mods.speed = 1; enemies.mods.damage = 1; endFocus(); game.intermission = 0; game.queue = []; startWave(n); hud.hideScreen(); hud.setGameplayVisible(true); game.state = 'play'; game.menu = false; audio.reelLoop(false); }
@@ -869,10 +1227,10 @@ function startMatch(late, spawnIdx) {
   refreshScoreHud(); hud.message('Free for All', late ? 'You joined a match in progress' : 'First to ' + FFA_TARGET + ' kills · ' + Math.round(FFA_TIME / 60) + ' minutes · everyone is a target', 3);
   hud.tip(`Hold <b>${hud.key('score')}</b> for the scoreboard`, 5);
   // a match started by someone else's click cannot grab the mouse: ask for a click
-  setTimeout(() => { if (game.state === 'play' && !input.pointerLocked && !input.usingGamepad) { game.menu = true; showClickToPlay(); } }, 250);
+  setTimeout(() => { if (game.state === 'play' && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) { game.menu = true; showClickToPlay(); } }, 250);
 }
-function pause() { if ((game.state !== 'play' && !(game.state === 'dying' && online())) || game.menu) return; if (player.weapon.stopCast) player.weapon.stopCast(); if (!online()) game.state = 'pause'; game.menu = true; showPause(); audio.reelLoop(false); }
-function resume() { if (online()) { game.menu = false; if (game.state === 'dying' && game.respawnT <= 0) game.respawnArm = input.lastActive; hud.hideScreen(); hud.setGameplayVisible(true); if (!input.usingGamepad) input.requestLock(); return; } begin(); }
+function pause() { if ((game.state !== 'play' && !(game.state === 'dying' && online())) || game.menu) return; if (player.weapon.stopCast) player.weapon.stopCast(); if (mobile) mobile.reset(); if (!online()) game.state = 'pause'; game.menu = true; showPause(); audio.reelLoop(false); }
+function resume() { if (online()) { game.menu = false; if (game.state === 'dying' && game.respawnT <= 0) game.respawnArm = input.lastActive; hud.hideScreen(); hud.setGameplayVisible(true); if (!input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); return; } begin(); }
 Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart });
 hud.onScreenClick = () => {
   const st = game.state;
@@ -882,13 +1240,13 @@ hud.onScreenClick = () => {
   if ((st === 'play' || st === 'dying') && game.menu) { resume(); return; }
   if (st === 'pause' || st === 'dead') resume();
 };
-canvas.addEventListener('click', () => { if (game.state === 'play' && !game.menu && !input.pointerLocked && !input.usingGamepad) input.requestLock(); });
-input.onLockChange = (locked) => { if (!locked && (game.state === 'play' || (game.state === 'dying' && online())) && !game.menu && !input.usingGamepad) pause(); };
-input.onDeviceChange = (pad) => { hud.setDevice(pad); hud.setWeapon(player.weapon.name, player.weapon.hint); };
+canvas.addEventListener('click', () => { if (game.state === 'play' && !game.menu && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); });
+input.onLockChange = (locked) => { if (!locked && (game.state === 'play' || (game.state === 'dying' && online())) && !game.menu && !input.usingGamepad && !input.usingTouch && !input.touchMode) pause(); };
+input.onDeviceChange = (dev) => { hud.setDevice(dev); hud.setWeapon(player.weapon.name, player.weapon.hint); };
 window.addEventListener('pagehide', () => { if (net.active) net.leave(); });
 // browsers only let audio start on a gesture; any press wakes the context if it went to sleep
-for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { audio.init(); audio.resume(); }, { passive: true });
-hud.setDevice(input.usingGamepad); applySettings(); hud.setWeapon(player.weapon.name, player.weapon.hint); showStart();
+for (const ev of ['pointerdown', 'touchstart', 'touchend', 'keydown']) window.addEventListener(ev, () => { audio.init(); audio.resume(); }, { passive: true });
+hud.setDevice(input.deviceMode); applySettings(); hud.setWeapon(player.weapon.name, player.weapon.hint); showStart();
 
 // ---------------- loop ----------------
 let last = performance.now(), boardToggle = false, lockTipT = 0.5, musicHealT = 2;
@@ -900,6 +1258,7 @@ function step(now) {
   // never more than 50 ms a step: a bigger jump (a tab coming back) makes the springs in the view model fly apart
   const realDt = (now - last) / 1000; const dt = Math.min(0.05, realDt); last = now;
   if (realDt < 0.25 && !document.hidden) R.autoScale(realDt);
+  if (mobile) mobile.flushLook(dt);
   input.update(dt);
   const st = game.state; const playing = st === 'play' || st === 'dying';
   if (st === 'start' || st === 'pause' || st === 'dead' || st === 'over') { if (input.pressed('jump') || input.pressed('confirm') || (st === 'pause' && input.pressed('pause'))) hud.onScreenClick(); }
@@ -908,9 +1267,9 @@ function step(now) {
   if (input.pressed('music')) { musicWanted = !musicWanted; localStorage.setItem('doodle_music', musicWanted ? '1' : '0'); audio.musicOn(musicWanted); hud.tip(musicWanted ? 'Music on' : 'Music off', 1.5); }
   if (online() && playing) {
     if (input.usingGamepad && input.pressed('score')) boardToggle = !boardToggle;
-    const want = ((input.down('score') && !input.usingGamepad) || boardToggle) && !game.menu; if (want !== !hud.el.board.hidden) hud.setBoard(want ? boardHTML() : null);
+    const want = ((input.down('score') && !input.usingGamepad && !input.usingTouch && !input.touchMode) || boardToggle) && !game.menu; if (want !== !hud.el.board.hidden) hud.setBoard(want ? boardHTML() : null);
   } else boardToggle = false;
-  if (st === 'play' && !game.menu && !input.pointerLocked && !input.usingGamepad) { lockTipT -= dt; if (lockTipT <= 0) { lockTipT = 2.5; hud.tip('Click the screen to lock the mouse', 2); } }
+  if (st === 'play' && !game.menu && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) { lockTipT -= dt; if (lockTipT <= 0) { lockTipT = 2.5; hud.tip('Click the screen to lock the mouse', 2); } }
   let scale = 1;
   if (game.hitstopT > 0) { game.hitstopT -= dt; scale = game.hitstopScale; }
   else if (game.focus.active) scale = FOCUS_SCALE;
@@ -976,8 +1335,41 @@ function step(now) {
   for (const a of level.animated) a.update(game.time);
   audio.setListener(player.eye, player.right);
   const w = player.weapon; if (w.isSpell) hud.setMana(w.mana, w.maxMana); else hud.setKatana();
-  hud.setSlots(player.weapons.map((wp, i) => ({ name: wp.name, active: i === player.weaponIndex, ammo: wp.isSpell ? String(Math.floor(wp.mana)) : '∞', empty: wp.isSpell && wp.mana < wp.minCost })));
+  const slots = player.weapons.map((wp, i) => ({ name: wp.name, kind: wp.kind, active: i === player.weaponIndex, ammo: wp.isSpell ? String(Math.floor(wp.mana)) : '∞', empty: wp.isSpell && wp.mana < wp.minCost }));
+  hud.setSlots(slots);
   hud.setGrenades(player.grenades); hud.setGrappleStamina(player.grapStam); hud.setHealth(player.hp, player.maxHp); hud.setSpread(w.spreadPx); hud.update(dt);
+  if (mobile) {
+    const grClass = hud.el.gret.classList;
+    const grappleTarget = grClass.contains('attached') ? 2 : grClass.contains('on') ? 1 : 0;
+    const chargeFrac = w.kind === 'void'
+      ? (w.charging ? w.charge : 0)
+      : w.kind === 'katana'
+        ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
+        : 0;
+    mobile.update(dt, {
+      playing: st === 'play',
+      menu: game.menu,
+      online: online(),
+      weaponKind: w.kind,
+      flying: !!player.flying,
+      grappling: player.grapple.state === 'on',
+      grappleTarget,
+      sliding: player.sliding,
+      crouching: player.crouching,
+      onGround: player.body.onGround,
+      focusActive: game.focus.active,
+      grenades: player.grenades,
+      domainState: ctx.domain.state,
+      domainCd: ctx.domain.cd,
+      domainLeft: ctx.domain.left,
+      chargeFrac,
+      stalled: (player.flyStall || 0) > 0.35,
+      airspeed: player.body.vel.length(),
+      altitude: player.body.pos.y,
+      manaLow: !!w.isSpell && w.mana < w.minCost,
+      slots,
+    }, { skipLookFlush: true });
+  }
   if (online()) hud.setFocusMeter(playing, player.grapStam, false, 'Grapple');
   else hud.setFocusMeter(playing && (w.kind === 'katana' || game.katanaStreak > 0 || game.focus.active), game.focus.active ? 1 : clamp(game.katanaStreak / KATANA_CHARGE_KILLS, 0, 1), game.focus.active, 'Runeblade');
   if (game.boss) { if (game.boss.alive) hud.setBoss(game.boss.T.name, game.boss.hp / game.boss.maxHp); else { hud.setBoss(null, null); game.boss = null; } }

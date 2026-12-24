@@ -42,9 +42,17 @@ export class HUD {
     if (ready !== this._fmReady) { this._fmReady = ready; m.classList.toggle('ready', ready); }
   }
   setGrenades(n) { if (n === this._nades) return; this._nades = n; let h = ''; for (let i = 0; i < n; i++) h += '<i></i>'; this.el.nades.innerHTML = h; }
-  // control labels follow whatever you touched last
-  setDevice(pad) { if (pad === this._pad) return; this._pad = pad; this.root.classList.toggle('pad', pad); if (this.onDevice) this.onDevice(pad); }
-  key(action) { return (this._pad ? PAD_KEYS : KB_KEYS)[action] || action; }
+  // control labels follow whatever you touched last ('kb' | 'pad' | 'touch', or boolean for pad)
+  setDevice(mode) {
+    const dev = mode === true ? 'pad' : mode === false ? 'kb' : (mode === 'pad' || mode === 'touch' ? mode : 'kb');
+    if (dev === this._dev) return;
+    this._dev = dev;
+    this._pad = dev === 'pad';
+    this.root.classList.toggle('pad', dev === 'pad');
+    this.root.classList.toggle('touch-dev', dev === 'touch');
+    if (this.onDevice) this.onDevice(dev);
+  }
+  key(action) { return (this._dev === 'touch' ? TOUCH_KEYS : this._pad ? PAD_KEYS : KB_KEYS)[action] || action; }
   setScope(on) { if (on === this._scope) return; this._scope = on; this.el.scope.classList.toggle('on', on); }
   setFocusMark(x, y) {
     const m = this.el.focusmark;
@@ -92,17 +100,41 @@ export class HUD {
     const d = document.createElement('div'); d.innerHTML = pts > 0 ? `${text} <span class="pts">+${pts}</span>` : text; this.el.killfeed.appendChild(d);
     setTimeout(() => d.remove(), 1700); while (this.el.killfeed.children.length > 6) this.el.killfeed.firstChild.remove();
   }
-  // blood thrown onto the screen by a close kill: a few splats with runs, which slide and fade
+  // realistic arterial blood thrown onto the screen by a close kill: layered crimson splatters,
+  // darker coagulated venous cores, micro-mist scatter, glossy edge highlight, and GPU-smooth drips
   screenBlood(amount = 1) {
     const box = this.root.querySelector('#gore'); if (!box) return;
-    const n = Math.round(2 + amount * 5);
+    const a = Math.max(0.25, Math.min(1.4, amount));
+    const n = Math.round(3 + a * 6);
     for (let i = 0; i < n; i++) {
-      const d = document.createElement('i'); const sz = (40 + Math.random() * 150) * (0.55 + amount * 0.5);
-      const edge = Math.random() < 0.7; const x = edge ? (Math.random() < 0.5 ? Math.random() * 30 : 70 + Math.random() * 30) : 25 + Math.random() * 50;
-      d.style.cssText = `left:${x}%;top:${Math.random() * 85}%;width:${sz}px;height:${sz * (0.7 + Math.random() * 0.6)}px;--run:${40 + Math.random() * 160}px;--rot:${Math.random() * 40 - 20}deg;animation-duration:${2.2 + Math.random() * 1.6}s`;
-      box.appendChild(d); setTimeout(() => d.remove(), 4000);
+      const d = document.createElement('i');
+      const sz = (36 + Math.random() * 135) * (0.55 + a * 0.48);
+      const edge = Math.random() < 0.74;
+      const x = edge ? (Math.random() < 0.5 ? Math.random() * 28 : 72 + Math.random() * 28) : 22 + Math.random() * 56;
+      const y = Math.random() * 82;
+      const run = Math.round(38 + Math.random() * 155 * (0.65 + a * 0.35));
+      const rot = (Math.random() * 48 - 24).toFixed(1);
+      const slide = Math.round(28 + Math.random() * 68);
+      const dur = (2.8 + Math.random() * 1.9).toFixed(2);
+      const r1 = 42 + Math.floor(Math.random() * 18), r2 = 34 + Math.floor(Math.random() * 26);
+      d.className = 'gsplat';
+      d.style.cssText = `left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;width:${sz.toFixed(0)}px;height:${(sz * (0.68 + Math.random() * 0.56)).toFixed(0)}px;border-radius:${r1}% ${100 - r1}% ${r2}% ${100 - r2}% / ${100 - r2}% ${r1}% ${100 - r1}% ${r2}%;--run:${run}px;--rot:${rot}deg;--slide:${slide}px;animation-duration:${dur}s`;
+      box.appendChild(d);
+      setTimeout(() => d.remove(), Math.ceil((parseFloat(dur) + 0.15) * 1000));
     }
-    while (box.children.length > 30) box.firstChild.remove();
+    // fine arterial mist speckles around the edges for depth & realism
+    const mist = Math.round(5 + a * 10);
+    for (let i = 0; i < mist; i++) {
+      const m = document.createElement('i');
+      const sz = (5 + Math.random() * 16) * (0.7 + a * 0.3);
+      const side = Math.random() < 0.5 ? Math.random() * 34 : 66 + Math.random() * 34;
+      const dur = (1.9 + Math.random() * 1.4).toFixed(2);
+      m.className = 'gmist';
+      m.style.cssText = `left:${side.toFixed(1)}%;top:${(5 + Math.random() * 86).toFixed(1)}%;width:${sz.toFixed(0)}px;height:${(sz * (0.85 + Math.random() * 0.45)).toFixed(0)}px;--slide:${Math.round(8 + Math.random() * 24)}px;--rot:${(Math.random() * 360).toFixed(0)}deg;animation-duration:${dur}s`;
+      box.appendChild(m);
+      setTimeout(() => m.remove(), Math.ceil((parseFloat(dur) + 0.1) * 1000));
+    }
+    while (box.children.length > 48) box.firstChild.remove();
   }
   // cutscene letterbox bars
   cinema(on) { const c = this.root.querySelector('#cinema'); if (c) c.classList.toggle('on', on); this.root.classList.toggle('incinema', on); }
@@ -128,6 +160,7 @@ export class HUD {
 
 export const KB_KEYS = { fire: 'LMB', aim: 'RMB', block: 'RMB', jump: 'Space', sprint: 'Shift', slide: 'C', dash: 'C', grapple: 'Q', melee: 'F', reload: 'R', grenade: 'G', focus: 'LMB + RMB (or X)', next: 'Wheel', pause: 'Esc', confirm: 'Space', score: 'Tab' };
 export const PAD_KEYS = { fire: 'R2', aim: 'L2', block: 'L2', jump: '✕', sprint: 'L3', slide: '○', dash: '○', grapple: 'L1', melee: 'R1', reload: '□', grenade: 'R3', focus: 'L2 + R2', next: '△', pause: 'Options', confirm: '✕', score: 'Create' };
+export const TOUCH_KEYS = { fire: 'CAST', aim: 'BLOCK', block: 'BLOCK', jump: 'JUMP', sprint: 'STICK UP', slide: 'SLIDE', dash: 'DASH', grapple: 'HOOK', melee: 'CUT', reload: 'MANA', grenade: 'FRAG', focus: 'EXEC', fly: 'FLY', domain: 'DOMAIN', next: 'WEAPON BAR', pause: 'PAUSE', confirm: 'TAP SCREEN', score: 'SCORE' };
 export const CONTROLS_HTML = `
 <div class="cols">
   <div><div class="colhead">Mouse + Keyboard</div>
@@ -157,5 +190,16 @@ export const CONTROLS_HTML = `
     <div><b>R3 / D-pad up</b> fireball · hold to throw further</div>
     <div><b>Create</b> scoreboard (online) &nbsp; <b>Options</b> pause</div>
     <div><b>L3 + R3</b> Domain Expansion</div>
+  </div>
+  <div class="touchonly"><div class="colhead">Mobile Touch (Scenario-Adaptive)</div>
+    <div><b>Left zone</b> dynamic joystick · push up to <b>Sprint / Boost Lock</b></div>
+    <div><b>Right zone</b> smooth look / flight steering (optional <b>Gyro</b>)</div>
+    <div><b>FLAME / STORM / ORB / SLASH</b> drag to track · hold <b>5s</b> for Void Slash</div>
+    <div><b>BLOCK</b> Runeblade guard · <b>CUT</b> quick slash on spells</div>
+    <div><b>FLY / LAND</b> wingsuit toggle (<b>UP</b> climb · <b>DOWN</b> dive · <b>BOOST</b> lock)</div>
+    <div><b>HOOK / REEL</b> grapple swing · <b>LAUNCH</b> boost detach</div>
+    <div><b>DOMAIN</b> Domain Expansion (hidden during cutscene)</div>
+    <div><b>Fireball</b> hold to arc &amp; aim · drag to <b>×</b> to cancel</div>
+    <div><b>EXEC</b> Focus dash strike (solo) · <b>Weapon bar</b> tap slots 1-4</div>
   </div>
 </div>`;

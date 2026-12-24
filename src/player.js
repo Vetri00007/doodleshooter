@@ -87,7 +87,8 @@ export class Player {
     if (perfect) audio.perfectParry(); else audio.parry();
     ctx.effects.sparks(proj.pos, _v2.copy(proj.vel).normalize().negate(), INK.ORANGE, perfect ? 14 : 8, 10);
     ctx.effects.strokeBurst(proj.pos, INK.BLUE, perfect ? 8 : 5, 4.5, { life: 0.2, size: 0.028 });
-    ctx.input.rumble(0.4, 0.6, 70); ctx.game.hitstop(perfect ? 0.07 : 0.025, 0.18);
+    if (perfect) ctx.input.haptic('parry'); else ctx.input.rumble(0.4, 0.6, 70, 4);
+    ctx.game.hitstop(perfect ? 0.07 : 0.025, 0.18);
     ctx.effects.shakeAmt += 0.06; this.flashFx = perfect ? 0.35 : 0.1;
     ctx.game.addScore(perfect ? 60 : 15, perfect ? 'Perfect parry' : 'Blocked');
     return { perfect, ret };
@@ -245,6 +246,7 @@ export class Player {
     pos.copy(this.eye).addScaledVector(this.right, 0.25).addScaledVector(this.forward, 0.6); pos.y -= 0.15;
     vel.copy(this.forward).multiplyScalar(9 + 20 * charge).addScaledVector(this.body.vel, 0.5); vel.y += 3.5 + 2.5 * charge;
   }
+  cancelGrenade() { this._nadeHeld = false; this.nadeCharge = 0; if (this._arc) this.updateNadeArc(-1); }
   throwGrenade(remote = null, charge = 0) {
     const ctx = this.ctx; let pos, vel;
     if (remote) { pos = new THREE.Vector3().fromArray(remote.pos); vel = new THREE.Vector3().fromArray(remote.vel); }
