@@ -158,7 +158,7 @@ export class HUD {
   }
 }
 
-export const KB_KEYS = { fire: 'LMB', aim: 'RMB', block: 'RMB', jump: 'Space', sprint: 'Shift', slide: 'C', dash: 'C', grapple: 'Q', melee: 'F', reload: 'R', grenade: 'G', focus: 'LMB + RMB (or X)', next: 'Wheel', pause: 'Esc', confirm: 'Space', score: 'Tab' };
+export const KB_KEYS = { fire: 'LMB', aim: 'RMB', block: 'RMB', jump: 'Space', sprint: 'Shift', slide: 'C', dash: 'C', grapple: 'Q', melee: 'F', reload: 'R', grenade: 'B', domain: 'G', focus: 'LMB + RMB (or X)', next: 'Wheel', pause: 'Esc', confirm: 'Space', score: 'Tab' };
 export const PAD_KEYS = { fire: 'R2', aim: 'L2', block: 'L2', jump: '✕', sprint: 'L3', slide: '○', dash: '○', grapple: 'L1', melee: 'R1', reload: '□', grenade: 'R3', focus: 'L2 + R2', next: '△', pause: 'Options', confirm: '✕', score: 'Create' };
 export const TOUCH_KEYS = { fire: 'CAST', aim: 'BLOCK', block: 'BLOCK', jump: 'JUMP', sprint: 'STICK UP', slide: 'SLIDE', dash: 'DASH', grapple: 'HOOK', melee: 'CUT', reload: 'MANA', grenade: 'FRAG', focus: 'EXEC', fly: 'FLY', domain: 'DOMAIN', next: 'WEAPON BAR', pause: 'PAUSE', confirm: 'TAP SCREEN', score: 'SCORE' };
 export const CONTROLS_HTML = `
@@ -173,9 +173,9 @@ export const CONTROLS_HTML = `
     <div><b>Q / E</b> grapple: tap to swing, hold to reel in, jump to launch</div>
     <div><b>F</b> quick Runeblade swing &nbsp; <b>M</b> music &nbsp; mana refills on its own</div>
     <div>Runeblade: <b>hold LMB 5 seconds</b> for the Void Slash</div>
-    <div><b>G</b> fireball · hold to throw further</div>
+    <div><b>B</b> fireball · hold to throw further</div>
     <div><b>Tab</b> scoreboard (online) &nbsp; <b>Esc</b> pause</div>
-    <div><b>Left Alt + Right Alt</b> Domain Expansion · every weapon awakens</div>
+    <div><b>G</b> (or <b>Left + Right Alt</b>) Sukuna Domain Expansion · Malevolent Shrine</div>
     <div><b>LMB + RMB</b> dash strike when Focus is full</div>
     <div><b>1-6 / Wheel</b> Dragon's Breath · Storm Rod · Void Orb · Runeblade · Crossbow · Frost Lance</div>
   </div>

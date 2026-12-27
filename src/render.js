@@ -495,27 +495,27 @@ vec4 domainSky(vec3 dir) {
   float el = asin(clamp(dir.y, -1.0, 1.0)), az = atan(dir.z, dir.x);
   float isVoid = smoothstep(0.5, 1.0, uDomTheme) * (1.0 - smoothstep(1.0, 1.5, uDomTheme));
   float isSolar = smoothstep(1.5, 2.0, uDomTheme);
-  vec3 skyBot = mix(vec3(0.025, 0.008, 0.025), vec3(0.008, 0.015, 0.048), isVoid);
+  vec3 skyBot = mix(vec3(0.071, 0.008, 0.016), vec3(0.008, 0.015, 0.048), isVoid);
   skyBot = mix(skyBot, vec3(0.09, 0.04, 0.012), isSolar);
-  vec3 skyTop = mix(vec3(0.14, 0.025, 0.08), vec3(0.02, 0.055, 0.16), isVoid);
+  vec3 skyTop = mix(vec3(0.16, 0.014, 0.026), vec3(0.02, 0.055, 0.16), isVoid);
   skyTop = mix(skyTop, vec3(0.28, 0.13, 0.03), isSolar);
   vec3 c = mix(skyBot, skyTop, pow(max(dir.y, 0.0), 0.5));
   vec2 np = vec2(az * 1.4 + uDomT * 0.025 + el * 1.8, el * 2.6);
   float neb = fbm(np * 1.8), neb2 = fbm(np * 3.6 + 5.0);
-  vec3 nebA = mix(vec3(0.52, 0.06, 0.24), vec3(0.10, 0.26, 0.72), isVoid); nebA = mix(nebA, vec3(0.85, 0.42, 0.08), isSolar);
-  vec3 nebB = mix(vec3(0.32, 0.08, 0.55), vec3(0.08, 0.62, 0.85), isVoid); nebB = mix(nebB, vec3(1.1, 0.75, 0.25), isSolar);
-  vec3 filC = mix(vec3(1.8, 0.45, 0.9), vec3(0.55, 1.45, 2.2), isVoid); filC = mix(filC, vec3(2.4, 1.65, 0.5), isSolar);
+  vec3 nebA = mix(vec3(0.62, 0.03, 0.07), vec3(0.10, 0.26, 0.72), isVoid); nebA = mix(nebA, vec3(0.85, 0.42, 0.08), isSolar);
+  vec3 nebB = mix(vec3(0.28, 0.02, 0.05), vec3(0.08, 0.62, 0.85), isVoid); nebB = mix(nebB, vec3(1.1, 0.75, 0.25), isSolar);
+  vec3 filC = mix(vec3(2.2, 0.16, 0.24), vec3(0.55, 1.45, 2.2), isVoid); filC = mix(filC, vec3(2.4, 1.65, 0.5), isSolar);
   c += nebA * smoothstep(0.42, 0.85, neb) * 1.25 + nebB * smoothstep(0.58, 0.95, neb2) * 0.9;
   c += filC * (smoothstep(0.56, 0.6, neb) - smoothstep(0.6, 0.65, neb)) * 0.7;
   vec3 sd = dir * 170.0; float h = hash3(floor(sd)); vec3 f = fract(sd) - 0.5;
-  vec3 starC = mix(vec3(1.8, 1.3, 1.5), vec3(1.4, 1.9, 2.4), isVoid); starC = mix(starC, vec3(2.3, 1.9, 1.2), isSolar);
+  vec3 starC = mix(vec3(2.0, 0.8, 0.8), vec3(1.4, 1.9, 2.4), isVoid); starC = mix(starC, vec3(2.3, 1.9, 1.2), isSolar);
   c += starC * step(0.982, h) * smoothstep(0.28, 0.0, length(f)) * (0.55 + 0.45 * sin(uDomT * 3.0 + h * 50.0)) * 2.1;
   vec3 E = normalize(vec3(uSun.x * 0.4, 0.78, uSun.z * 0.4 - 0.4)); float ed = dot(dir, E); float ang = acos(clamp(ed, -1.0, 1.0));
   vec3 T1 = normalize(cross(E, vec3(0.0, 1.0, 0.001))), T2 = cross(E, T1); float ra = atan(dot(dir, T2), dot(dir, T1));
   float corona = exp(-pow((ang - 0.13) / 0.012, 2.0)), glow = exp(-ang * 7.0);
   float rays = pow(abs(sin(ra * 11.0 + uDomT * 0.25)), 30.0) * smoothstep(0.55, 0.14, ang) * step(0.13, ang);
-  vec3 corC = mix(vec3(3.2, 1.4, 0.9), vec3(1.3, 2.5, 3.3), isVoid); corC = mix(corC, vec3(3.6, 2.7, 1.1), isSolar);
-  vec3 glwC = mix(vec3(1.4, 0.35, 0.7), vec3(0.45, 0.95, 1.9), isVoid); glwC = mix(glwC, vec3(2.2, 1.35, 0.45), isSolar);
+  vec3 corC = mix(vec3(3.6, 0.35, 0.28), vec3(1.3, 2.5, 3.3), isVoid); corC = mix(corC, vec3(3.6, 2.7, 1.1), isSolar);
+  vec3 glwC = mix(vec3(1.5, 0.08, 0.14), vec3(0.45, 0.95, 1.9), isVoid); glwC = mix(glwC, vec3(2.2, 1.35, 0.45), isSolar);
   c += corC * corona * 2.0 + glwC * glow * 0.9 + corC * 0.75 * rays * 0.9;
   c = mix(c, mix(vec3(0.0), vec3(0.95, 0.72, 0.24), isSolar * 0.85), smoothstep(0.128, 0.122, ang));
   // sigil rings wheeling overhead
@@ -523,12 +523,12 @@ vec4 domainSky(vec3 dir) {
   for (int k = 0; k < 3; k++) { float er = k == 0 ? 0.62 : k == 1 ? 0.9 : 1.2; float sp = k == 1 ? -0.05 : 0.04;
     gl = max(gl, 1.0 - smoothstep(0.002, 0.006, abs(el - er)));
     gl = max(gl, step(0.9, abs(sin((az + uDomT * sp) * (k == 0 ? 48.0 : 30.0)))) * (1.0 - smoothstep(0.012, 0.03, abs(el - er - 0.025)))); }
-  vec3 glyphC = mix(vec3(2.2, 0.85, 0.55), vec3(0.9, 2.0, 2.6), isVoid); glyphC = mix(glyphC, vec3(2.6, 2.0, 0.75), isSolar);
+  vec3 glyphC = mix(vec3(2.4, 0.22, 0.28), vec3(0.9, 2.0, 2.6), isVoid); glyphC = mix(glyphC, vec3(2.6, 2.0, 0.75), isSolar);
   c += glyphC * gl * 0.8;
   c += glwC * uDomFlash * 0.5;
   return vec4(c, corona * 1.5 + rays * 0.5 + glow * 0.3);
 }
-// the dome seen from inside or out: a shimmering hexagonal lattice with waves running up it
+// the dome seen from inside or out: a shimmering hexagonal lattice (soft open-barrier mist for Shrine)
 vec3 domainShell(vec3 rd, float maxT) {
   if (uDom <= 0.0 || uDomR < 0.5) return vec3(0.0);
   vec3 oc = uCamPos - uDomC; float b = dot(oc, rd); float cc = dot(oc, oc) - uDomR * uDomR; float disc = b * b - cc;
@@ -543,10 +543,11 @@ vec3 domainShell(vec3 rd, float maxT) {
   float wave = pow(0.5 + 0.5 * sin(el * 10.0 - uDomT * 2.4), 6.0);
   float isVoid = smoothstep(0.5, 1.0, uDomTheme) * (1.0 - smoothstep(1.0, 1.5, uDomTheme));
   float isSolar = smoothstep(1.5, 2.0, uDomTheme);
-  vec3 lineC = mix(vec3(1.1, 0.32, 0.72), vec3(0.32, 0.92, 1.65), isVoid); lineC = mix(lineC, vec3(1.7, 1.25, 0.35), isSolar);
-  vec3 rimC = mix(vec3(0.42, 0.08, 0.25), vec3(0.08, 0.25, 0.58), isVoid); rimC = mix(rimC, vec3(0.55, 0.35, 0.08), isSolar);
-  vec3 flC = mix(vec3(1.4, 0.65, 1.0), vec3(0.8, 1.45, 1.9), isVoid); flC = mix(flC, vec3(1.9, 1.55, 0.8), isSolar);
-  return (lineC * line * (0.1 + fres * 0.45 + wave * 0.55) + rimC * fres * 0.22 + flC * uDomFlash * line * 0.6) * uDom;
+  float openFade = mix(0.22, 1.0, max(isVoid, isSolar));
+  vec3 lineC = mix(vec3(1.2, 0.08, 0.16), vec3(0.32, 0.92, 1.65), isVoid); lineC = mix(lineC, vec3(1.7, 1.25, 0.35), isSolar);
+  vec3 rimC = mix(vec3(0.52, 0.04, 0.08), vec3(0.08, 0.25, 0.58), isVoid); rimC = mix(rimC, vec3(0.55, 0.35, 0.08), isSolar);
+  vec3 flC = mix(vec3(1.6, 0.18, 0.28), vec3(0.8, 1.45, 1.9), isVoid); flC = mix(flC, vec3(1.9, 1.55, 0.8), isSolar);
+  return (lineC * line * (0.1 + fres * 0.45 + wave * 0.55) + rimC * fres * 0.22 + flC * uDomFlash * line * 0.6) * uDom * openFade;
 }
 void main() {
   vec2 px = 1.0 / uRes; float sc = uRes.y / 900.0;
@@ -672,17 +673,18 @@ void main() {
     float dd = length(wp - uDomC); domIn = (1.0 - smoothstep(uDomR - 1.5, uDomR, dd)) * uDom;
     if (domIn > 0.0) {
       bool keep = s.r < -0.5 || id == 16 || id == 17 || id == 19;
-      vec3 shInk = mix(vec3(0.06, 0.02, 0.04), vec3(0.03, 0.04, 0.10), domVoid); shInk = mix(shInk, vec3(0.11, 0.07, 0.03), domSolar);
-      vec3 hiInk = mix(vec3(0.82, 0.72, 0.70), vec3(0.76, 0.82, 0.90), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
-      vec3 rimDom = mix(vec3(0.95, 0.22, 0.42), vec3(0.28, 0.72, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.78, 0.28), domSolar);
-      vec3 sigilC = mix(vec3(2.3, 0.82, 0.62), vec3(0.85, 2.0, 2.55), domVoid); sigilC = mix(sigilC, vec3(2.55, 1.95, 0.65), domSolar);
+      vec3 shInk = mix(vec3(0.04, 0.008, 0.014), vec3(0.03, 0.04, 0.10), domVoid); shInk = mix(shInk, vec3(0.11, 0.07, 0.03), domSolar);
+      vec3 hiInk = mix(vec3(0.36, 0.14, 0.17), vec3(0.76, 0.82, 0.90), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
+      vec3 rimDom = mix(vec3(1.0, 0.08, 0.2), vec3(0.28, 0.72, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.78, 0.28), domSolar);
+      vec3 sigilC = mix(vec3(2.8, 0.2, 0.3), vec3(0.85, 2.0, 2.55), domVoid); sigilC = mix(sigilC, vec3(2.55, 1.95, 0.65), domSolar);
       if (!keep) {
         vec3 mono = mix(shInk, hiInk, lightK);     // kept under the bloom threshold
-        mono *= mix(vec3(1.0), uLit[id].rgb * 1.15 + 0.1, 0.16);
+        float tintAmt = mix(0.68, 0.16, max(domVoid, domSolar));
+        mono *= mix(vec3(1.0), uLit[id].rgb * 1.35 + 0.08, tintAmt);
         mono += rimDom * rimK * 0.92 * (1.0 - smoothstep(0.45, 0.8, abs(wn.y)));
         mono = min(mono, vec3(0.96));
         col = mix(col, mono, domIn);
-      } else col = mix(col, col * 1.25, domIn);
+      } else col = mix(col, col * 1.18, domIn);
       if (wn.y > 0.7 && wp.y < uDomC.y + 3.0) {
         vec2 q = (wp - uDomC).xz; float r = length(q) / max(uDomR, 1.0); float a = atan(q.y, q.x);
         float lw = 0.003 + d * 0.00005, lines = 0.0;
@@ -695,7 +697,7 @@ void main() {
       }
       col += rimDom * 0.65 * uDomFlash * domIn * 0.15;
     }
-    vec3 bdC = mix(vec3(2.4, 0.8, 1.3), vec3(0.85, 1.9, 2.9), domVoid); bdC = mix(bdC, vec3(2.9, 2.1, 0.85), domSolar);
+    vec3 bdC = mix(vec3(3.0, 0.18, 0.34), vec3(0.85, 1.9, 2.9), domVoid); bdC = mix(bdC, vec3(2.9, 2.1, 0.85), domSolar);
     float bd = abs(length(wp - uDomC) - uDomR); col += bdC * (1.0 - smoothstep(0.0, 0.6, bd)) * uDom;
   }
   // aerial perspective: distant things fade into the sky colour of their direction
@@ -704,7 +706,7 @@ void main() {
   fog *= 1.0 - 0.6 * smoothstep(10.0, 90.0, wp.y);
   vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.4, dir.z)));
   fogC = mix(fogC * vec3(0.9, 0.96, 1.06), fogC * vec3(1.2, 1.0, 0.78), pow(max(dot(dir, uSun), 0.0), 3.0) * 0.9);
-  vec3 dfog = mix(vec3(0.16, 0.05, 0.10), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
+  vec3 dfog = mix(vec3(0.14, 0.012, 0.024), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
   fog *= 1.0 - domIn * 0.75; fogC = mix(fogC, dfog, domIn);
   col = mix(col, fogC, clamp(fog, 0.0, 0.92));
 

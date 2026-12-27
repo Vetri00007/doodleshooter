@@ -1421,9 +1421,9 @@ function step(now) {
     game.time += sdt; if (player.shieldT > 0) player.shieldT -= dt;
     musicHealT -= dt; if (musicHealT <= 0) { musicHealT = 2; if (musicWanted && st === 'play' && !audio.musicPlaying && audio.ctx) audio.musicOn(true); if (input.anyInput) audio.resume(); }
     { const B = level.bounds, bp = player.body.pos; if (bp.x < B.minX - 8 || bp.x > B.maxX + 8 || bp.z < B.minZ - 8 || bp.z > B.maxZ + 8 || bp.y > 150) bp.y = -100; }
-    // Domain Expansion: both Alt keys together (or both sticks clicked on a pad)
+    // Domain Expansion: G key, both Alt keys together, or both sticks clicked on a pad
     if (st === 'play' && !game.menu && !game.focus.dash) {
-      const keys = input.down('altL') && input.down('altR') && (input.pressed('altL') || input.pressed('altR'));
+      const keys = input.pressed('domain') || (input.down('altL') && input.down('altR') && (input.pressed('altL') || input.pressed('altR')));
       const pad = input.usingGamepad && input.down('sprint') && input.down('grenade') && (input.pressed('sprint') || input.pressed('grenade'));
       if (keys || pad) ctx.domain.trigger();
     }

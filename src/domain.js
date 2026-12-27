@@ -1,22 +1,34 @@
-// Domain Expansion: Left Alt + Right Alt (both sticks on a pad, or DOMAIN button on mobile).
-// Three selectable aspects (Shrine / Void / Solar), Kill-to-Extend (+2s per kill inside dome, max 42s),
-// and early Domain Collapse finisher blast (tap DOMAIN again after 3s).
+// Domain Expansion: G key, Left Alt + Right Alt, L3 + R3 on pad, or DOMAIN button on mobile.
+// Features Sukuna's exact Malevolent Shrine (Fukuma Mizushi): open-barrier 35m crimson eclipse domain,
+// monumental procedural Buddhist shrine (dark stone steps, roaring fanged maw, 4 bull-skull obsidian pillars,
+// upturned multi-tiered pagoda roofs), 160-instance dual-layer Cleave & Dismantle slash storm, and 0.15s ticks.
+// Also preserves Infinite Void and Solar Citadel aspects, Kill-to-Extend (+2s), and early Collapse blast.
 import * as THREE from 'three';
 import { makeInkMaterial, makeFlameMaterial, INK } from './render.js';
 import { buildHumanoid } from './enemies.js';
 import { rand, clamp } from './util.js';
 import { audio } from './audio.js';
 
-export const DOMAIN_R = 50, DOMAIN_TIME = 30, DOMAIN_MAX_TIME = 42, DOMAIN_COOLDOWN = 45;
+export const DOMAIN_R = 35, DOMAIN_TIME = 30, DOMAIN_MAX_TIME = 42, DOMAIN_COOLDOWN = 40;
 export const DOMAIN_STYLES = {
-  shrine: { name: 'Malevolent Shrine', sub: 'Crimson Cleave · Relentless Slashes', theme: 0, slow: 0.6, critMul: 1.0, moteInk: INK.RED, ringInk: INK.FIRE, casterInk: INK.RED },
-  void: { name: 'Infinite Void', sub: 'Time Freeze · Crit Surge', theme: 1, slow: 0.22, critMul: 1.45, moteInk: INK.BOLT, ringInk: INK.ARCANE, casterInk: INK.ARCANE },
-  solar: { name: 'Solar Citadel', sub: 'Regen · Fast Castle Repair', theme: 2, slow: 0.5, critMul: 1.1, moteInk: INK.GOLD, ringInk: INK.GOLD, casterInk: INK.GOLD },
+  shrine: { name: 'Malevolent Shrine', sub: 'Fukuma Mizushi · Cleave & Dismantle', theme: 0, duration: 10, maxTime: 18, slow: 0.65, critMul: 1.0, moteInk: INK.RED, ringInk: INK.RED, casterInk: INK.RED },
+  void: { name: 'Infinite Void', sub: 'Time Freeze · Crit Surge', theme: 1, duration: 30, maxTime: 42, slow: 0.22, critMul: 1.45, moteInk: INK.BOLT, ringInk: INK.ARCANE, casterInk: INK.ARCANE },
+  solar: { name: 'Solar Citadel', sub: 'Regen · Fast Castle Repair', theme: 2, duration: 30, maxTime: 42, slow: 0.5, critMul: 1.1, moteInk: INK.GOLD, ringInk: INK.GOLD, casterInk: INK.GOLD },
 };
-const CUT = 4.8;                       // cutscene length (real seconds)
-const OPEN_AT = 1.0, OPEN_DUR = 1.7;   // when the dome starts to blast out, and how long it takes
+const CUT = 2.6;                        // fast cinematic Enmaten seal + Shrine rise sequence
+const OPEN_AT = 0.8, OPEN_DUR = 1.0;    // Stage 1 (0-0.8s) seal -> Stage 2 (0.8-1.8s) Shrine rises & 35m expands
+const SLASH_COUNT = 160;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _dummy = new THREE.Object3D();
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - Math.pow(1 - t, 3);
+
+function crescentGeo(w, h) {
+  const s = new THREE.Shape();
+  s.moveTo(-w * 0.5, 0);
+  s.quadraticCurveTo(0, h * 0.9, w * 0.5, 0);
+  s.quadraticCurveTo(0, -h * 0.35, -w * 0.5, 0);
+  return new THREE.ShapeGeometry(s, 8);
+}
 
 export class Domain {
   constructor(ctx) {
@@ -24,8 +36,14 @@ export class Domain {
     this.remote = false; this.timeScaleEnemies = 1;
     this.style = 'shrine';
     this.critMul = 1.0;
+    this.left = 0;
     this._perkT = 0;
     this._repairT = 0;
+    this._scarT = 0;
+    this._shrineYaw = 0;
+    this._shrineLight = null;
+    this._buildShrine();
+    this._initSlashPool(SLASH_COUNT);
   }
   get meta() { return DOMAIN_STYLES[this.style] || DOMAIN_STYLES.shrine; }
   get active() { return this.state === 'active'; }
@@ -35,11 +53,197 @@ export class Domain {
   inside(p) { return (this.state === 'active' || this.state === 'cutscene') && p.distanceTo(this.center) < this.r; }
   pulse(f = 1) { this.flash = Math.max(this.flash, f); }
   canOpen() { return this.state === 'idle' && this.cd <= 0; }
+
+  _buildShrine() {
+    const stone = makeInkMaterial({ ink: INK.BLACK });
+    const darkTrim = makeInkMaterial({ ink: INK.BLUE });
+    const roof = makeInkMaterial({ ink: INK.RED });
+    const bone = makeInkMaterial({ ink: INK.BONE });
+    const gold = makeInkMaterial({ ink: INK.GOLD });
+    const mawGlow = makeInkMaterial({ ink: INK.RED, fill: true });
+    const ember = makeInkMaterial({ ink: INK.FIRE, fill: true });
+    const ringMat = makeInkMaterial({ ink: INK.RED, fill: true, side: THREE.DoubleSide });
+
+    this.root = new THREE.Group();
+    this.root.visible = false;
+    this.root.userData.noShadow = true;
+
+    const shrine = this.shrine = new THREE.Group();
+    // 1. Weathered dark stone foundation & steep ritual stairs facing the player (-Z in local space)
+    const base = new THREE.Mesh(new THREE.BoxGeometry(7.4, 1.8, 6.2), stone);
+    base.position.y = 0.9; shrine.add(base);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.45, 7.0), darkTrim);
+    plinth.position.y = 0.22; shrine.add(plinth);
+    for (let i = 0; i < 4; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.36, 0.65), stone);
+      step.position.set(0, 0.18 + i * 0.36, -3.55 - (3 - i) * 0.55);
+      shrine.add(step);
+    }
+
+    // 2. Central monstrous fanged maw core (faces player at -Z)
+    const mawDark = makeInkMaterial({ ink: INK.BLACK, fill: true });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.25, 3.8, 8), stone);
+    core.position.y = 3.5; shrine.add(core);
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.0, 1.1), stone);
+    arch.position.set(0, 3.2, -1.65); shrine.add(arch);
+    // Deep pitch-black roaring cavern mouth + inner crimson throat ember
+    const cavern = new THREE.Mesh(new THREE.BoxGeometry(2.65, 2.15, 0.95), mawDark);
+    cavern.position.set(0, 3.05, -2.05); shrine.add(cavern);
+    const innerMaw = new THREE.Mesh(new THREE.SphereGeometry(0.68, 12, 10), mawGlow);
+    innerMaw.position.set(0, 3.0, -2.18); shrine.add(innerMaw);
+    const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), ember);
+    emberCore.position.set(0, 2.95, -2.42); shrine.add(emberCore);
+    // Curved upper & lower rows of razor bone fangs biting inward
+    const fangGeo = new THREE.ConeGeometry(0.15, 0.88, 5);
+    for (let i = 0; i < 6; i++) {
+      const fx = -1.05 + i * 0.42;
+      const topF = new THREE.Mesh(fangGeo, bone);
+      topF.position.set(fx, 3.72, -2.55);
+      topF.rotation.x = Math.PI;
+      topF.rotation.z = (i - 2.5) * 0.08;
+      shrine.add(topF);
+      const botF = new THREE.Mesh(fangGeo, bone);
+      botF.position.set(fx, 2.34, -2.55);
+      botF.rotation.z = (i - 2.5) * -0.08;
+      shrine.add(botF);
+    }
+
+    // 3. Four obsidian pillars + horned bull skulls with dark eye sockets + hanging bone talismans
+    const pillarGeo = new THREE.CylinderGeometry(0.38, 0.48, 4.4, 8);
+    const skullGeo = new THREE.BoxGeometry(0.88, 0.74, 0.78);
+    const snoutGeo = new THREE.BoxGeometry(0.52, 0.44, 0.48);
+    const eyeGeo = new THREE.SphereGeometry(0.13, 6, 6);
+    const hornGeo = new THREE.ConeGeometry(0.14, 1.3, 6);
+    const talGeo = new THREE.BoxGeometry(0.18, 0.92, 0.06);
+    const corners = [[-2.95, -2.35], [2.95, -2.35], [-2.95, 2.35], [2.95, 2.35]];
+    for (const [cx, cz] of corners) {
+      const pillar = new THREE.Mesh(pillarGeo, stone);
+      pillar.position.set(cx, 3.8, cz); shrine.add(pillar);
+      const skG = new THREE.Group();
+      skG.position.set(cx * 1.08, 4.7, cz * 1.08);
+      if (cz < 0) skG.rotation.y = Math.PI;
+      skG.add(new THREE.Mesh(skullGeo, bone));
+      const snout = new THREE.Mesh(snoutGeo, bone); snout.position.set(0, -0.22, 0.42); skG.add(snout);
+      for (const side of [-1, 1]) {
+        const sock = new THREE.Mesh(eyeGeo, mawDark); sock.position.set(side * 0.24, 0.08, 0.36); skG.add(sock);
+        const horn = new THREE.Mesh(hornGeo, bone);
+        horn.position.set(side * 0.72, 0.36, 0.04);
+        horn.rotation.z = -side * 0.95;
+        skG.add(horn);
+      }
+      shrine.add(skG);
+      const tal = new THREE.Mesh(talGeo, bone);
+      tal.position.set(cx * 0.96, 3.45, cz * 1.08);
+      shrine.add(tal);
+    }
+
+    // 4. Multi-tiered upturned pagoda / torii-style crimson eaves trimmed in gold & bone
+    const lowerRoof = new THREE.Mesh(new THREE.ConeGeometry(6.8, 2.5, 4), roof);
+    lowerRoof.position.y = 6.35; lowerRoof.rotation.y = Math.PI / 4; shrine.add(lowerRoof);
+    const lowerTrim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.24, 9.6), gold);
+    lowerTrim.position.y = 5.22; shrine.add(lowerTrim);
+    const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(4.5, 2.0, 4), roof);
+    upperRoof.position.y = 8.2; upperRoof.rotation.y = Math.PI / 4; shrine.add(upperRoof);
+    const upperTrim = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.2, 6.4), gold);
+    upperTrim.position.y = 7.3; shrine.add(upperTrim);
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.36, 0.44), gold);
+    ridge.position.y = 9.15; shrine.add(ridge);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const eave = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.45, 4), gold);
+      eave.position.set(sx * 4.85, 5.65, sz * 4.85); eave.rotation.set(sz * 0.48, 0, -sx * 0.48);
+      shrine.add(eave);
+    }
+    this.shrineBaseY = -9.6;
+    shrine.position.set(0, this.shrineBaseY, 8.5);
+    this.root.add(shrine);
+
+    // 5. Open-barrier crimson boundary ring on the ground at exact 35m radius
+    const ring = new THREE.Mesh(new THREE.RingGeometry(DOMAIN_R - 0.45, DOMAIN_R, 72), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
+    this.boundaryRing = ring;
+    this.root.add(ring);
+
+    this.ctx.scene.add(this.root);
+  }
+
+  _initSlashPool(count) {
+    // Dual-layer razor crescent arcs: blazing crimson core + dark-cursed black outline (native InkRenderer!)
+    const coreGeo = crescentGeo(4.4, 0.24);
+    const outGeo = crescentGeo(4.9, 0.44);
+    const coreMat = makeInkMaterial({ ink: INK.RED, fill: true, side: THREE.DoubleSide });
+    const outMat = makeInkMaterial({ ink: INK.BLACK, fill: true, side: THREE.DoubleSide });
+
+    this.slashMesh = new THREE.InstancedMesh(coreGeo, coreMat, count);
+    this.slashOutlineMesh = new THREE.InstancedMesh(outGeo, outMat, count);
+    this.slashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.slashOutlineMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.slashMesh.frustumCulled = false;
+    this.slashOutlineMesh.frustumCulled = false;
+    this.slashMesh.visible = false;
+    this.slashOutlineMesh.visible = false;
+    this.slashMesh.userData.noShadow = true;
+    this.slashOutlineMesh.userData.noShadow = true;
+    this.ctx.scene.add(this.slashOutlineMesh);
+    this.ctx.scene.add(this.slashMesh);
+
+    this.slashes = Array.from({ length: count }, () => ({
+      pos: new THREE.Vector3(),
+      rot: new THREE.Euler(),
+      scale: 0,
+      life: 0,
+    }));
+  }
+
+  _updateSlashes(dt, visible) {
+    this.slashMesh.visible = visible;
+    this.slashOutlineMesh.visible = visible;
+    if (!visible) return;
+    const cx = this.center.x, cy = this.center.y, cz = this.center.z, rad = Math.max(4, this.r);
+    for (let i = 0; i < this.slashes.length; i++) {
+      const s = this.slashes[i];
+      if (s.life <= 0) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * rad;
+        s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 6.0, cz + Math.sin(a) * d);
+        s.rot.set((Math.random() - 0.5) * Math.PI, Math.random() * Math.PI * 2, (Math.random() - 0.5) * Math.PI);
+        s.scale = 0.75 + Math.random() * 1.55;
+        s.life = 0.08 + Math.random() * 0.09;
+      } else {
+        s.life -= dt;
+      }
+      _dummy.position.copy(s.pos);
+      _dummy.rotation.copy(s.rot);
+      const sc = s.life > 0 ? s.scale : 0;
+      _dummy.scale.set(sc, sc, 1);
+      _dummy.updateMatrix();
+      this.slashMesh.setMatrixAt(i, _dummy.matrix);
+      _dummy.scale.set(sc * 1.04, sc * 1.08, 1);
+      _dummy.updateMatrix();
+      this.slashOutlineMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    this.slashMesh.instanceMatrix.needsUpdate = true;
+    this.slashOutlineMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  _placeShrine(pos, yaw) {
+    this.center.copy(pos);
+    this.root.position.copy(pos);
+    this.root.rotation.set(0, yaw, 0);
+    this.shrine.position.set(0, this.shrineBaseY, 8.5);
+    const isShrine = this.style === 'shrine';
+    this.root.visible = isShrine;
+    if (isShrine && this.ctx.renderer && this.ctx.renderer.addLight) {
+      if (this._shrineLight) this._shrineLight.dead = true;
+      const lp = new THREE.Vector3(0, 3.4, -2.5).applyAxisAngle(_up, yaw).add(pos);
+      this._shrineLight = this.ctx.renderer.addLight({ pos: lp, color: [1.0, 0.08, 0.14], radius: 22, intensity: 4.2, flicker: true });
+    }
+  }
+
   onKillInside(pos) {
     if (!this.active || this.remote) return false;
     if (pos && !this.inside(pos)) return false;
     const before = this.left;
-    this.left = Math.min(DOMAIN_MAX_TIME, this.left + 2.0);
+    this.left = Math.min(this.meta.maxTime, this.left + 2.0);
     if (this.left > before + 0.05) {
       this.pulse(0.65);
       if (this.ctx.hud) this.ctx.hud.tip(`<b>${this.meta.name}</b> · +2s extended`, 1.0);
@@ -47,6 +251,7 @@ export class Domain {
     }
     return false;
   }
+
   collapse() {
     if (!this.canCollapse) return false;
     const ctx = this.ctx, fx = ctx.spellfx;
@@ -72,45 +277,72 @@ export class Domain {
     if (ctx.hud) ctx.hud.title('Domain Collapse', this.meta.name + ' · Finisher', 1.8);
     return true;
   }
+
   trigger() {
     if (this.canCollapse) return this.collapse();
     const ctx = this.ctx, P = ctx.player;
     if (!this.canOpen() || !P.alive) { if (this.cd > 0 && this.state === 'idle') ctx.hud.tip(`Domain recharging · ${Math.ceil(this.cd)}s`, 1.2); return false; }
-    this.remote = false; this.state = 'cutscene'; this.t = 0; this.age = 0; this.r = 0; this.k = 0; this._perkT = 0.6; this._repairT = 0.5;
+    this.remote = false; this.state = 'cutscene'; this.t = 0; this.age = 0; this.r = 0; this.k = 0; this._perkT = 0.15; this._repairT = 0.5; this._scarT = 0.3;
     this.center.copy(P.body.pos);
+    this._shrineYaw = P.yaw;
     this.eye0 = P.eye.clone(); this.yaw0 = P.yaw; this.pitch0 = P.pitch;
-    const F = this.F = new THREE.Vector3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), Rt = this.Rt = new THREE.Vector3(Math.cos(P.yaw), 0, -Math.sin(P.yaw)); const B = P.body.pos.clone();
+    const F = this.F = new THREE.Vector3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), Rt = this.Rt = new THREE.Vector3(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
+    const B = P.body.pos.clone();
     this.path = new THREE.CatmullRomCurve3([
       this.eye0.clone(),
-      B.clone().addScaledVector(F, 2.6).addScaledVector(Rt, 0.6).add(_v.set(0, 1.55, 0)),
-      B.clone().addScaledVector(Rt, 9).addScaledVector(F, 6).add(_v.set(0, 4, 0)),
-      B.clone().addScaledVector(Rt, 6).addScaledVector(F, -14).add(_v.set(0, 24, 0)),
-      B.clone().addScaledVector(F, -26).add(_v.set(0, 38, 0)),
-      this.eye0.clone().addScaledVector(F, -1.5).add(_v.set(0, 1.2, 0)),
+      B.clone().addScaledVector(F, 3.0).addScaledVector(Rt, 0.9).add(_v.set(0, 1.65, 0)),
+      B.clone().addScaledVector(F, 7.2).addScaledVector(Rt, 2.2).add(_v.set(0, 2.8, 0)),
+      B.clone().addScaledVector(F, 12.5).add(_v.set(0, 5.2, 0)),
       this.eye0.clone(),
     ], false, 'centripetal');
     this.look = new THREE.CatmullRomCurve3([
-      this.eye0.clone().addScaledVector(F, 5), B.clone().add(_v.set(0, 1.45, 0)), B.clone().add(_v.set(0, 1.7, 0)), B.clone().add(_v.set(0, 3, 0)),
-      B.clone().addScaledVector(F, 6), this.eye0.clone().addScaledVector(F, 6), this.eye0.clone().addScaledVector(new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch)), 6),
+      B.clone().add(_v.set(0, 1.5, 0)),
+      B.clone().add(_v.set(0, 1.8, 0)),
+      B.clone().addScaledVector(F, -4.5).add(_v.set(0, 4.2, 0)),
+      B.clone().addScaledVector(F, -5.5).add(_v.set(0, 5.0, 0)),
+      this.eye0.clone().addScaledVector(F, 6),
     ], false, 'centripetal');
     this._buildCaster(B, P.yaw);
+    this._placeShrine(B, P.yaw);
     P.rig.visible = false; if (P.weapon.stopCast) P.weapon.stopCast();
     ctx.hud.cinema(true); audio.domainOpen();
     if (ctx.onSpell) ctx.onSpell('domain', { c: this.center.toArray().map((v) => +v.toFixed(2)), s: this.style });
     return true;
   }
-  openRemote(c, style = 'shrine') { if (this.state !== 'idle') return; this.setStyle(style); this.remote = true; this.center.copy(c); this.state = 'active'; this.t = OPEN_AT; this.age = 0; this.r = 0; this.k = 1; this.left = DOMAIN_TIME; audio.domainOpen(); }
+
+  openRemote(c, style = 'shrine') {
+    if (this.state !== 'idle') return;
+    this.setStyle(style);
+    this.remote = true;
+    this.center.copy(c);
+    this.state = 'active';
+    this.t = OPEN_AT;
+    this.age = 0;
+    this.r = DOMAIN_R;
+    this.k = 1;
+    this.left = this.meta.duration;
+    this._perkT = 0.15;
+    this._placeShrine(c, this.ctx.player ? this.ctx.player.yaw : 0);
+    this.shrine.position.y = 0;
+    audio.domainOpen();
+  }
+
   _buildCaster(pos, yaw) {
     const M = this.meta;
     const T = { weapon: 'sword', scale: 1.05, hat: 'knight', cape: true, capeInk: M.casterInk, gear: INK.GOLD, build: { bodyW: 1.1, headS: 1.0, limbR: 0.036 } };
     const m = buildHumanoid(makeInkMaterial({ ink: INK.STEEL }), makeInkMaterial({ ink: M.ringInk, fill: true, side: THREE.DoubleSide }), T);
     m.root.position.copy(pos); m.root.rotation.y = yaw + Math.PI; this.ctx.scene.add(m.root);
-    const J = m.J; J.armL.rotation.x = -0.7; J.foreL.rotation.x = -1.2; J.armR.rotation.x = 0.2; J.armR.rotation.z = -0.25;
+    // Enmaten mudra seal pose: both arms clasped together in front of chest
+    const J = m.J;
+    J.armL.rotation.set(-0.95, 0, -0.32); J.foreL.rotation.set(-1.35, 0, 0.25);
+    J.armR.rotation.set(-0.95, 0, 0.32); J.foreR.rotation.set(-1.35, 0, -0.25);
     const ringMat = makeFlameMaterial({ core: INK.BOLT, mid: M.ringInk, tip: M.moteInk, scroll: 4, erode: 0.45 });
     const rings = [0.25, 1.0, 1.75].map((y, i) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.9 + i * 0.25, 0.035, 6, 48), ringMat); r.position.set(0, y, 0); r.rotation.x = Math.PI / 2; m.root.add(r); return r; });
     this.caster = { m, J, rings, ringMat, cape: J.cape };
   }
+
   _dropCaster() { if (!this.caster) return; this.ctx.scene.remove(this.caster.m.root); this.caster.ringMat.dispose(); this.caster = null; }
+
   _tickAspectPerks(rdt) {
     const ctx = this.ctx, fx = ctx.spellfx, P = ctx.player;
     this._perkT -= rdt;
@@ -132,80 +364,152 @@ export class Domain {
           this.pulse(0.35);
         }
       }
-    } else if (this.style === 'shrine' && this._perkT <= 0) {
-      this._perkT = 1.1;
-      const tgs = ctx.enemies ? ctx.enemies.enemies.filter((e) => e.alive && this.inside(e.center)) : [];
-      if (tgs.length) {
-        const e = tgs[Math.floor(Math.random() * tgs.length)];
-        const a = rand(0, Math.PI * 2);
-        _v.set(e.center.x + Math.cos(a) * 2.4, e.center.y + rand(-0.6, 0.9), e.center.z + Math.sin(a) * 2.4);
-        _v2.set(e.center.x - Math.cos(a) * 2.4, e.center.y + rand(-0.6, 0.9), e.center.z - Math.sin(a) * 2.4);
-        ctx.effects.tracer(_v, _v2, INK.RED, 0.06, 0.22);
-        ctx.effects.strokeBurst(e.center, INK.FIRE, 8, 6, { life: 0.22, size: 0.035 });
-        ctx.enemies.damage(e, 80, { point: e.center.clone(), dir: _v2.sub(_v).normalize(), part: 'torso', source: 'katana', crit: false });
-        this.pulse(0.28);
+    } else if (this.style === 'shrine') {
+      // Exact Cleave & Dismantle Storm: every 0.15s, slice every enemy within 35m!
+      if (this._perkT <= 0) {
+        this._perkT = 0.15;
+        const rSq = DOMAIN_R * DOMAIN_R;
+        let hitAny = false;
+        if (ctx.enemies) {
+          for (const e of ctx.enemies.enemies) {
+            if (!e.alive || e.center.distanceToSquared(this.center) > rSq) continue;
+            hitAny = true;
+            const isTough = e.maxHp > 150 || !!e.T.boss;
+            const dmg = isTough ? Math.max(32, Math.round(e.maxHp * 0.09)) : 28;
+            const a = rand(0, Math.PI * 2);
+            _v.set(e.center.x + Math.cos(a) * 1.9, e.center.y + rand(-0.6, 0.8), e.center.z + Math.sin(a) * 1.9);
+            _v2.set(e.center.x - Math.cos(a) * 1.9, e.center.y + rand(-0.6, 0.8), e.center.z - Math.sin(a) * 1.9);
+            ctx.effects.tracer(_v, _v2, INK.RED, 0.045, 0.12);
+            ctx.effects.strokeBurst(e.center, INK.RED, 4, 7, { life: 0.16, size: 0.03 });
+            ctx.enemies.damage(e, dmg, { point: e.center.clone(), dir: _v2.sub(_v).normalize(), part: 'torso', source: 'katana', crit: isTough });
+          }
+        }
+        // Shred nearby destructible crates/barrels and crack the ground into blackened scars
+        this._scarT -= 0.15;
+        if (this._scarT <= 0) {
+          this._scarT = 0.45;
+          const a = rand(0, Math.PI * 2), d = Math.sqrt(Math.random()) * (DOMAIN_R * 0.82);
+          _v.set(this.center.x + Math.cos(a) * d, this.center.y + 0.06, this.center.z + Math.sin(a) * d);
+          ctx.effects.decal(_v, _up, INK.BLACK, rand(0.8, 1.5), 'splat');
+          if (ctx.level && ctx.level.breakables && ctx.breakHit) {
+            for (const br of ctx.level.breakables) {
+              if (br.alive && br.pos.distanceToSquared(this.center) <= rSq && Math.random() < 0.25) {
+                ctx.breakHit(br, 99999, br.pos.clone(), _up.clone());
+                break;
+              }
+            }
+          }
+        }
+        if (hitAny) this.pulse(0.18);
       }
     }
   }
+
   update(rdt) {
     const ctx = this.ctx, R = ctx.renderer, fx = ctx.spellfx, M = this.meta;
     if (this.cd > 0 && this.state === 'idle') this.cd -= rdt;
     this.flash = Math.max(0, this.flash - rdt * 3.5);
-    if (this.state === 'idle') { this.timeScaleEnemies = 1; this.critMul = 1; R.setDomain(0, null, 0, 0, 0, M.theme); return; }
+    if (this.state === 'idle') {
+      this.timeScaleEnemies = 1; this.critMul = 1;
+      this.root.visible = false;
+      this._updateSlashes(rdt, false);
+      R.setDomain(0, null, 0, 0, 0, M.theme);
+      return;
+    }
     this.t += rdt; this.age += rdt;
-    if (this.state === 'cutscene') this._cutscene(rdt);
-    else if (this.state === 'active') {
+    const isShrine = this.style === 'shrine';
+    if (this.state === 'cutscene') {
+      this._cutscene(rdt);
+      this._updateSlashes(rdt, isShrine && this.t >= OPEN_AT + 0.35);
+    } else if (this.state === 'active') {
       this.left -= rdt;
+      if (isShrine && this.shrine.position.y < 0) this.shrine.position.y = Math.min(0, this.shrine.position.y + 8.5 * rdt);
       if (this.left <= 0) {
         this.state = 'closing'; this.t = 0;
         if (!this.remote) { audio.domainClose(); fx.ring(this.center.clone().add(_v.set(0, 0.3, 0)), DOMAIN_R * 1.1, 0.9); }
       } else if (!this.remote) {
         this._tickAspectPerks(rdt);
       }
-      // ambient motes drifting up inside the domain
+      this._updateSlashes(rdt, isShrine);
       for (let i = 0; i < 3; i++) {
         const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * this.r;
         _v.set(this.center.x + Math.cos(a) * r, this.center.y + rand(0, 2), this.center.z + Math.sin(a) * r);
         ctx.effects._spawn('drop', _v, _v2.set(0, rand(0.5, 1.6), 0), { size: rand(0.02, 0.05), life: rand(1.5, 3), ink: Math.random() < 0.6 ? M.moteInk : M.ringInk, fill: true, gravity: -0.2, drag: 0.5, collide: null });
       }
-      ctx.hud.setDomain(this.left / DOMAIN_TIME, Math.ceil(this.left));
+      ctx.hud.setDomain(this.left / M.duration, Math.ceil(this.left));
     } else if (this.state === 'closing') {
-      const k = Math.min(1, this.t / 1.2); this.r = DOMAIN_R * (1 - easeOut(k)); this.k = 1 - k * k;
-      if (k >= 1) { this.state = 'idle'; this.cd = this.remote ? 0 : DOMAIN_COOLDOWN; this.r = 0; this.k = 0; ctx.hud.setDomain(null); audio.domainHum(false); }
+      const k = Math.min(1, this.t / 1.2);
+      this.r = DOMAIN_R * (1 - easeOut(k));
+      this.k = 1 - k * k;
+      if (isShrine) this.shrine.position.y = this.shrineBaseY * ease(k);
+      this._updateSlashes(rdt, isShrine && k < 0.6);
+      if (k >= 1) {
+        this.state = 'idle';
+        this.cd = this.remote ? 0 : DOMAIN_COOLDOWN;
+        this.r = 0; this.k = 0;
+        this.root.visible = false;
+        if (this._shrineLight) { this._shrineLight.dead = true; this._shrineLight = null; }
+        ctx.hud.setDomain(null);
+        audio.domainHum(false);
+      }
     }
     this.timeScaleEnemies = this.state === 'active' ? M.slow : 1;
     this.critMul = this.state === 'active' ? M.critMul : 1;
     R.setDomain(this.k, this.center, this.r, this.flash, this.age, M.theme);
   }
+
   _cutscene(rdt) {
     const ctx = this.ctx, cam = ctx.camera, fx = ctx.spellfx, hud = ctx.hud, P = ctx.player, t = this.t, M = this.meta;
     const u = ease(clamp(t / CUT, 0, 1));
     this.path.getPoint(u, _v); cam.position.copy(_v); this.look.getPoint(Math.min(1, u * 1.02), _v2); cam.up.set(0, 1, 0); cam.lookAt(_v2);
-    const fov = 70 + Math.sin(Math.min(1, t / CUT) * Math.PI) * 14; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    // Stage 1 FOV pull 75° -> 85° during hand seal
+    const fov = 75 + Math.sin(Math.min(1, t / CUT) * Math.PI) * 10;
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     P.eye.copy(cam.position);
     const C = this.caster;
     if (C) {
-      const raise = clamp((t - 0.35) / 0.5, 0, 1);
-      C.J.armR.rotation.x = 0.2 - raise * 3.1; C.J.armR.rotation.z = -0.25 + raise * 0.15; C.J.foreR.rotation.x = -0.2 * raise; C.J.headG.rotation.x = -0.25 * raise;
-      C.rings.forEach((r, i) => { r.rotation.z += rdt * (i % 2 ? -3 : 4); r.scale.setScalar(0.4 + raise * 0.6 + Math.sin(t * 6 + i) * 0.04); });
-      if (C.cape) C.cape.rotation.x = 0.12 + Math.sin(t * 7) * 0.08 + raise * 0.3;
-      C.J.foreR.updateWorldMatrix(true, false); _v.setFromMatrixPosition(C.J.foreR.matrixWorld);
-      for (let i = 0; i < 4 * raise; i++) ctx.effects._spawn('drop', _v, _v2.set(rand(-0.6, 0.6), rand(4, 9), rand(-0.6, 0.6)), { size: rand(0.03, 0.07), life: rand(0.4, 0.8), ink: Math.random() < 0.5 ? M.moteInk : M.ringInk, fill: true, gravity: 0, drag: 1, collide: null });
+      const raise = clamp((t - 0.1) / 0.5, 0, 1);
+      C.rings.forEach((r, i) => { r.rotation.z += rdt * (i % 2 ? -3 : 4); r.scale.setScalar(0.5 + raise * 0.6 + Math.sin(t * 7 + i) * 0.05); });
+      if (C.cape) C.cape.rotation.x = 0.14 + Math.sin(t * 8) * 0.1 + raise * 0.35;
+      for (let i = 0; i < 3 * raise; i++) {
+        _v.set(this.center.x + rand(-0.6, 0.6), this.center.y + 1.3, this.center.z + rand(-0.6, 0.6));
+        ctx.effects._spawn('drop', _v, _v2.set(rand(-0.8, 0.8), rand(3, 8), rand(-0.8, 0.8)), { size: rand(0.03, 0.065), life: rand(0.35, 0.7), ink: Math.random() < 0.5 ? M.moteInk : M.ringInk, fill: true, gravity: 0, drag: 1, collide: null });
+      }
     }
     if (t >= OPEN_AT && !this.blasted) {
-      this.blasted = true; this.pulse(1.0); ctx.effects.shakeAmt += 1.2; ctx.input.rumble(1, 1, 700); audio.domainBlast(); audio.domainHum(true);
-      fx.ring(this.center.clone().add(_v.set(0, 0.2, 0)), DOMAIN_R * 1.15, OPEN_DUR); fx.ring(this.center.clone().add(_v.set(0, 1.5, 0)), DOMAIN_R * 0.6, OPEN_DUR * 0.7);
-      for (let i = 0; i < 70; i++) { const a = rand(0, Math.PI * 2); _v.set(Math.cos(a), rand(0.05, 0.6), Math.sin(a)); fx.smoke.spawn(this.center.clone().addScaledVector(_v, rand(4, 7)), { arcane: Math.random() < 0.7, vel: _v.multiplyScalar(rand(12, 30)), size: rand(0.25, 0.5), grow: 2.2, rise: 0.6, life: rand(1.4, 2.4), spread: 0.3 }); }
-      ctx.effects.strokeBurst(this.center.clone().add(_v.set(0, 1.5, 0)), M.moteInk, 40, 30, { life: 0.6, size: 0.04 });
+      this.blasted = true; this.pulse(1.1); ctx.effects.shakeAmt += 1.0; ctx.input.rumble(1, 1, 600); audio.domainBlast(); audio.domainHum(true);
+      fx.ring(this.center.clone().add(_v.set(0, 0.2, 0)), DOMAIN_R * 1.1, OPEN_DUR);
+      fx.ring(this.center.clone().add(_v.set(0, 1.5, 0)), DOMAIN_R * 0.6, OPEN_DUR * 0.7);
+      ctx.effects.strokeBurst(this.center.clone().add(_v.set(0, 1.5, 0)), M.moteInk, 36, 26, { life: 0.55, size: 0.045 });
     }
-    if (t >= OPEN_AT) { const k = clamp((t - OPEN_AT) / OPEN_DUR, 0, 1); this.r = DOMAIN_R * easeOut(k); this.k = Math.min(1, k * 3); }
-    if (t >= 1.7 && !this.title1) { this.title1 = true; hud.title('Domain Expansion', '', 2.4); }
-    if (t >= 2.6 && !this.title2) { this.title2 = true; hud.title('Domain Expansion', `${M.name} · ${M.sub}`, 2.1); }
+    if (t >= OPEN_AT) {
+      const k = clamp((t - OPEN_AT) / OPEN_DUR, 0, 1);
+      this.r = DOMAIN_R * easeOut(k);
+      this.k = Math.min(1, k * 3);
+      if (this.style === 'shrine') this.shrine.position.y = this.shrineBaseY * (1 - easeOut(k));
+    }
+    if (t >= 0.45 && !this.title1) { this.title1 = true; hud.title('Domain Expansion', '', 1.6); }
+    if (t >= 1.15 && !this.title2) { this.title2 = true; hud.title('Domain Expansion', `${M.name} · ${M.sub}`, 1.9); }
     if (t >= CUT) {
-      this.state = 'active'; this.t = 0; this.left = DOMAIN_TIME; this.blasted = false; this.title1 = this.title2 = false;
+      this.state = 'active'; this.t = 0; this.left = M.duration; this.blasted = false; this.title1 = this.title2 = false;
+      this.shrine.position.y = 0;
       this._dropCaster(); P.rig.visible = true; hud.cinema(false);
-      hud.tip(`<b>${M.name}</b> · kills extend +2s · tap <b>DOMAIN</b> again after 3s to Collapse`, 3.6);
+      hud.tip(`<b>${M.name}</b> · kills extend +2s · press <b>G / DOMAIN</b> after 3s to Collapse`, 3.4);
     }
   }
-  reset() { this._dropCaster(); this.state = 'idle'; this.cd = 0; this.r = 0; this.k = 0; this.blasted = false; this.title1 = this.title2 = false; this.timeScaleEnemies = 1; this.critMul = 1; this.ctx.renderer.setDomain(0, null, 0, 0, 0, this.meta.theme); this.ctx.hud.cinema(false); this.ctx.hud.setDomain(null); audio.domainHum(false); if (this.ctx.player) this.ctx.player.rig.visible = true; }
+
+  reset() {
+    this._dropCaster();
+    this.state = 'idle'; this.cd = 0; this.r = 0; this.k = 0; this.left = 0;
+    this.blasted = false; this.title1 = this.title2 = false;
+    this.timeScaleEnemies = 1; this.critMul = 1;
+    this.root.visible = false;
+    this.slashMesh.visible = false;
+    this.slashOutlineMesh.visible = false;
+    if (this._shrineLight) { this._shrineLight.dead = true; this._shrineLight = null; }
+    this.ctx.renderer.setDomain(0, null, 0, 0, 0, this.meta.theme);
+    this.ctx.hud.cinema(false); this.ctx.hud.setDomain(null);
+    audio.domainHum(false);
+    if (this.ctx.player) this.ctx.player.rig.visible = true;
+  }
 }

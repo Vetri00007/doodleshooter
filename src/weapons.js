@@ -26,6 +26,15 @@ function makeFlash(parent, x, y, z, scale, ink = INK.ORANGE) {
   const s3 = new THREE.Mesh(star(5, 0.1, 0.04), fm); s3.rotation.x = Math.PI / 2; g.add(s3);
   g.position.set(x, y, z); g.scale.setScalar(scale); g.visible = false; parent.add(g); return g;
 }
+let _muzzleLight = null;
+function pulseMuzzleLight(ctx, pos, color, intensity = 4.0, radius = 8, life = 0.05) {
+  if (!ctx.renderer || !ctx.renderer.addLight) return;
+  if (_muzzleLight && !_muzzleLight.dead) {
+    _muzzleLight.pos.copy(pos); _muzzleLight.color = color; _muzzleLight.intensity = intensity; _muzzleLight.radius = radius; _muzzleLight.life = life; _muzzleLight.max = life;
+  } else {
+    _muzzleLight = ctx.renderer.addLight({ pos, color, radius, intensity, life });
+  }
+}
 
 class ViewModel {
   constructor(ctx) {
@@ -77,7 +86,7 @@ class Spell extends ViewModel {
     super(ctx); Object.assign(this, cfg); this.isSpell = true; this.mana = this.maxMana; this.regenT = 0;
     this.dark = makeInkMaterial({ ink: INK.BLACK }); this.basePos.set(0.22, -0.2, -0.38);
   }
-  get spreadPx() { return 7; }
+  get spreadPx() { return 1; }
   resetSpell() { this.mana = this.maxMana; this.regenT = 0; this.stopCast(); }
   refill(frac) { this.mana = Math.min(this.maxMana, this.mana + this.maxMana * frac); }
   regen(dt) { this.regenT -= dt; if (this.regenT <= 0) this.mana = Math.min(this.maxMana, this.mana + this.regenRate * dt); }
@@ -342,6 +351,7 @@ export class StormRod extends Spell {
     this.boltT -= dt;
     if (this.boltT <= 0) {
       this.boltT = 0.035;
+      pulseMuzzleLight(ctx, _w, [0.45, 0.82, 1.0], 3.8, 8, 0.055);
       const ends = this.targets.length ? this.targets.map((e) => e.center) : [this.victim ? this.victim.center : this.endPt];
       let from = _w4.copy(_w);
       ends.forEach((p, i) => {
@@ -983,8 +993,8 @@ export class HeavyCrossbow extends ViewModel {
     this.setSight(0, 0.095, -0.35, 0.25);
     this.build();
   }
-  get spreadPx() { return this.aimAmt > 0.6 ? 2 : 9; }
-  resetSpell() { this.mana = this.maxMana; this.regenT = 0; this.cd = 0; }
+  get spreadPx() { return 1; }
+  resetSpell() { this.mana = this.maxMana; this.regenT = 0; this.cd = 0; this._flashT = 0; if (this._flashG) this._flashG.visible = false; }
   refill(frac) { this.mana = Math.min(this.maxMana, this.mana + this.maxMana * frac); }
   regen(dt) { this.regenT -= dt; if (this.regenT <= 0) this.mana = Math.min(this.maxMana, this.mana + this.regenRate * dt); }
   build() {
@@ -1014,11 +1024,17 @@ export class HeavyCrossbow extends ViewModel {
     hd.rotation.x = -Math.PI / 2; hd.position.set(0, 0.048, -0.66); g.add(hd);
     this.boltHead = hd;
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.048, -0.7); g.add(this.muzzle);
+    this._flashG = makeFlash(g, 0, 0.048, -0.72, 1.35, INK.GOLD);
+    this._flashT = 0;
     hand(this.glove, 0.03, -0.08, 0.18, g, [0.4, -0.6, 1]);
     hand(this.glove, -0.03, -0.07, -0.25, g, [-0.35, -0.9, 0.9]);
   }
   update(dt, st) {
     this.cd = Math.max(0, this.cd - dt);
+    if (this._flashT > 0) {
+      this._flashT = Math.max(0, this._flashT - dt);
+      if (this._flashG) this._flashG.visible = this._flashT > 0;
+    }
     const ult = ultOn(this.ctx);
     const loaded = this.cd < 0.22;
     this.boltMesh.visible = loaded;
@@ -1035,13 +1051,20 @@ export class HeavyCrossbow extends ViewModel {
     if (!ult) { this.mana = Math.max(0, this.mana - this.minCost); this.regenT = this.regenDelay; }
     audio.crossbowFire(P.eye);
     if (!ult) setTimeout(() => audio.boltLoad(), 90);
-    this.recoil.kick(0, 0.18, 2.2); this.recoilRot.kick(-7, rand(-1.2, 1.2), 1.5);
-    P.kickFov(3.5); P.recoil(0.035, rand(-0.008, 0.008));
+    // Zero camera recoil / aim kick: pinpoint center-reticle shot
+    this.recoil.kick(0, 0, 0.45);
     ctx.input.haptic('crit');
     const o = P.eye, d = P.forward.clone();
     const hitW = ctx.world.raycast(o, d, 160, SEE_THROUGH);
     const maxD = hitW ? hitW.dist : 160;
     this.muzzle.getWorldPosition(_w);
+    if (this._flashG) {
+      this._flashG.visible = true;
+      this._flashG.rotation.z = rand(0, TAU);
+      this._flashG.scale.setScalar(rand(1.15, 1.65));
+      this._flashT = 0.085;
+    }
+    pulseMuzzleLight(ctx, _w, [1.0, 0.82, 0.36], 4.2, 8, 0.055);
     const endPt = hitW ? hitW.point.clone() : o.clone().addScaledVector(d, maxD);
     // Pierce through up to 2 enemies in line
     let rem = maxD, start = o.clone(), ignore = null;
@@ -1059,8 +1082,8 @@ export class HeavyCrossbow extends ViewModel {
     }
     const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, maxD) : null;
     if (hp) { const crit = hp.part === 'head'; ctx.hitPlayer(hp.player, crit ? 130 : 75, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'sniper', crit }); }
-    ctx.effects.tracer(_w, endPt, ult ? INK.GOLD : INK.STEEL, 0.032, 0.16);
-    if (hitW && !ignore) ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.GOLD);
+    ctx.effects.tracer(_w, endPt, ult ? INK.GOLD : INK.ORANGE, 0.036, 0.14);
+    if (hitW) ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.GOLD);
     if (ult) spawnBoltVolley(ctx);
     if (ctx.onShot) ctx.onShot(endPt);
   }
@@ -1103,7 +1126,7 @@ export class FrostLance extends Spell {
     this.aimPos.set(0.18, -0.18, -0.32);
     this.build();
   }
-  get spreadPx() { return 6; }
+  get spreadPx() { return 1; }
   build() {
     const g = this.root, steel = this.steel, gold = this.gold;
     const ice = makeInkMaterial({ ink: INK.BOLT, fill: true });
@@ -1119,6 +1142,8 @@ export class FrostLance extends Spell {
       g.add(sh); this.shards.push(sh);
     }
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -1.2); g.add(this.muzzle);
+    this._flashG = makeFlash(g, 0, 0, -1.24, 1.25, INK.BOLT);
+    this._flashT = 0;
     hand(this.glove, 0.02, -0.05, 0.18, g, [0.45, -0.6, 1]);
     hand(this.glove, -0.03, -0.04, -0.34, g, [-0.35, -0.9, 0.9]);
   }
@@ -1127,6 +1152,10 @@ export class FrostLance extends Spell {
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.novaCd = Math.max(0, this.novaCd - dt);
     this.ultCd = Math.max(0, this.ultCd - dt);
+    if (this._flashT > 0) {
+      this._flashT = Math.max(0, this._flashT - dt);
+      if (this._flashG) this._flashG.visible = this._flashT > 0;
+    }
     const t = performance.now() * 0.002;
     this.shards.forEach((sh, i) => {
       const a = t * (st.fire ? 4.5 : 1.6) + i * TAU / 3;
@@ -1148,19 +1177,28 @@ export class FrostLance extends Spell {
     if (!ult) { this.mana = Math.max(0, this.mana - this.minCost); this.regenT = this.regenDelay; }
     else this.mana = this.maxMana;
     audio.frostShot(P.eye);
-    this.recoil.kick(0, 0.05, 0.8); this.recoilRot.kick(-2, rand(-0.6, 0.6), 0.5);
+    this.recoil.kick(0, 0, 0.25);
     const o = P.eye, d = P.forward.clone();
     const hitW = ctx.world.raycast(o, d, 75, SEE_THROUGH);
     const wallD = hitW ? hitW.dist : 75;
     const he = ctx.enemies.raycast(o, d, wallD);
     const endPt = he ? he.point.clone() : (hitW ? hitW.point.clone() : o.clone().addScaledVector(d, 75));
     this.muzzle.getWorldPosition(_w);
-    ctx.effects.tracer(_w, endPt, INK.BOLT, 0.045, 0.14);
+    if (this._flashG) {
+      this._flashG.visible = true;
+      this._flashG.rotation.z = rand(0, TAU);
+      this._flashG.scale.setScalar(rand(1.05, 1.45));
+      this._flashT = 0.045;
+    }
+    pulseMuzzleLight(ctx, _w, [0.42, 0.88, 1.0], 3.8, 8, 0.05);
+    ctx.effects.tracer(_w, endPt, INK.BOLT, 0.046, 0.14);
     ctx.effects.strokeBurst(endPt, INK.BOLT, 8, 6, { life: 0.28, size: 0.032 });
     if (he) {
       const crit = he.part === 'head';
       ctx.enemies.damage(he.enemy, crit ? 76 : 44, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'frost', crit });
       ctx.enemies.chill(he.enemy, 2.4);
+    } else if (hitW) {
+      ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.BOLT);
     }
     const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, wallD) : null;
     if (hp) ctx.hitPlayer(hp.player, 30, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'frost', crit: hp.part === 'head' });

@@ -48,8 +48,8 @@ export class Player {
   applyChill(dur = 1.8) { this.chillT = Math.max(this.chillT || 0, dur); }
   clearNades() { for (const n of this.nades) this.ctx.scene.remove(n.mesh); this.nades.length = 0; }
   get isBlocking() { return this.weapon.kind === 'katana' && this.weapon.blocking; }
-  aimDir(spread = 0) { const d = this.forward.clone(); if (spread > 0) { d.addScaledVector(this.right, rand(-spread, spread)); d.y += rand(-spread, spread); d.normalize(); } return d; }
-  recoil(p, y) { this.pitch = clamp(this.pitch + p * 0.55, -1.5, 1.5); this.recoilPitch.kick(p * 22); this.recoilYaw.kick(y * 30); }
+  aimDir() { return this.forward.clone(); }
+  recoil() { /* zero weapon recoil: keep aim pinned to exact center reticle */ }
   kickFov(v) { this.fovKick.kick(v * 30); }
   lunge(speed) {
     const d = this.forward.clone(); d.y = clamp(d.y, -0.2, 0.5); d.normalize(); const b = this.body;
