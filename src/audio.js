@@ -232,6 +232,27 @@ class Sfx {
     this.tone({ freq: 180, freqEnd: 55, dur: 0.45, gain: 0.45, type: 'triangle', pos });
     [1320, 1760, 2217, 2637].forEach((f, i) => this.tone({ freq: f, freqEnd: f * 0.92, dur: 0.32, gain: 0.08, type: 'sine', delay: i * 0.025, pos }));
   }
+  quakeSlam(pos = null) {
+    this.tone({ freq: 135, freqEnd: 32, dur: 0.55, gain: 0.72, type: 'sine', pos });
+    this.noise({ dur: 0.45, gain: 0.68, type: 'lowpass', freq: 520, freqEnd: 80, pos });
+  }
+  glaiveThrow(pos = null) {
+    this.noise({ dur: 0.22, gain: 0.32, type: 'bandpass', freq: 2400, freqEnd: 1100, q: 2.5, pos });
+    this.tone({ freq: 720, freqEnd: 1180, dur: 0.16, gain: 0.12, type: 'triangle', pos });
+  }
+  starbowShot(pos = null) {
+    this.tone({ freq: 1480, freqEnd: 290, dur: 0.26, gain: 0.24, type: 'sawtooth', pos });
+    this.tone({ freq: 2220, freqEnd: 880, dur: 0.22, gain: 0.12, type: 'sine', pos });
+    this.noise({ dur: 0.14, gain: 0.3, type: 'highpass', freq: 2600, pos });
+  }
+  reaperSwing(pos = null) {
+    this.noise({ dur: 0.28, gain: 0.44, type: 'bandpass', freq: 920, freqEnd: 260, q: 1.8, pos });
+    this.tone({ freq: 240, freqEnd: 78, dur: 0.26, gain: 0.2, type: 'sawtooth', pos });
+  }
+  mortarLob(pos = null) {
+    this.tone({ freq: 170, freqEnd: 52, dur: 0.28, gain: 0.55, type: 'triangle', pos });
+    this.noise({ dur: 0.22, gain: 0.48, type: 'lowpass', freq: 760, freqEnd: 140, pos });
+  }
   // another player's weapon, heard from where they stand: a bit hotter than a bot's so it cuts through
   remoteShot(kind, pos) {
     if (kind === 'shotgun') this.fireBlast(pos);

@@ -752,3 +752,139 @@ html #hud.nogame.editing-hud .mobile-ui,
 }
 
 #hud.touch .settings .mob-grid .mob-cust-row { gap: 8px; flex-wrap: wrap; }
+
+/* =====================================================================================
+   PHASE 1-4 OVERHAUL: Resource Bars, Runeblade Bar Relocation, Crosshair, Damage Pops,
+   Castle Integrity, Stall Warning Ring, Radial Weapon Wheel, Ergonomic Hotbar Gap
+   ===================================================================================== */
+/* Bottom-left HP (with white damage-lag trail) + clearly labeled cyan MP bar */
+.bar { position: relative; overflow: hidden; }
+.bar .trail { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: rgba(255, 250, 240, .82); border-radius: 8px; transition: width .08s linear; }
+.bar .fill { position: relative; z-index: 1; }
+.mana-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; }
+.mana-row > span:first-child { min-width: 22px; color: #7ee3ff; font-family: 'Cinzel', Georgia, serif; font-weight: 700; letter-spacing: .5px; }
+.mpbar { width: 112px; height: 9px; border-color: rgba(126, 227, 255, .9); }
+.mpfill { background: linear-gradient(90deg, #1b88d6, #5cd8ff 65%, #c2f5ff); height: 100%; border-radius: 6px; }
+.mpnum { font-family: 'Cinzel', Georgia, serif; font-size: 13px; color: #dff8ff; font-variant-numeric: tabular-nums; }
+.mpnum b { font-size: 14px; color: #fff; }
+.mpnum span { font-size: 11px; opacity: .82; }
+#hud.touch .health > span:first-child { min-width: 22px; font-family: 'Cinzel', Georgia, serif; font-weight: 700; color: #a8ff8e; }
+#hud.touch .health .bar { width: 88px; height: 10px; }
+#hud.touch .mpbar { width: 88px; height: 8px; }
+#hud.touch .mana-row { font-size: 11px; gap: 4px; }
+#hud.touch .mpnum b { font-size: 11.5px; }
+#hud.touch .tally { display: none; }
+#hud.touch .nades { margin-left: 2px; gap: 2px; }
+#hud.touch .nades i { width: 8px; height: 8px; }
+
+/* Castle Integrity shield bar docked beneath top-right Wave counter */
+.castle-bar { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin: 2px 0; font-family: 'Cinzel', Georgia, serif; font-size: 11px; color: #e8f0ff; }
+.cs-ico { display: inline-block; width: 12px; height: 13px; background: var(--gold); -webkit-mask: url('./assets/icons/shield.svg') center/contain no-repeat; mask: url('./assets/icons/shield.svg') center/contain no-repeat; }
+.cs-track { width: 64px; height: 6px; border-radius: 4px; background: rgba(12, 16, 30, .72); border: 1px solid rgba(217, 181, 106, .75); overflow: hidden; }
+.cs-track i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #6bd4ff, #ffe89e); transition: width .2s ease; }
+.castle-bar.low .cs-track i { background: linear-gradient(90deg, #ff564a, #ffb085); }
+.castle-bar.low b { color: #ff8c7a; }
+
+/* Relocate Runeblade gauge into a slim horizontal bar cleanly above the weapon hotbar (never overlaps SPRINT/joystick!) */
+#hud.touch .focus-meter,
+#hud .focus-meter {
+  left: 44%; right: auto; top: auto;
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + 54px);
+  transform: translateX(-50%); transform-origin: center bottom;
+  width: 170px; height: auto;
+  display: flex; flex-direction: row; align-items: center; gap: 7px;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgba(14, 18, 34, .8); border: 1.5px solid rgba(217, 181, 106, .8);
+  opacity: 0; pointer-events: none;
+  transition: opacity 150ms ease;
+}
+#hud .focus-meter.on { opacity: 1; }
+#hud .focus-meter .fm-label { font-size: 9.5px; letter-spacing: .8px; text-transform: uppercase; writing-mode: horizontal-tb; white-space: nowrap; margin: 0; }
+#hud .focus-meter .fm-tube { width: 100%; height: 7px; min-height: 7px; border-radius: 6px; border: 1px solid rgba(255, 244, 220, .85); overflow: hidden; position: relative; }
+#hud .focus-meter .fm-tube i { display: none; }
+#hud .focus-meter .fm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; height: 100%; transition: width .08s linear; }
+#hud .focus-meter .fm-ready { display: none; }
+#hud.incinema .focus-meter,
+#hud.touch:has(.screen.show) .focus-meter { opacity: 0 !important; }
+
+/* Dynamic crosshair state + kill hitmarker burst */
+.crosshair.target i { background: #ff4747; box-shadow: 0 0 6px rgba(255, 60, 60, .85); }
+.crosshair.nomana i { opacity: .42; }
+.hitmarker.kill i { background: #ff3838; box-shadow: 0 0 8px rgba(255, 50, 50, .9); transform: rotate(45deg) scale(1.22); }
+.hitmarker.crit i { background: #ffd95e; box-shadow: 0 0 8px rgba(255, 214, 96, .95); }
+
+/* Pooled floating damage popups */
+.dmg-pops { position: fixed; inset: 0; pointer-events: none; z-index: 19; overflow: hidden; }
+.dmg-pop { position: absolute; left: 0; top: 0; font-family: 'Cinzel', Georgia, serif; font-style: normal; font-weight: 800; font-size: 15px; color: #fff; text-shadow: 0 2px 3px rgba(0, 0, 0, .92); white-space: nowrap; will-change: transform, opacity; }
+.dmg-pop.crit { font-size: 18px; color: #ffd95e; }
+.dmg-pop.combo { font-size: 19px; color: #84eeff; text-shadow: 0 0 10px rgba(80, 210, 255, .9), 0 2px 3px #000; }
+.dmg-pop[hidden] { display: none; }
+
+/* Stall warning ring around Flight HUD */
+.mob-flight-hud.stalling { border-color: #ff6b57; box-shadow: 0 0 18px rgba(255, 90, 70, .75); }
+
+/* Ergonomic hotbar gap (>=16px clear of right-hand touch cluster) + Arsenal Wheel trigger */
+#hud.touch .mob-actions { bottom: max(12px, env(safe-area-inset-bottom)); }
+#hud.touch .mob-fire { width: 74px; height: 74px; }
+.mob-arsenal {
+  position: fixed;
+  left: calc(max(10px, env(safe-area-inset-left)) + 74px);
+  top: calc(max(8px, env(safe-area-inset-top)) + 98px);
+  z-index: 24; pointer-events: auto;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-width: 48px; height: 42px; padding: 3px 6px; border-radius: 10px;
+  border: 1.5px solid rgba(130, 220, 255, .85); background: rgba(14, 24, 46, .84);
+  color: #e6f8ff; font-family: 'Cinzel', Georgia, serif; font-size: 8px; font-weight: 700;
+  cursor: pointer; touch-action: none; letter-spacing: .3px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+}
+.mob-arsenal .mob-ico { width: 16px; height: 16px; background: #8be6ff; }
+#hud.incinema .mob-arsenal,
+#hud.touch:has(.screen.show) .mob-arsenal { display: none !important; }
+#hud.touch .mob-weapons { left: 42%; gap: 3px; }
+#hud.touch .focus-meter { left: 42%; }
+
+/* Radial Weapon Wheel (11 Weapons, 0.25x tactical slow-mo!) */
+.weapon-wheel {
+  position: fixed; inset: 0; z-index: 48; pointer-events: auto;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(8, 12, 24, .58); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.weapon-wheel[hidden] { display: none !important; }
+.ww-ring { position: relative; width: 320px; height: 320px; }
+.ww-slot {
+  position: absolute; left: 50%; top: 50%; width: 70px; height: 52px; margin: -26px 0 0 -35px;
+  border-radius: 12px; border: 1.5px solid rgba(217, 181, 106, .78);
+  background: rgba(18, 22, 40, .92); color: var(--ink);
+  font-family: 'Cinzel', Georgia, serif; font-size: 9px; font-weight: 700;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  cursor: pointer; touch-action: none; transition: scale .1s, border-color .1s, background .1s;
+}
+.ww-slot .mob-ico { width: 18px; height: 18px; background: #f2dfb0; }
+.ww-slot.active { border-color: var(--gold); background: rgba(68, 46, 18, .92); color: #fff4b8; box-shadow: 0 0 14px rgba(255, 211, 107, .55); }
+.ww-slot.locked { opacity: .45; filter: grayscale(.6); cursor: not-allowed; }
+.ww-slot em { font-size: 7.5px; color: #ffad80; font-style: normal; }
+.ww-slot:active { scale: .94; }
+.ww-center {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 96px; height: 96px; border-radius: 50%;
+  border: 2px solid var(--gold); background: rgba(12, 16, 30, .92);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-family: 'Cinzel', Georgia, serif; text-align: center; cursor: pointer;
+}
+.ww-center span { font-size: 9px; color: var(--gold); letter-spacing: 1px; }
+.ww-center b { font-size: 10.5px; color: #fff; margin-top: 2px; padding: 0 6px; }
+
+@media (max-height: 400px), (max-width: 720px) and (orientation: landscape) {
+  #hud.touch .mob-arsenal { left: calc(max(10px, env(safe-area-inset-left)) + 64px); top: calc(max(6px, env(safe-area-inset-top)) + 84px); min-width: 44px; height: 38px; }
+  #hud.touch .mob-weapons { left: 45%; }
+  #hud.touch .focus-meter { left: 45%; bottom: calc(max(6px, env(safe-area-inset-bottom)) + 44px); width: 146px; padding: 3px 8px; }
+  #hud.touch .mob-actions { bottom: max(10px, env(safe-area-inset-bottom)); }
+  #hud.touch .mob-fire { width: 68px; height: 68px; }
+  #hud.touch .mob-wslot { min-width: 34px; padding: 2px 3px; }
+  #hud.touch .nades { display: none; }
+  #hud.touch .tip { max-width: 52vw; left: 43%; transform: translateX(-50%); font-size: 11px; }
+  .ww-ring { width: 300px; height: 300px; }
+  .ww-slot { width: 58px; height: 40px; margin: -20px 0 0 -29px; font-size: 7.8px; }
+}
+

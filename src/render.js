@@ -472,13 +472,13 @@ vec4 sky(vec3 dir) {
   float through = 1.0;
   if (dir.y > 0.0) {
     vec2 p = dir.xz / (dir.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.005);
-    float n = fbm(p * 0.9);
-    float cov = smoothstep(0.52, 0.56, n) * smoothstep(0.02, 0.22, dir.y);
-    float lit = smoothstep(0.02, 0.06, n - fbm(p * 0.9 + uSun.xz * 0.08));  // self-shadowed underside
-    vec3 cc = mix(vec3(0.72, 0.76, 0.93), vec3(1.05, 1.03, 1.0), lit);
-    cc += uSunCol * pow(max(sd, 0.0), 12.0) * 0.6 * (1.0 - smoothstep(0.56, 0.66, n));  // silver lining near the sun
+    float n = fbm(p * 0.85) * 0.72 + fbm(p * 1.9 + vec2(3.1, -1.7)) * 0.28;
+    float cov = smoothstep(0.47, 0.66, n) * smoothstep(0.01, 0.24, dir.y) * 0.88;
+    float lit = smoothstep(-0.02, 0.08, n - fbm(p * 0.85 + uSun.xz * 0.09));
+    vec3 cc = mix(vec3(0.68, 0.68, 0.84), vec3(1.06, 0.98, 0.90), lit);
+    cc += uSunCol * pow(max(sd, 0.0), 10.0) * 0.52 * (1.0 - smoothstep(0.54, 0.72, n));
     c = mix(c, cc, cov);
-    through = 1.0 - cov;
+    through = 1.0 - cov * 0.85;
   }
   float rays = pow(max(sd, 0.0), 10.0) * through + disc * 2.0;
   return vec4(c, rays);
@@ -673,18 +673,20 @@ void main() {
     float dd = length(wp - uDomC); domIn = (1.0 - smoothstep(uDomR - 1.5, uDomR, dd)) * uDom;
     if (domIn > 0.0) {
       bool keep = s.r < -0.5 || id == 16 || id == 17 || id == 19;
-      vec3 shInk = mix(vec3(0.04, 0.008, 0.014), vec3(0.03, 0.04, 0.10), domVoid); shInk = mix(shInk, vec3(0.11, 0.07, 0.03), domSolar);
-      vec3 hiInk = mix(vec3(0.36, 0.14, 0.17), vec3(0.76, 0.82, 0.90), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
-      vec3 rimDom = mix(vec3(1.0, 0.08, 0.2), vec3(0.28, 0.72, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.78, 0.28), domSolar);
-      vec3 sigilC = mix(vec3(2.8, 0.2, 0.3), vec3(0.85, 2.0, 2.55), domVoid); sigilC = mix(sigilC, vec3(2.55, 1.95, 0.65), domSolar);
+      vec3 shInk = mix(vec3(0.11, 0.025, 0.038), vec3(0.04, 0.05, 0.12), domVoid); shInk = mix(shInk, vec3(0.13, 0.08, 0.035), domSolar);
+      vec3 hiInk = mix(vec3(0.52, 0.22, 0.26), vec3(0.78, 0.84, 0.92), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
+      vec3 rimDom = mix(vec3(1.0, 0.18, 0.26), vec3(0.32, 0.76, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.80, 0.30), domSolar);
+      vec3 sigilC = mix(vec3(2.4, 0.26, 0.34), vec3(0.85, 2.0, 2.55), domVoid); sigilC = mix(sigilC, vec3(2.55, 1.95, 0.65), domSolar);
+      bool isChar = albedo || id == 1 || id == 11 || id == 12 || id == 13 || id == 10;
       if (!keep) {
-        vec3 mono = mix(shInk, hiInk, lightK);     // kept under the bloom threshold
-        float tintAmt = mix(0.68, 0.16, max(domVoid, domSolar));
-        mono *= mix(vec3(1.0), uLit[id].rgb * 1.35 + 0.08, tintAmt);
-        mono += rimDom * rimK * 0.92 * (1.0 - smoothstep(0.45, 0.8, abs(wn.y)));
+        vec3 mono = mix(shInk, hiInk, lightK);     // readable crimson-charcoal architecture (no black crush)
+        float tintAmt = mix(0.66, 0.16, max(domVoid, domSolar));
+        mono *= mix(vec3(1.0), uLit[id].rgb * 1.38 + 0.14, tintAmt);
+        vec3 eRim = isChar ? mix(vec3(1.0, 0.92, 0.72), rimDom, 0.28) * 1.15 : rimDom * 0.78;
+        mono += eRim * rimK * (1.0 - smoothstep(0.45, 0.85, abs(wn.y)));
         mono = min(mono, vec3(0.96));
         col = mix(col, mono, domIn);
-      } else col = mix(col, col * 1.18, domIn);
+      } else col = mix(col, col * 1.18 + (isChar ? vec3(0.35, 0.32, 0.22) * rimK : vec3(0.0)), domIn);
       if (wn.y > 0.7 && wp.y < uDomC.y + 3.0) {
         vec2 q = (wp - uDomC).xz; float r = length(q) / max(uDomR, 1.0); float a = atan(q.y, q.x);
         float lw = 0.003 + d * 0.00005, lines = 0.0;
@@ -695,9 +697,9 @@ void main() {
         float hexg = 0.0; for (int k = 0; k < 2; k++) { float off = float(k) * 1.0472 + rot * 2.0; float pr = 0.27 * 0.5 / cos(mod(a + off, 2.0944) - 1.0472); hexg = max(hexg, 1.0 - smoothstep(lw, lw * 2.5, abs(r - pr))); }
         col += sigilC * max(max(lines, hexg), max(ticks, ticks2) * 0.8) * domIn;
       }
-      col += rimDom * 0.65 * uDomFlash * domIn * 0.15;
+      col += rimDom * 0.55 * uDomFlash * domIn * 0.12;
     }
-    vec3 bdC = mix(vec3(3.0, 0.18, 0.34), vec3(0.85, 1.9, 2.9), domVoid); bdC = mix(bdC, vec3(2.9, 2.1, 0.85), domSolar);
+    vec3 bdC = mix(vec3(2.8, 0.24, 0.36), vec3(0.85, 1.9, 2.9), domVoid); bdC = mix(bdC, vec3(2.9, 2.1, 0.85), domSolar);
     float bd = abs(length(wp - uDomC) - uDomR); col += bdC * (1.0 - smoothstep(0.0, 0.6, bd)) * uDom;
   }
   // aerial perspective: distant things fade into the sky colour of their direction
@@ -706,7 +708,7 @@ void main() {
   fog *= 1.0 - 0.6 * smoothstep(10.0, 90.0, wp.y);
   vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.4, dir.z)));
   fogC = mix(fogC * vec3(0.9, 0.96, 1.06), fogC * vec3(1.2, 1.0, 0.78), pow(max(dot(dir, uSun), 0.0), 3.0) * 0.9);
-  vec3 dfog = mix(vec3(0.14, 0.012, 0.024), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
+  vec3 dfog = mix(vec3(0.16, 0.028, 0.048), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
   fog *= 1.0 - domIn * 0.75; fogC = mix(fogC, dfog, domIn);
   col = mix(col, fogC, clamp(fog, 0.0, 0.92));
 
@@ -853,7 +855,7 @@ export class InkRenderer {
     this.renderer.autoClear = false;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);   // the post chain is per-pixel heavy; past this the cost outruns the gain
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(80, 1, 0.08, 420);
+    this.camera = new THREE.PerspectiveCamera(80, 1, 0.15, 420);
     this.shadowExclude = [];                    // things that should not cast (the first-person rig)
     const depthTexture = new THREE.DepthTexture(2, 2); depthTexture.format = THREE.DepthFormat; depthTexture.type = THREE.FloatType;
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.FloatType,   // 32-bit: textured characters pack 24-bit colour into it

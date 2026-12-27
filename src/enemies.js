@@ -340,7 +340,7 @@ class Projectiles {
     const mgr = this.mgr; p.deflected = true; p.ink = INK.BLUE; p.dmg *= perfect ? 3.5 : 2.2; p.life = 3;
     let target = null;
     if (perfect && p.owner && p.owner.alive) target = p.owner; else target = mgr.nearestVisible(player.eye, player.forward, Math.cos(0.7), 70) || (p.owner && p.owner.alive ? p.owner : null);
-    const speed = p.vel.length() * 1.6; if (target) _d.subVectors(target.center, p.pos).normalize(); else _d.copy(player.forward);
+    const speed = p.vel.length() * (perfect ? 2.0 : 1.6); if (target) _d.subVectors(target.center, p.pos).normalize(); else _d.copy(player.forward);
     p.vel.copy(_d).multiplyScalar(speed); mgr.ctx.effects.sparks(p.pos, _d, INK.ORANGE, 10, 9); mgr.ctx.effects.strokeBurst(p.pos, INK.BLUE, 8, 4, { life: 0.2 });
   }
   _burst(p, point) { const ctx = this.mgr.ctx; ctx.effects.explosion(point, 2.5, p.ink === INK.FIRE ? INK.FIRE : INK.BLACK); audio.explosion(point); const P = ctx.player; const d = P.center.distanceTo(point); if (d < 3.5 && P.alive) { P.takeDamage(p.dmg * (1 - d / 3.5), point); P.knockback(_v.subVectors(P.center, point).normalize(), 6); } if (!this.mgr.mirror) this.mgr.blastEnemies(point, 3.5, p.dmg * 1.5, p.owner); }
@@ -418,7 +418,10 @@ export class EnemyManager {
     if (!e.hpBar) {
       const g = new THREE.Group(); g.userData.noShadow = true;
       const bg = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.11, 0.02), makeInkMaterial({ ink: INK.BLACK, fill: true }));
-      const fill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.065, 0.026), makeInkMaterial({ ink: INK.RED, fill: true }));
+      const isBrute = e.type === 'heavy' || e.type === 'paladin' || e.type === 'shield';
+      const isRanged = e.type === 'sniper' || e.type === 'pyromancer' || e.type === 'frostknight' || e.T.flying;
+      const fillInk = isBrute ? INK.GOLD : isRanged ? INK.BOLT : INK.RED;
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.065, 0.026), makeInkMaterial({ ink: fillInk, fill: true }));
       fill.position.z = 0.008; g.add(bg, fill); this.ctx.scene.add(g);
       e.hpBar = g; e.hpFill = fill;
     }
@@ -521,9 +524,46 @@ export class EnemyManager {
       this.ctx.hud.hitmarker(false, false); return;
     }
     amount *= this.mods.damage;
-    const D = this.ctx.domain;
+    const D = this.ctx.domain, P = this.ctx.player;
     if (info.crit && D && D.active && D.critMul && D.inside(e.center)) amount *= D.critMul;
-    if (e.frostT > 0 && info.source !== 'frost' && !info.dot) amount *= 1.25; // shatter chilled enemies!
+    // Grapple aerial melee strike bonus (+50%)
+    const isMelee = info.source === 'katana' || info.source === 'quake' || info.source === 'reaper';
+    if (isMelee && P && P.grappleStrikeT > 0) { amount *= 1.5; P.grappleStrikeT = 0; if (this.ctx.hud) this.ctx.hud.kill('Grapple Strike', 60); }
+    // Elemental Combo Synergies!
+    if (!info.dot && !info._combo) {
+      const isFrozen = (e.frostT || 0) > 0;
+      const isBurn = (e.burnT || 0) > 0;
+      if (isFrozen && (info.source === 'flame' || info.source === 'katana' || info.source === 'quake' || info.source === 'mortar')) {
+        e.frostT = 0; e.chillStacks = 0;
+        const burst = 120;
+        this.ctx.effects.strokeBurst(e.center, INK.BOLT, 22, 12, { life: 0.42, size: 0.045 });
+        this.ctx.hud.kill('SHATTER', 120);
+        this.ctx.hud.spawnDmgPop('SHATTER! +120', 'combo');
+        this.blastEnemies(e.center, 5.5, burst, e);
+        amount += burst * 0.65;
+      } else if (isFrozen && info.source === 'storm') {
+        e.chillStacks = 0;
+        this.ctx.hud.kill('SUPERCONDUCT', 100);
+        this.ctx.hud.spawnDmgPop('SUPERCONDUCT!', 'combo');
+        amount *= 1.35;
+        let arcs = 0;
+        for (const o of this.enemies) {
+          if (!o.alive || o === e || o.center.distanceTo(e.center) > 10 || arcs++ >= 4) continue;
+          if (this.ctx.spellfx) this.ctx.spellfx.bolt(e.center, o.center, 0.04, 0.06, 0.32, 2);
+          this.damage(o, Math.round(amount * 0.55), { point: o.center.clone(), dir: _up.clone(), part: 'torso', source: 'storm', _combo: true });
+        }
+      } else if (isBurn && info.source === 'void') {
+        e.burnT = 0;
+        this.ctx.hud.kill('VOID DETONATION', 140);
+        this.ctx.hud.spawnDmgPop('VOID DETONATION!', 'combo');
+        if (this.ctx.spellfx) this.ctx.spellfx.ring(e.center.clone(), 7.5, 0.45);
+        this.pull(e.center, 9, 28, 0.16);
+        this.blastEnemies(e.center, 6.5, 110, e);
+        amount += 85;
+      } else if (isFrozen && info.source !== 'frost') {
+        amount *= 1.25;
+      }
+    }
     // a shot to a limb mostly hurts the limb: it takes the full hit, the body only a share of it
     let limbKey = null;
     if (this._isHumanoid(e) && !e.T.boss && /^(arm|fore|leg|shin)[LR]$/.test(info.part || '') && info.source !== 'katana' && info.source !== 'focus' && info.source !== 'blast') {
@@ -543,6 +583,13 @@ export class EnemyManager {
     this.ctx.effects.blood(info.point || e.center, dir, amt, { ink: this._bloodInk(e) });
     if (info.crit) audio.headshot(e.center); else audio.hitEnemy(e.center);
     this.ctx.hud.hitmarker(e.hp <= 0, info.crit);
+    if (this.ctx.hud && this.ctx.hud.spawnDmgPop && info.source !== 'deflect' && this.ctx.camera) {
+      const p3 = (info.point || e.center).clone().project(this.ctx.camera);
+      if (p3.z > -1 && p3.z < 1) {
+        const sx = (p3.x * 0.5 + 0.5) * window.innerWidth, sy = (-p3.y * 0.5 + 0.5) * window.innerHeight - 16;
+        this.ctx.hud.spawnDmgPop(info.crit ? `CRIT -${Math.round(amount)}` : `-${Math.round(amount)}`, info.crit ? 'crit' : 'norm', sx, sy);
+      }
+    }
     if (info.source !== 'deflect') {
       if (e.hp <= 0) this.ctx.input.haptic('kill');
       else if (info.crit) this.ctx.input.haptic('crit');
@@ -562,7 +609,7 @@ export class EnemyManager {
     if (this.mirror) return;
     const r = this._rag(e); const src = info.source;
     if (r.mode === 'off' || r.mode === 'blend') r.begin('active');
-    const heavy = src === 'blast' || src === 'cleave' || src === 'void' || src === 'focus';
+    const heavy = src === 'blast' || src === 'cleave' || src === 'void' || src === 'focus' || src === 'quake';
     const dv = clamp(amount / 14, 0.8, 7) * (heavy ? 2.4 : src === 'katana' ? 1.5 : 1);
     _v.copy(dir); _v.y = Math.max(_v.y, heavy ? 0.35 : 0); _v.normalize();
     r.impulse(info.point || e.center, _v, dv, heavy ? 1.4 : 0.55);
@@ -584,15 +631,19 @@ export class EnemyManager {
   ignite(e, dur = 4, dps = 12) { if (!e.alive || this.mirror) return; e.burnT = Math.max(e.burnT || 0, dur); e.burnDps = Math.max(e.burnDps || 0, dps); }
   // electrocuted: a flicker, and anything short of a boss locks up for a moment
   shock(e, t = 0.2) { if (!e.alive) return; e.shockT = Math.max(e.shockT || 0, t); if (!e.T.boss && !this.mirror && e.state !== 'spawn') { e.state = 'stunned'; e.t = 0; e.stunDur = Math.max(e.stunDur || 0, 0.28); } }
-  // chilled/frozen: slows movement and attack cadence, tints frost-blue, takes shatter bonus dmg
-  chill(e, dur = 2.2) {
+  // cumulative chill -> 3 stacks Freeze solid for 2.5s!
+  chill(e, dur = 2.2, stacks = 1) {
     if (!e.alive || this.mirror) return;
-    e.frostT = Math.max(e.frostT || 0, e.T.boss ? dur * 0.45 : dur);
+    e.chillStacks = Math.min(3, (e.chillStacks || 0) + stacks);
+    const frozen = e.chillStacks >= 3;
+    const d = frozen ? 2.5 : dur;
+    e.frostT = Math.max(e.frostT || 0, e.T.boss ? d * 0.45 : d);
+    if (frozen && !e.T.boss) { e.state = 'stunned'; e.t = 0; e.stunDur = Math.max(e.stunDur || 0, 2.5); }
     if (!e.soldier && e.mat && e.mat.uniforms && e.mat.uniforms.uInk) {
       if (e._origInk == null) e._origInk = e.mat.uniforms.uInk.value;
       setInk(e.mat, INK.BOLT);
     }
-    this.ctx.effects.strokeBurst(e.center, INK.BOLT, 6, 4, { life: 0.28, size: 0.03 });
+    this.ctx.effects.strokeBurst(e.center, INK.BOLT, frozen ? 14 : 6, frozen ? 7 : 4, { life: 0.32, size: 0.032 });
   }
   // a gravity well: everything inside radius is dragged toward the centre and lifted off its feet
   pull(center, radius, strength, dt) {
@@ -760,7 +811,21 @@ export class EnemyManager {
     e.alive = false; e.state = 'dead'; e.deadT = 0; this.alive--; e.body.vel.set(0, 0, 0); this._removeLaser(e); this._removeExtras(e);
     // the hit flash is turned off by the living update, which the dead no longer get: end it here
     e.flashT = 0; e.shockT = 0; if (e.flashOn) { setFill(e.mat, false); e.flashOn = false; } e.diedAt = performance.now();
+    const wasBurn = (e.burnT || 0) > 0;
+    const hadSoul = !!e.soulMark;
+    e.soulMark = false;
     if (info.source === 'flame' || info.source === 'storm' || e.burnT > 0) { this._char(e); e.burnT = 0; }
+    if (wasBurn && !this.mirror) {
+      for (const nb of this.enemies) {
+        if (nb !== e && nb.alive && nb.center.distanceTo(e.center) <= 2.6) this.ignite(nb, 3.2, 22);
+      }
+    }
+    if (hadSoul && !this.mirror) {
+      this.ctx.spellfx && this.ctx.spellfx.ring(e.center.clone(), 5.5, 0.35);
+      this.ctx.effects.strokeBurst(e.center, INK.PINK, 26, 14, { life: 0.35, size: 0.05 });
+      if (this.ctx.hud && this.ctx.hud.spawnDmgPop) this.ctx.hud.spawnDmgPop('SOUL BURST!', 'combo');
+      this.blastEnemies(e.center, 5.2, 110, e);
+    }
     const eff = this.ctx.effects, scene = this.ctx.scene; const inkC = e.T.ink === INK.BLACK ? INK.BLACK : INK.RED;
     if (e.face) { e.face.eyes.visible = false; e.face.xeyes.visible = true; }
     const dir = (info.dir || _d.set(0, 0.5, 0)).clone().normalize();
@@ -1212,8 +1277,32 @@ export class EnemyManager {
       const ang = Math.atan2(b.pos.x - pc.x, b.pos.z - pc.z) + e.orbitDir * 0.45; const rad = 11;
       want.set(pc.x + Math.sin(ang) * rad, pc.y + 6 + Math.sin(e.t * 1.3) * 1.5, pc.z + Math.cos(ang) * rad);
       this._flyTo(e, want, T.speed, 22, dt);
-      if (e.cool <= 0 && P.alive && ctx.world.hasLineOfSight(e.center, pc, SEE_THROUGH)) { e.flyState = 'dive'; e.flyT = 1.6; e.diveHit = false; audio.flyerDive(e.center); }
+      if (e.cool <= 0 && P.alive && ctx.world.hasLineOfSight(e.center, pc, SEE_THROUGH)) {
+        if (Math.random() < 0.55) {
+          e.flyState = 'strafe'; e.flyT = 1.65; e.strafeShotT = 0.55;
+          e.strafePt = pc.clone().setY(Math.max(0.2, P.body.pos.y));
+          this._setTelegraph(e, true, 3.6, INK.FIRE);
+          audio.flyerDive(e.center);
+        } else {
+          e.flyState = 'dive'; e.flyT = 1.6; e.diveHit = false; audio.flyerDive(e.center);
+        }
+      }
       if (Math.random() < dt * 1.5) audio.flyerBuzz(e.center);
+    } else if (e.flyState === 'strafe') {
+      const tp = e.strafePt || pc;
+      if (e.telegraph) e.telegraph.position.set(tp.x, Math.max(0.14, tp.y + 0.14), tp.z);
+      want.set(tp.x + Math.sin(e.t * 1.2) * 8, tp.y + 8.5, tp.z + Math.cos(e.t * 1.2) * 8);
+      this._flyTo(e, want, 12, 22, dt);
+      e.strafeShotT -= dt;
+      if (e.strafeShotT <= 0 && e.flyT > 0.25) {
+        e.strafeShotT = 0.22;
+        const dir = _d.subVectors(tp, e.center).add(_v3.set(rand(-1.2, 1.2), 0, rand(-1.2, 1.2))).normalize();
+        this.projectiles.fire(e.center, dir, 22, 8 * this.mods.damage, e, INK.FIRE, 0.22, 1);
+      }
+      if (e.flyT <= 0 || b.hitWall) {
+        this._setTelegraph(e, false);
+        e.flyState = 'climb'; e.flyT = 1.1; e.cool = rand(T.cool[0], T.cool[1]);
+      }
     } else if (e.flyState === 'dive') {
       want.copy(pc); this._flyTo(e, want, 16, 28, dt);
       const d = e.center.distanceTo(pc);

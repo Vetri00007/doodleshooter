@@ -227,7 +227,9 @@ export class SpellFX {
       const r = this.rings[i]; r.t += dt; const k = Math.min(1, r.t / r.dur);
       const s = Math.max(0.01, r.radius * (1 - Math.pow(1 - k, 4)));
       r.m.scale.set(s, 1, s);
-      r.wall.scale.y = Math.max(0.01, (0.65 + r.radius * 0.055) * Math.sin((1 - k) * Math.PI * 0.5) * (1 - k * 0.35));
+      const nearEye = Math.abs(r.m.position.y - cam.y) < 1.15 && Math.hypot(r.m.position.x - cam.x, r.m.position.z - cam.z) < s + 1.2;
+      r.wall.visible = !nearEye;
+      r.wall.scale.y = Math.max(0.01, (0.22 + Math.min(0.26, r.radius * 0.02)) * Math.sin((1 - k) * Math.PI * 0.5) * (1 - k * 0.5));
       if (k >= 1) { this.ctx.scene.remove(r.m); this.rings.splice(i, 1); }
     }
   }

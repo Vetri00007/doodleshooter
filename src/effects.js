@@ -348,13 +348,30 @@ export class Effects {
       ps[n++] = p;
     }
     ps.length = n;
-    // growing pools (smooth cubic spread so wet blood oozes outward organically)
+    // growing pools (smooth cubic spread so wet blood oozes outward organically, then fades smoothly over ~9.5s)
     for (let i = this.growing.length - 1; i >= 0; i--) {
-      const g = this.growing[i]; g.t += dt; const f = Math.min(1, g.t / g.dur); const e = easeOut3(f);
+      const g = this.growing[i]; g.t += dt;
+      const isWet = g.ink === INK.BLOOD || g.ink === INK.GORE;
+      if (isWet && g.t > g.dur) {
+        const age = g.t - g.dur;
+        if (age > 9.5) {
+          _s.set(0, 0, 0); this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, false);
+          uploadRange(g.pool.mesh.instanceMatrix, g.i, 1);
+          this.growing.splice(i, 1); continue;
+        }
+        const fade = age > 7.5 ? 1 - smoothstep01((age - 7.5) / 2.0) : 1;
+        if (fade < 1) {
+          if (g.blob) _s.set(g.size * fade * g.sx, g.h * fade, g.size * fade); else _s.set(g.size * fade, g.size * fade, 1);
+          this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, false);
+          uploadRange(g.pool.mesh.instanceMatrix, g.i, 1);
+        }
+        continue;
+      }
+      const f = Math.min(1, g.t / g.dur); const e = easeOut3(f);
       if (g.blob) _s.set(g.size * e * g.sx, g.h * Math.pow(e, 0.42), g.size * e); else _s.set(g.size * e, g.size * e, 1);
       this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, glows(g.ink));
       uploadRange(g.pool.mesh.instanceMatrix, g.i, 1); uploadRange(g.pool.mesh.instanceColor, g.i, 1);
-      if (f >= 1) this.growing.splice(i, 1);
+      if (f >= 1 && !isWet) this.growing.splice(i, 1);
     }
     // debris
     const ds = this.debrisList;

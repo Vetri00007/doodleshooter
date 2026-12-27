@@ -199,21 +199,26 @@ export class Domain {
     this.slashOutlineMesh.visible = visible;
     if (!visible) return;
     const cx = this.center.x, cy = this.center.y, cz = this.center.z, rad = Math.max(4, this.r);
+    const camP = this.ctx.camera ? this.ctx.camera.position : this.center;
     for (let i = 0; i < this.slashes.length; i++) {
       const s = this.slashes[i];
       if (s.life <= 0) {
-        const a = Math.random() * Math.PI * 2;
-        const d = Math.sqrt(Math.random()) * rad;
-        s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 6.0, cz + Math.sin(a) * d);
+        for (let tries = 0; tries < 4; tries++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.sqrt(Math.random()) * rad;
+          s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 6.0, cz + Math.sin(a) * d);
+          if (s.pos.distanceToSquared(camP) >= 5.5) break;
+        }
         s.rot.set((Math.random() - 0.5) * Math.PI, Math.random() * Math.PI * 2, (Math.random() - 0.5) * Math.PI);
-        s.scale = 0.75 + Math.random() * 1.55;
+        s.scale = 0.72 + Math.random() * 1.45;
         s.life = 0.08 + Math.random() * 0.09;
       } else {
         s.life -= dt;
       }
+      const nearCam = s.pos.distanceToSquared(camP) < 3.6;
       _dummy.position.copy(s.pos);
       _dummy.rotation.copy(s.rot);
-      const sc = s.life > 0 ? s.scale : 0;
+      const sc = (s.life > 0 && !nearCam) ? s.scale : 0;
       _dummy.scale.set(sc, sc, 1);
       _dummy.updateMatrix();
       this.slashMesh.setMatrixAt(i, _dummy.matrix);
@@ -304,7 +309,7 @@ export class Domain {
     ], false, 'centripetal');
     this._buildCaster(B, P.yaw);
     this._placeShrine(B, P.yaw);
-    P.rig.visible = false; if (P.weapon.stopCast) P.weapon.stopCast();
+    P.rig.visible = false; if (P.rope) P.rope.visible = false; if (P.hookMesh) P.hookMesh.visible = false; if (P.weapon.stopCast) P.weapon.stopCast();
     ctx.hud.cinema(true); audio.domainOpen();
     if (ctx.onSpell) ctx.onSpell('domain', { c: this.center.toArray().map((v) => +v.toFixed(2)), s: this.style });
     return true;

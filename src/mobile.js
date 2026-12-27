@@ -332,9 +332,11 @@ export function isInCancelZone(px, py, rect, margin = 1.25) {
 
 /** Pure scenario-adaptive control state derivation for Kingdom of Dawn. */
 export function getScenarioLayout(s = {}) {
-  const isSword = s.weaponKind === 'katana';
-  const isCrossbow = s.weaponKind === 'crossbow';
-  const isFrost = s.weaponKind === 'frost';
+  const wk = s.weaponKind || 'flame';
+  const isSword = wk === 'katana';
+  const isCrossbow = wk === 'crossbow';
+  const isFrost = wk === 'frost';
+  const isMelee = isSword || wk === 'quake' || wk === 'reaper';
   const flying = !!s.flying;
   const grappling = !!s.grappling;
   const domainActive = s.domainState === 'active';
@@ -350,16 +352,27 @@ export function getScenarioLayout(s = {}) {
   else if (isSword) scenario = 'sword';
   else if (isCrossbow) scenario = 'crossbow';
   else if (isFrost) scenario = 'frost';
+  else if (isMelee) scenario = 'sword';
 
   let fireLabel = 'CAST';
   if (isSword) fireLabel = domainActive ? '1000' : 'SLASH';
   else if (isCrossbow) fireLabel = domainActive ? 'RAIN' : 'BOLT';
   else if (isFrost) fireLabel = domainActive ? 'SPEAR' : 'FROST';
-  else if (s.weaponKind === 'flame') fireLabel = domainActive ? 'METEOR' : 'FLAME';
-  else if (s.weaponKind === 'storm') fireLabel = domainActive ? 'JUDGE' : 'STORM';
-  else if (s.weaponKind === 'void') fireLabel = domainActive ? 'HORIZ' : 'ORB';
+  else if (wk === 'flame') fireLabel = domainActive ? 'METEOR' : 'FLAME';
+  else if (wk === 'storm') fireLabel = domainActive ? 'JUDGE' : 'STORM';
+  else if (wk === 'void') fireLabel = domainActive ? 'HORIZ' : 'ORB';
+  else if (wk === 'quake') fireLabel = 'CRUSH';
+  else if (wk === 'glaive') fireLabel = 'THROW';
+  else if (wk === 'starbow') fireLabel = 'DRAW';
+  else if (wk === 'reaper') fireLabel = 'REAP';
+  else if (wk === 'mortar') fireLabel = 'LOB';
 
-  const blockLabel = isCrossbow ? 'SCOPE' : isFrost ? 'NOVA' : 'BLOCK';
+  const blockLabels = {
+    flame: 'WAVE', storm: 'CLAP', void: 'WELL', katana: 'BLOCK',
+    crossbow: 'VOLLEY', frost: 'NOVA', quake: 'SLAM', glaive: 'ORBIT',
+    starbow: 'RAIN', reaper: 'PULL', mortar: 'CLUST',
+  };
+  const blockLabel = blockLabels[wk] || 'ALT';
   const chargeFrac = Math.max(0, Math.min(1, s.chargeFrac || 0));
   const chargeReady = chargeFrac >= 0.99;
 
@@ -379,10 +392,10 @@ export function getScenarioLayout(s = {}) {
     blockLabel,
     chargeFrac,
     chargeReady,
-    chargeKind: isSword ? 'voidslash' : s.weaponKind === 'void' ? 'orb' : 'none',
+    chargeKind: isSword ? 'voidslash' : wk === 'void' ? 'orb' : wk === 'starbow' ? 'star' : 'none',
     showLeftFire: !!s.leftFire && !flying,
-    showBlock: (isSword || isCrossbow || isFrost) && !flying,
-    showMelee: !isSword && !isCrossbow && !isFrost && !flying,
+    showBlock: !flying,
+    showMelee: false,
     showFocus: !!s.focusActive && !s.online && !flying,
     showScore: !!s.online,
     showNadeCancel: !!s.nadeHeld,
@@ -400,17 +413,17 @@ export function getScenarioLayout(s = {}) {
     stalled: !!s.stalled,
     airspeed: Math.round(s.airspeed || 0),
     altitude: Math.max(0, Math.round(s.altitude || 0)),
-    manaLow: !isSword && !domainActive && !!s.manaLow,
+    manaLow: !isMelee && !isCrossbow && !domainActive && !!s.manaLow,
   };
 }
 
 // Local offline-safe SVG logos sourced from game-icons.net (CC BY 3.0) & Lucide (ISC) via Iconify.
 // Rendered through CSS mask-image so icons tint dynamically with button state (gold/cyan/violet/crimson).
 const iconHtml = (name) => `<i class="mob-ico" aria-hidden="true" style="--ico:url('./assets/icons/${name}.svg')"></i>`;
-const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'frost', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
+const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'frost', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
 const ICONS = Object.fromEntries(ICON_NAMES.map((n) => [n, iconHtml(n)]));
 
-const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', frost: 'FROST' };
+const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', frost: 'FROST', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR' };
 const RING_CIRC = 2 * Math.PI * 44; // r=44 in 100x100 viewBox
 const LAYOUT_STORAGE_KEY = 'doodle_hud_layout';
 
@@ -599,6 +612,7 @@ export class MobileControls {
       </div>
 
       <div class="mob-weapons" id="mobWeapons" data-cust="weapons"></div>
+      <button type="button" class="mob-arsenal" id="mobArsenal" aria-label="Open Arsenal Wheel">${ICONS.arsenal}<span>ARSENAL</span></button>
 
       <div class="mob-editor" id="mobEditor" hidden>
         <div class="mob-ed-bar">
@@ -645,7 +659,7 @@ export class MobileControls {
       block: q('mobBlock'), jump: q('mobJump'), crouch: q('mobCrouch'),
       fly: q('mobFly'), domain: q('mobDomain'), grapple: q('mobGrapple'), melee: q('mobMelee'),
       grenade: q('mobGrenade'), nadeBadge: q('mobNadeBadge'), nadeCancel: q('mobNadeCancel'),
-      focus: q('mobFocus'), weapons: q('mobWeapons'),
+      focus: q('mobFocus'), weapons: q('mobWeapons'), arsenal: q('mobArsenal'),
       editor: q('mobEditor'), edSelName: q('edSelName'), edPreset: q('edPreset'),
       edScale: q('edScale'), edScaleV: q('edScaleV'), edOpacity: q('edOpacity'), edOpacityV: q('edOpacityV'),
       edResetOne: q('edResetOne'), edResetAll: q('edResetAll'), edCancel: q('edCancel'), edSave: q('edSave'),
@@ -888,15 +902,35 @@ export class MobileControls {
     el.full.addEventListener('pointerdown', (e) => { if (this.editing) return; this._stopEvent(e); this._markTouchActive(); this._tap('tap', 1.15); this.toggleFullscreen(); });
     el.rotateDismiss.addEventListener('pointerdown', (e) => { this._stopEvent(e); this.portraitDismissed = true; this._updateOrientation(); });
 
+    let _slotHoldT = null, _slotHoldFired = false;
     el.weapons.addEventListener('pointerdown', (e) => {
       if (this.editing) return;
       const btn = e.target.closest('button[data-slot]');
       if (!btn) return;
       this._stopEvent(e);
       this._markTouchActive();
+      _slotHoldFired = false;
+      clearTimeout(_slotHoldT);
+      _slotHoldT = setTimeout(() => {
+        _slotHoldFired = true;
+        this._tap('lock', 1.15);
+        if (this.cb.onOpenArsenal) this.cb.onOpenArsenal();
+      }, 420);
       this._tap('tap', 1.25);
       if (this.cb.onSelectSlot) this.cb.onSelectSlot(Number(btn.dataset.slot));
     });
+    const clearSlotHold = () => { clearTimeout(_slotHoldT); _slotHoldT = null; };
+    el.weapons.addEventListener('pointerup', clearSlotHold);
+    el.weapons.addEventListener('pointercancel', clearSlotHold);
+    if (el.arsenal) {
+      el.arsenal.addEventListener('pointerdown', (e) => {
+        if (this.editing) return;
+        this._stopEvent(e);
+        this._markTouchActive();
+        this._tap('lock', 1.2);
+        if (this.cb.onOpenArsenal) this.cb.onOpenArsenal();
+      });
+    }
 
     // ---- Dynamic Floating / Fixed Joystick (BGMI & CODM style) ----
     el.moveZone.addEventListener('pointerdown', (e) => {
@@ -1206,7 +1240,7 @@ export class MobileControls {
     if (this.editing) return;
     const ps = this._getPlayerState();
     const wk = ps && ps.weaponKind;
-    const hasSecondary = wk === 'katana' || wk === 'crossbow' || wk === 'frost';
+    const hasSecondary = !!wk;
     const flying = ps && ps.flying;
     const blockActive = hasSecondary && !flying && this.btnPtrs.has('aim');
     const crouchHeld = this.btnPtrs.has('crouch');
@@ -1440,7 +1474,8 @@ export class MobileControls {
     if (c.scenario !== sc.scenario) this.el.wrap.dataset.scenario = sc.scenario;
 
     if (c.fireLabel !== sc.fireLabel || c.isSword !== sc.isSword || c.weaponKind !== snap.weaponKind) {
-      const ico = snap.weaponKind === 'katana' ? ICONS.slash : snap.weaponKind === 'storm' ? ICONS.bolt : snap.weaponKind === 'void' ? ICONS.orb : snap.weaponKind === 'crossbow' ? ICONS.crossbow : snap.weaponKind === 'frost' ? ICONS.frost : ICONS.flame;
+      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', crossbow: 'crossbow', frost: 'frost', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', flame: 'flame' };
+      const ico = ICONS[icoMap[snap.weaponKind] || 'flame'];
       this.el.fire.querySelector('.ico').innerHTML = ico;
       this.el.fire.querySelector('.lbl').textContent = sc.fireLabel;
       this.el.fireL.querySelector('.ico').innerHTML = ico;
@@ -1469,7 +1504,9 @@ export class MobileControls {
     if (sc.showFlightHud) {
       if (this._spdTxt !== sc.airspeed) { this._spdTxt = sc.airspeed; this.el.spd.textContent = String(sc.airspeed); }
       if (this._altTxt !== sc.altitude) { this._altTxt = sc.altitude; this.el.alt.textContent = String(sc.altitude); }
-      this.el.stall.hidden = !sc.stalled;
+      const nearStall = sc.stalled || sc.airspeed < 15;
+      this.el.stall.hidden = !nearStall;
+      this.el.flightHud.classList.toggle('stalling', nearStall);
     }
 
     if (c.sprintLabel !== sc.sprintLabel) this.el.sprintLbl.textContent = sc.sprintLabel;

@@ -3,7 +3,7 @@
 // player runs their own body, and each one tells the others what it did.
 import * as THREE from 'three';
 import { InkRenderer, INK, makeInkMaterial, loadMaterials } from './render.js';
-import { World } from './physics.js';
+import { World, SEE_THROUGH } from './physics.js';
 import { Input } from './input.js';
 import { buildLevel, LEVELS } from './level.js';
 import { NavGrid } from './nav.js';
@@ -173,6 +173,7 @@ const settings = {
   autoFire: localStorage.getItem('doodle_auto_fire') === '1',
   repairMode: localStorage.getItem('doodle_repair_mode') || 'timed',
   domainStyle: localStorage.getItem('doodle_domain_style') || 'shrine',
+  unlockAllWeapons: localStorage.getItem('doodle_unlock_all') !== '0',
   ...loadTouchSettings(),
 };
 let mobile = null;
@@ -217,6 +218,7 @@ function applySettings() {
   localStorage.setItem('doodle_auto_fire', settings.autoFire ? '1' : '0');
   localStorage.setItem('doodle_repair_mode', settings.repairMode);
   localStorage.setItem('doodle_domain_style', settings.domainStyle);
+  localStorage.setItem('doodle_unlock_all', settings.unlockAllWeapons ? '1' : '0');
   localStorage.setItem('doodle_touch_mode', settings.touchMode);
   localStorage.setItem('doodle_touch_preset', settings.touchPreset);
   localStorage.setItem('doodle_touch_sens', String(settings.touchSens));
@@ -499,8 +501,8 @@ function updateArenaPickups(dt) {
 
 // ---------------- solo waves ----------------
 const ROSTER = [
-  { t: 'grunt', from: 1, w: 10 }, { t: 'rusher', from: 2, w: 6 }, { t: 'bomber', from: 3, w: 3 },
-  { t: 'sniper', from: 3, w: 4 }, { t: 'assassin', from: 3, w: 4 }, { t: 'flyer', from: 4, w: 4 },
+  { t: 'grunt', from: 1, w: 10 }, { t: 'rusher', from: 2, w: 6 }, { t: 'flyer', from: 2, w: 3 },
+  { t: 'bomber', from: 3, w: 3 }, { t: 'sniper', from: 3, w: 4 }, { t: 'assassin', from: 3, w: 4 },
   { t: 'paladin', from: 4, w: 3 }, { t: 'pyromancer', from: 4, w: 3 }, { t: 'heavy', from: 5, w: 4 },
   { t: 'frostknight', from: 5, w: 3 }, { t: 'shield', from: 6, w: 4 },
 ];
@@ -512,8 +514,8 @@ const MODIFIERS = [
 ];
 const tips = () => [
   `Hold <b>${hud.key('grapple')}</b> to reel in · press again mid-swing to let go`,
-  `With the Longsword, <b>${hud.key('block')}</b> blocks, and some arrows fly back`,
-  'Air kills score more · try not to touch the ground',
+  `With the Longsword, <b>${hud.key('block')}</b> blocks & parries arrows back`,
+  'Air kills score more · hunt Sky Dragons for Full HP, MP & +35% Domain!',
   `<b>${hud.key('grenade')}</b> throws a fireball · blue mana potions refill them`,
   `Press <b>${hud.key('jump')}</b> again in the air to double jump`,
 ];
@@ -532,10 +534,11 @@ function startWave(n) {
   const pool = ROSTER.filter((r) => n >= r.from).map((r) => ({ t: r.t, w: r.w * Math.min(1, 0.3 + 0.25 * (n - r.from)) }));
   const total = pool.reduce((a, r) => a + r.w, 0);
   for (let i = 0; i < count; i++) { let r = Math.random() * total, t = pool[0].t; for (const c of pool) { r -= c.w; if (r <= 0) { t = c.t; break; } } game.queue.push(t); }
+  if (n >= 2 && !game.queue.includes('flyer')) game.queue.splice(Math.min(3, game.queue.length), 0, 'flyer');
   if (boss) { hud.message('Wave ' + n, enemyName(bossFor(n)) + ' approaches', 3); audio.bossRoar(player.center); }
   else hud.message('Wave ' + n, n === 1 ? 'The enemy pours through the gates' : mod.name || choose(['Hold the castle', 'For the kingdom', 'Stay off the ground', 'Draw your sword', 'Send the arrows back', 'Let the staff sing']), 2.6);
   audio.wave();
-  if (n <= tips().length) hud.tip(tips()[n - 1], 7);
+  if (n <= tips().length && !(n === 1 && player._didHook)) hud.tip(tips()[n - 1], 4.2);
   player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
   for (let i = 0; i < 7; i++) spawnPickup(i < 5 ? 'ammo' : 'health', choose(level.pickups));
   if (n >= 5 && n % 5 === 0 && n > checkpoint) { checkpoint = n; localStorage.setItem('doodle_checkpoint', String(n)); hud.kill('Campfire · wave ' + n, 0); }
@@ -582,17 +585,31 @@ enemies.onKill = (e, info, over) => {
   if (info.crit) { label = 'Headshot'; pts += 60; }
   if (info.source === 'katana') { label = over ? 'Cut in two' : 'Cut down'; pts += 50; }
   if (info.source === 'focus') { label = 'Executed'; pts += 150; }
-  if (info.source === 'katana' || info.source === 'focus') { game.katanaStreak++; player.weapons[player.katanaIndex].addBlood(0.42); if (game.katanaStreak >= KATANA_CHARGE_KILLS) enterFocus(); }
+  if (info.source === 'katana' || info.source === 'focus') { game.katanaStreak++; const kw = player.weapons[player.katanaIndex]; if (kw && kw.addBlood) kw.addBlood(0.42); if (game.katanaStreak >= KATANA_CHARGE_KILLS) enterFocus(); }
   else if (info.source !== 'blast') game.katanaStreak = 0;
-  if (info.source === 'deflect') { label = 'Return to sender'; pts += 120; }
+  if (info.source === 'deflect') { label = 'PARRY DEFLECT!'; pts += 150; }
   if (info.source === 'flame') { label = 'Burnt to a crisp'; pts += 30; }
   if (info.source === 'storm') { label = 'Thunderstruck'; pts += 30; }
   if (info.source === 'void') { label = 'Annihilated'; pts += 40; }
-  if (info.source === 'frost') { label = 'Shattered'; pts += 35; }
+  if (info.source === 'frost') { label = 'Frozen solid'; pts += 35; }
+  if (info.source === 'quake') { label = 'Crushed!'; pts += 45; }
+  if (info.source === 'glaive') { label = 'Ricochet kill'; pts += 40; }
+  if (info.source === 'starbow') { label = 'Astral pierce'; pts += 60; }
+  if (info.source === 'reaper') { label = 'Soul reaped'; pts += 45; }
+  if (info.source === 'mortar') { label = 'Blasted!'; pts += 40; }
   if (info.source === 'cleave') { label = 'Void Slash · split in two'; pts += 100; }
   if (info.source === 'fall') label = 'Fell into the abyss';
   else if (!player.body.onGround && info.source !== 'deflect') { label += ' · Air kill'; pts += 40; }
-  game.addScore(pts, label); audio.kill(!!info.crit || e.T.boss);
+  if (e.type === 'flyer') {
+    player.hp = player.maxHp;
+    for (const wp of player.weapons) if (wp.isSpell && wp.maxMana) wp.mana = wp.maxMana;
+    if (ctx.domain && ctx.domain.cd > 0) ctx.domain.cd = Math.max(0, ctx.domain.cd - (ctx.domain.cdMax || 35) * 0.35);
+    pts += 500;
+    label = 'DRAGON SLAYER · FULL HP/MP +35% DOM';
+    hud.spawnDmgPop('+500 DRAGON DROP', 'combo');
+    audio.waveClear();
+  }
+  game.addScore(pts, label); audio.kill(!!info.crit || e.T.boss || e.type === 'flyer');
   const r = Math.random(); if (r < 0.5) spawnPickup('ammo', e.body.pos); else if (r < 0.62) spawnPickup('health', e.body.pos);
 };
 enemies.onBoss = (e) => { if (!e.alive) { hud.setBoss(null, null); game.boss = null; } else { game.boss = e; hud.setBoss(e.T.name, e.hp / e.maxHp); } };
@@ -948,6 +965,7 @@ function settingsHTML() {
       <label><input type="checkbox" id="setShowRadar" ${settings.showRadar ? 'checked' : ''}> Threat Radar</label>
       <label><input type="checkbox" id="setShowFps" ${settings.showFps ? 'checked' : ''}> Show FPS counter</label>
       <label><input type="checkbox" id="setAutoFire" ${settings.autoFire ? 'checked' : ''}> Auto-Fire (Touch)</label>
+      <label><input type="checkbox" id="setUnlockAll" ${settings.unlockAllWeapons ? 'checked' : ''}> Unlock All Weapons</label>
       <div class="mob-test-cell"><button type="button" class="mob-test-btn" id="shareCodeBtn">Copy / Share Code</button></div>
     </div>
     ${showMob ? `<div class="mob-grid" id="mobSettings">
@@ -1108,6 +1126,7 @@ function wireSettings() {
   bindChk('setShowFps', 'showFps');
   bindChk('setShowRadar', 'showRadar');
   bindChk('setAutoFire', 'autoFire');
+  bindChk('setUnlockAll', 'unlockAllWeapons');
   const qSel = q('setQuality');
   if (qSel) qSel.addEventListener('change', () => { settings.quality = qSel.value; applySettings(); hud.tip(`Graphics: ${qSel.options[qSel.selectedIndex].text}`, 1.4); });
   const repSel = q('setRepairMode');
@@ -1129,6 +1148,7 @@ function wireSettings() {
     gyroAdsSens: settings.gyroAdsSens, hudScale: settings.hudScale, hudOpacity: settings.hudOpacity,
     quality: settings.quality, repairMode: settings.repairMode, domainStyle: settings.domainStyle,
     autoFire: settings.autoFire, showRadar: settings.showRadar, showFps: settings.showFps,
+    unlockAll: settings.unlockAllWeapons,
     hudPreset: mobile ? mobile.hudPreset : 'default', hudLayout: mobile ? mobile.hudLayout : {},
   });
   const applySettingsCode = (str) => {
@@ -1153,6 +1173,7 @@ function wireSettings() {
     if (d.autoFire != null) settings.autoFire = !!d.autoFire;
     if (d.showRadar != null) settings.showRadar = !!d.showRadar;
     if (d.showFps != null) settings.showFps = !!d.showFps;
+    if (d.unlockAll != null) settings.unlockAllWeapons = !!d.unlockAll;
     if (mobile && d.hudLayout && typeof d.hudLayout === 'object') {
       mobile.hudPreset = d.hudPreset || 'custom';
       mobile.hudLayout = d.hudLayout;
@@ -1289,32 +1310,39 @@ function showStart() {
     p.querySelector('#onlineBtn').addEventListener('click', (e) => { e.stopPropagation(); screen = 'online'; showStart(); });
   } else wireOnline();
 }
+function resumePrompt(verb = 'resume') {
+  return (input.deviceMode === 'touch' || input.touchMode)
+    ? `Tap anywhere to ${verb}`
+    : `Click anywhere (or press ${hud.key('confirm')}) to ${verb}`;
+}
 function showPause() {
   if (online()) {
-    hud.showScreen(`<h1>Menu</h1><h2>Free for all · Lobby ${String(net.aliasCode || net.code || '').replace(/-\d+$/, '')}</h2><div class="scoreboard">${sortedScores().map(([id, s]) => `<div class="${id === net.id ? 'me' : ''}"><span>${esc(s.name)}</span><span>${s.kills} kills · ${s.deaths} deaths</span></div>`).join('')}</div>${CONTROLS_HTML}${settingsHTML()}<div class="online" id="online"><div class="row"><button type="button" class="alt" id="leaveBtn">Leave match</button></div></div><div class="go">Click anywhere (or press ${hud.key('confirm')}) to resume</div>`);
+    hud.showScreen(`<h1>Menu</h1><h2>Free for all · Lobby ${String(net.aliasCode || net.code || '').replace(/-\d+$/, '')}</h2><div class="scoreboard">${sortedScores().map(([id, s]) => `<div class="${id === net.id ? 'me' : ''}"><span>${esc(s.name)}</span><span>${s.kills} kills · ${s.deaths} deaths</span></div>`).join('')}</div>${CONTROLS_HTML}${settingsHTML()}<div class="online" id="online"><div class="row"><button type="button" class="alt" id="leaveBtn">Leave match</button></div></div><div class="go">${resumePrompt('resume')}</div>`);
     wireSettings(); wireOnline(); return;
   }
-  hud.showScreen(`<h1>Paused</h1><h2>Wave ${game.wave} · Score ${game.score}</h2>${CONTROLS_HTML}${settingsHTML()}${menuBtnHTML()}<div class="go">Click anywhere (or press ${hud.key('confirm')}) to resume</div>`);
+  hud.showScreen(`<h1>Paused</h1><h2>Wave ${game.wave} · Score ${game.score}</h2>${CONTROLS_HTML}${settingsHTML()}${menuBtnHTML()}<div class="go">${resumePrompt('resume')}</div>`);
   wireSettings(); wireMenuBtn();
 }
-function showClickToPlay() { hud.showScreen(`<h1>Match on</h1><h2>Free for all · first to ${FFA_TARGET} kills</h2><div class="go">Click anywhere (or press ${hud.key('confirm')}) to fight</div>`); }
+function showClickToPlay() { hud.showScreen(`<h1>Match on</h1><h2>Free for all · first to ${FFA_TARGET} kills</h2><div class="go">${resumePrompt('fight')}</div>`); }
 function showDead() {
   hud.setGameplayVisible(false); const nb = game.score > best; if (nb) { best = game.score; localStorage.setItem('doodle_best', String(best)); }
-  hud.showScreen(`<h1>The Castle Has Fallen</h1><div class="stats">You held <b>${game.wave}</b> waves · <b>${game.kills}</b> kills · score <b>${game.score}</b>${nb ? ' · <b>new best</b>' : ` · best ${best}`}</div>${checkpointHTML()}${menuBtnHTML()}<div class="go">Click (or press ${hud.key('confirm')}) to fight again</div>`);
+  const title = game.castleFallen ? 'The Castle Has Fallen' : 'You Have Fallen';
+  hud.showScreen(`<h1>${title}</h1><div class="stats">You held <b>${game.wave}</b> waves · <b>${game.kills}</b> kills · score <b>${game.score}</b>${nb ? ' · <b>new best</b>' : ` · best ${best}`}</div>${checkpointHTML()}${menuBtnHTML()}<div class="go">${resumePrompt('fight again')}</div>`);
   wireCheckpoints((w) => beginAtWave(w)); wireMenuBtn();
 }
 function menuBtnHTML() { return '<div class="online menubtn"><div class="row"><button type="button" class="alt" id="menuBtn">Main menu</button></div></div>'; }
 function wireMenuBtn() { const b = hud.el.panel.querySelector('#menuBtn'); if (b) b.addEventListener('click', (e) => { e.stopPropagation(); toMainMenu(); }); }
-function toMainMenu() { game.state = 'start'; game.mode = 'solo'; game.menu = false; setArena(false); resetGame(); audio.reelLoop(false); input.exitLock(); hud.setGameplayVisible(false); screen = 'main'; showStart(); }
-function toLobbyScreen() { net.inMatch = false; for (const r of remote.values()) r.lastSeen = performance.now(); setArena(true); resetGame(); game.state = 'lobby'; game.over = null; game.menu = false; hud.setGameplayVisible(false); hud.setBoard(null); screen = 'lobby'; showStart(); }
+function toMainMenu() { closeWeaponWheel(); game.state = 'start'; game.mode = 'solo'; game.menu = false; setArena(false); resetGame(); audio.reelLoop(false); input.exitLock(); hud.setGameplayVisible(false); screen = 'main'; showStart(); }
+function toLobbyScreen() { closeWeaponWheel(); net.inMatch = false; for (const r of remote.values()) r.lastSeen = performance.now(); setArena(true); resetGame(); game.state = 'lobby'; game.over = null; game.menu = false; hud.setGameplayVisible(false); hud.setBoard(null); screen = 'lobby'; showStart(); }
 
 // ---------------- run control ----------------
 function resetGame() {
   // a new run gets a fresh castle if the last one was knocked about
   if (level.breakables.some((b) => !b.alive) || (level.vox && level.vox.everChanged)) setLevel(loadedKey, arenaLoaded, true);
+  closeWeaponWheel();
   enemies.clear(); effects.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
   player.maxHp = online() ? 110 : 120; player.regenDelay = online() ? 4 : 4.5; player.regenRate = online() ? 14 : 11;
-  player.reset(level.playerStart); player.name = myName; player.lastHitBy = null; player.lastHit = null; enemies.mods.speed = 1; enemies.mods.damage = 1; hud.setModifier(''); hud.setBoss(null, null); game.boss = null; endFocus(); game.katanaStreak = 0;
+  player.reset(level.playerStart); player.name = myName; player.lastHitBy = null; player.lastHit = null; enemies.mods.speed = 1; enemies.mods.damage = 1; hud.setModifier(''); hud.setBoss(null, null); game.boss = null; endFocus(); game.katanaStreak = 0; game.castleFallen = false; hud.setCastleIntegrity(100);
   game.score = 0; game.kills = 0; game.combo = 0; game.wave = 0; game.intermission = 0; game.queue = []; game.time = 0; game.over = null; game.matchT = 0; hud.setScore(0, 0); hud.setTimer(''); hud.setPvpScore(null); hud.setWave(1, 0); hud.setBoard(null);
 }
 // ---- keeping the browser's own shortcuts out of the way ----
@@ -1372,7 +1400,24 @@ function startMatch(late, spawnIdx) {
 }
 function pause() { if ((game.state !== 'play' && !(game.state === 'dying' && online())) || game.menu) return; if (player.weapon.stopCast) player.weapon.stopCast(); if (mobile) mobile.reset(); if (!online()) game.state = 'pause'; game.menu = true; showPause(); audio.reelLoop(false); }
 function resume() { if (online()) { game.menu = false; if (game.state === 'dying' && game.respawnT <= 0) game.respawnArm = input.lastActive; hud.hideScreen(); hud.setGameplayVisible(true); if (!input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); return; } begin(); }
-Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart, settings, renderer: R, applySettings });
+function openWeaponWheel() {
+  if (game.wheelOpen || game.state !== 'play' || game.menu || ctx.domain.cutscene) return;
+  game.wheelOpen = true;
+  if (mobile) mobile.reset();
+  const items = player.getWheelItems ? player.getWheelItems(game.wave, settings.unlockAllWeapons) : player.weapons.map((wp) => ({ id: wp.kind, name: wp.name, short: wp.short || wp.kind.toUpperCase(), icon: wp.icon || wp.kind, unlockWave: 1, locked: false }));
+  hud.showWeaponWheel(items, player.weapon.kind, (wid) => {
+    if (player.equipById) player.equipById(wid);
+    else { const idx = player.weapons.findIndex((wp) => wp.kind === wid); if (idx >= 0) player.switchTo(idx); }
+    audio.uiTap(1.25);
+    closeWeaponWheel();
+  }, () => closeWeaponWheel());
+}
+function closeWeaponWheel() {
+  if (!game.wheelOpen) return;
+  game.wheelOpen = false;
+  hud.hideWeaponWheel();
+}
+Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart, settings, renderer: R, applySettings, openWeaponWheel, closeWeaponWheel });
 hud.onScreenClick = () => {
   const st = game.state;
   if (st === 'over') { if (net.isHost) { net.send('backtolobby', {}); toLobbyScreen(); } return; }
@@ -1381,8 +1426,8 @@ hud.onScreenClick = () => {
   if ((st === 'play' || st === 'dying') && game.menu) { resume(); return; }
   if (st === 'pause' || st === 'dead') resume();
 };
-canvas.addEventListener('click', () => { if (game.state === 'play' && !game.menu && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); });
-input.onLockChange = (locked) => { if (!locked && (game.state === 'play' || (game.state === 'dying' && online())) && !game.menu && !input.usingGamepad && !input.usingTouch && !input.touchMode) pause(); };
+canvas.addEventListener('click', () => { if (game.state === 'play' && !game.menu && !game.wheelOpen && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); });
+input.onLockChange = (locked) => { if (!locked && (game.state === 'play' || (game.state === 'dying' && online())) && !game.menu && !game.wheelOpen && !input.usingGamepad && !input.usingTouch && !input.touchMode) pause(); };
 input.onDeviceChange = (dev) => { hud.setDevice(dev); hud.setWeapon(player.weapon.name, player.weapon.hint); };
 window.addEventListener('pagehide', () => { if (net.active) net.leave(); });
 // browsers only let audio start on a gesture; any press wakes the context if it went to sleep
@@ -1390,7 +1435,7 @@ for (const ev of ['pointerdown', 'touchstart', 'touchend', 'keydown']) window.ad
 hud.setDevice(input.deviceMode); applySettings(); hud.setWeapon(player.weapon.name, player.weapon.hint); showStart();
 
 // ---------------- loop ----------------
-let last = performance.now(), boardToggle = false, lockTipT = 0.5, musicHealT = 2, dustT = 0;
+let last = performance.now(), boardToggle = false, lockTipT = 0.5, musicHealT = 2, dustT = 0, castleT = 0, hookTipCleared = false;
 const _dustPos = new THREE.Vector3(), _dustVel = new THREE.Vector3();
 function tick(now) { requestAnimationFrame(tick); step(now); }
 // browsers starve animation frames in hidden tabs; a host that alt-tabs would freeze everyone's
@@ -1400,29 +1445,31 @@ function step(now) {
   // never more than 50 ms a step: a bigger jump (a tab coming back) makes the springs in the view model fly apart
   const realDt = (now - last) / 1000; const dt = Math.min(0.05, realDt); last = now;
   if (realDt < 0.25 && !document.hidden) R.autoScale(realDt);
-  if (mobile) mobile.flushLook(dt);
+  if (mobile && !game.wheelOpen) mobile.flushLook(dt);
   input.update(dt);
   const st = game.state; const playing = st === 'play' || st === 'dying';
   if (st === 'start' || st === 'pause' || st === 'dead' || st === 'over') { if (input.pressed('jump') || input.pressed('confirm') || (st === 'pause' && input.pressed('pause'))) hud.onScreenClick(); }
-  else if ((st === 'play' || (st === 'dying' && online())) && input.pressed('pause') && !ctx.domain.cutscene) { if (game.menu) resume(); else { pause(); input.exitLock(); } }
+  else if ((st === 'play' || (st === 'dying' && online())) && input.pressed('pause') && !ctx.domain.cutscene) { if (game.wheelOpen) closeWeaponWheel(); else if (game.menu) resume(); else { pause(); input.exitLock(); } }
   else if ((st === 'play' || st === 'dying') && game.menu && (input.pressed('jump') || input.pressed('confirm'))) resume();
   if (input.pressed('music')) { musicWanted = !musicWanted; localStorage.setItem('doodle_music', musicWanted ? '1' : '0'); audio.musicOn(musicWanted); hud.tip(musicWanted ? 'Music on' : 'Music off', 1.5); }
+  if (st === 'play' && !game.menu && !ctx.domain.cutscene && input.pressed('arsenal')) { if (game.wheelOpen) closeWeaponWheel(); else openWeaponWheel(); }
   if (online() && playing) {
     if (input.usingGamepad && input.pressed('score')) boardToggle = !boardToggle;
     const want = ((input.down('score') && !input.usingGamepad && !input.usingTouch && !input.touchMode) || boardToggle) && !game.menu; if (want !== !hud.el.board.hidden) hud.setBoard(want ? boardHTML() : null);
   } else boardToggle = false;
-  if (st === 'play' && !game.menu && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) { lockTipT -= dt; if (lockTipT <= 0) { lockTipT = 2.5; hud.tip('Click the screen to lock the mouse', 2); } }
+  if (st === 'play' && !game.menu && !game.wheelOpen && !input.pointerLocked && !input.usingGamepad && !input.usingTouch && !input.touchMode) { lockTipT -= dt; if (lockTipT <= 0) { lockTipT = 2.5; hud.tip('Click the screen to lock the mouse', 2); } }
   let scale = 1;
-  if (game.hitstopT > 0) { game.hitstopT -= dt; scale = game.hitstopScale; }
+  if (game.wheelOpen) scale = 0.25;
+  else if (game.hitstopT > 0) { game.hitstopT -= dt; scale = game.hitstopScale; }
   else if (game.focus.active) scale = FOCUS_SCALE;
   const sdt = dt * scale;
-  if (st === 'play' && !online()) updateFocus(dt); else endFocus();
+  if (st === 'play' && !online() && !game.wheelOpen) updateFocus(dt); else if (game.wheelOpen) {} else endFocus();
   if (playing) {
     game.time += sdt; if (player.shieldT > 0) player.shieldT -= dt;
     musicHealT -= dt; if (musicHealT <= 0) { musicHealT = 2; if (musicWanted && st === 'play' && !audio.musicPlaying && audio.ctx) audio.musicOn(true); if (input.anyInput) audio.resume(); }
     { const B = level.bounds, bp = player.body.pos; if (bp.x < B.minX - 8 || bp.x > B.maxX + 8 || bp.z < B.minZ - 8 || bp.z > B.maxZ + 8 || bp.y > 150) bp.y = -100; }
     // Domain Expansion: G key, both Alt keys together, or both sticks clicked on a pad
-    if (st === 'play' && !game.menu && !game.focus.dash) {
+    if (st === 'play' && !game.menu && !game.wheelOpen && !game.focus.dash) {
       const keys = input.pressed('domain') || (input.down('altL') && input.down('altR') && (input.pressed('altL') || input.pressed('altR')));
       const pad = input.usingGamepad && input.down('sprint') && input.down('grenade') && (input.pressed('sprint') || input.pressed('grenade'));
       if (keys || pad) ctx.domain.trigger();
@@ -1430,11 +1477,22 @@ function step(now) {
     if (ctx.domain.cutscene) {
       // the world holds its breath while the domain unfolds: only effects keep moving
       effects.update(dt); ctx.spellfx.update(dt); netUpdate(dt);
+    } else if (game.wheelOpen) {
+      enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); ctx.spellfx.update(sdt); netUpdate(dt);
     } else {
       player.update(sdt); enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(dt);
     }
-    if (st === 'play' && !online() && !ctx.domain.cutscene) updateWaves(sdt);
+    if (st === 'play' && !online() && !ctx.domain.cutscene && !game.wheelOpen) updateWaves(sdt);
     if (online()) updateArenaPickups(dt);
+    if (player._didHook && !hookTipCleared) { hookTipCleared = true; if (hud.el.tip.innerHTML.includes('reel in')) hud.clearTip(); }
+    castleT -= dt;
+    if (castleT <= 0) {
+      castleT = 0.25;
+      const dmg = level.vox ? (level.vox.damagedCount || 0) : 0;
+      const pct = clamp(100 - (dmg / 1800) * 100, 0, 100);
+      hud.setCastleIntegrity(pct);
+      if (pct <= 0 && !online() && st === 'play') { game.castleFallen = true; game.state = 'dead'; showDead(); input.exitLock(); }
+    }
     if (game.comboT > 0) { game.comboT -= sdt; if (game.comboT <= 0) { game.combo = 0; hud.setScore(game.score, 0); } }
     if (st === 'dying') {
       game.deathT += dt;
@@ -1486,25 +1544,40 @@ function step(now) {
       effects._spawn('drop', _dustPos, _dustVel, { size: 0.025 + Math.random() * 0.02, life: 2.6 + Math.random() * 1.4, ink: INK.GOLD, gravity: -0.04, drag: 0.35, collide: null, grow: 1.0, shrink: true });
     }
   }
-  const w = player.weapon; if (w.isSpell) hud.setMana(w.mana, w.maxMana); else hud.setKatana();
-  const slots = player.weapons.map((wp, i) => ({ name: wp.name, kind: wp.kind, active: i === player.weaponIndex, ammo: wp.isSpell ? String(Math.floor(wp.mana)) : '∞', empty: wp.isSpell && wp.mana < wp.minCost }));
+  const w = player.weapon;
+  if (w.isMag) hud.setAmmo(w.mag, w.magSize, w.magSize, (w.reloadT || 0) > 0);
+  else if (w.isSpell) hud.setMana(w.mana, w.maxMana);
+  else hud.setKatana();
+  const slots = player.weapons.map((wp, i) => ({
+    name: wp.name, kind: wp.kind, active: i === player.weaponIndex,
+    ammo: wp.isMag ? `${wp.mag}/${wp.magSize}` : wp.isSpell ? String(Math.floor(wp.mana)) : '∞',
+    empty: wp.isMag ? wp.mag <= 0 : (wp.isSpell && wp.mana < wp.minCost),
+  }));
   hud.setSlots(slots);
+  let aimTarget = false;
+  if (st === 'play' && !game.menu && !ctx.domain.cutscene) {
+    const he = enemies.raycast(player.eye, player.forward, 65);
+    if (he && he.enemy && he.enemy.alive) {
+      const hw = world.raycast(player.eye, player.forward, he.dist, SEE_THROUGH);
+      if (!hw) aimTarget = true;
+    }
+  }
+  const noMana = !!w.isSpell && !w.isMag && w.mana < w.minCost;
+  hud.setCrosshairState(aimTarget, noMana);
   hud.setGrenades(player.grenades); hud.setGrappleStamina(player.grapStam); hud.setHealth(player.hp, player.maxHp); hud.setSpread(w.spreadPx); hud.update(dt);
   if (mobile) {
     const grClass = hud.el.gret.classList;
     const grappleTarget = grClass.contains('attached') ? 2 : grClass.contains('on') ? 1 : 0;
     const chargeFrac = w.kind === 'void'
       ? (w.charging ? w.charge : 0)
-      : w.kind === 'katana'
-        ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
-        : 0;
+      : w.kind === 'starbow'
+        ? (w.charging ? clamp(w.charge || 0, 0, 1) : 0)
+        : w.kind === 'katana'
+          ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
+          : 0;
     let autoFireFire = false;
-    if (settings.autoFire && mobile.enabled && st === 'play' && !game.menu && w.kind !== 'katana' && !ctx.domain.cutscene && (!w.isSpell || w.mana >= w.minCost)) {
-      const he = enemies.raycast(player.eye, player.forward, 48);
-      if (he && he.enemy && he.enemy.alive) {
-        const hw = world.raycast(player.eye, player.forward, he.dist, SEE_THROUGH);
-        if (!hw) autoFireFire = true;
-      }
+    if (settings.autoFire && mobile.enabled && st === 'play' && !game.menu && !game.wheelOpen && w.kind !== 'katana' && w.kind !== 'quake' && w.kind !== 'reaper' && !ctx.domain.cutscene && (!w.isSpell || w.isMag || w.mana >= w.minCost) && aimTarget) {
+      autoFireFire = true;
     }
     const radar = settings.showRadar !== false ? {
       px: player.body.pos.x,
@@ -1522,7 +1595,7 @@ function step(now) {
     } : null;
     mobile.update(dt, {
       playing: st === 'play',
-      menu: game.menu,
+      menu: game.menu || game.wheelOpen,
       online: online(),
       weaponKind: w.kind,
       flying: !!player.flying,
@@ -1541,7 +1614,7 @@ function step(now) {
       stalled: (player.flyStall || 0) > 0.35,
       airspeed: player.body.vel.length(),
       altitude: player.body.pos.y,
-      manaLow: !!w.isSpell && w.mana < w.minCost,
+      manaLow: !!w.isSpell && !w.isMag && w.mana < w.minCost,
       showFps: !!settings.showFps,
       fps: R.fps,
       showRadar: settings.showRadar !== false,
@@ -1550,8 +1623,8 @@ function step(now) {
       slots,
     }, { skipLookFlush: true });
   }
-  if (online()) hud.setFocusMeter(playing, player.grapStam, false, 'Grapple');
-  else hud.setFocusMeter(playing && (w.kind === 'katana' || game.katanaStreak > 0 || game.focus.active), game.focus.active ? 1 : clamp(game.katanaStreak / KATANA_CHARGE_KILLS, 0, 1), game.focus.active, 'Runeblade');
+  if (online()) hud.setFocusMeter(playing && !ctx.domain.cutscene, player.grapStam, false, 'Grapple');
+  else hud.setFocusMeter(playing && w.kind === 'katana' && !ctx.domain.cutscene, game.focus.active ? 1 : clamp(game.katanaStreak / KATANA_CHARGE_KILLS, 0, 1), game.focus.active, 'Runeblade');
   if (game.boss) { if (game.boss.alive) hud.setBoss(game.boss.T.name, game.boss.hp / game.boss.maxHp); else { hud.setBoss(null, null); game.boss = null; } }
   audio.setIntensity(clamp((enemies.alive + game.queue.length + remote.size * 2) / 12, 0, 1) * (game.intermission > 0 ? 0.25 : 1));
   R.render(game.time, { hurt: player.hurtFx, flash: player.flashFx, slow: scale < 1 ? 1 : 0, lowHp: player.alive && player.hp < 30 ? 1 - player.hp / 30 : 0 });

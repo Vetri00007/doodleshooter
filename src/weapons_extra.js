@@ -1,0 +1,531 @@
+// Five new Kingdom of Dawn arsenal weapons (Phase 4):
+// 7 QUAKE (Earthbreaker Warhammer) · 8 GLAIVE (Twin Astral Chakrams) · 9 STARBOW (Astral Rail-Longbow)
+// 10 REAPER (Crimson Soul Scythe) · 11 MORTAR (Alchemist Arcane Cannon)
+// Built strictly with native InkRenderer materials so shading, outlines, and bloom match the world.
+import * as THREE from 'three';
+import { makeInkMaterial, INK } from './render.js';
+import { SEE_THROUGH } from './physics.js';
+import { rand, clamp, damp, Spring3, TAU } from './util.js';
+import { audio } from './audio.js';
+
+const _w = new THREE.Vector3(), _w2 = new THREE.Vector3(), _w3 = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+
+function bx(w, h, d, x, y, z, mat, parent) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; }
+function cyl(r, h, x, y, z, mat, parent, axis = 'z', seg = 8) { const g = new THREE.CylinderGeometry(r, r, h, seg); if (axis === 'z') g.rotateX(Math.PI / 2); else if (axis === 'x') g.rotateZ(Math.PI / 2); const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); parent.add(m); return m; }
+function sph(r, x, y, z, mat, parent, seg = 8) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, seg), mat); m.position.set(x, y, z); parent.add(m); return m; }
+function hand(mat, x, y, z, parent, dir = [0.4, -0.5, 1], len = 0.42) {
+  sph(0.06, x, y, z, mat, parent);
+  const d = new THREE.Vector3(...dir).normalize();
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, len, 7), mat);
+  arm.position.set(x + d.x * len / 2, y + d.y * len / 2, z + d.z * len / 2);
+  arm.quaternion.setFromUnitVectors(_up, d); parent.add(arm); return arm;
+}
+
+class ExtraBase {
+  constructor(ctx, cfg) {
+    this.ctx = ctx;
+    this.name = cfg.name;
+    this.hint = cfg.hint;
+    this.kind = cfg.kind;
+    this.short = cfg.short;
+    this.icon = cfg.icon || cfg.kind;
+    this.isGun = !!cfg.isGun;
+    this.isSpell = !!cfg.isSpell;
+    this.isMag = !!cfg.isMag;
+    this.maxMana = cfg.maxMana || 100;
+    this.mana = this.maxMana;
+    this.regenRate = cfg.regenRate || 22;
+    this.regenDelay = cfg.regenDelay || 0.6;
+    this.regenT = 0;
+    this.minCost = cfg.minCost || 0;
+    this.root = new THREE.Group();
+    this.root.visible = false;
+    this.basePos = new THREE.Vector3(0.24, -0.24, -0.4);
+    this.baseRot = new THREE.Vector3(0, 0, 0);
+    this.recoil = new Spring3(240, 20);
+    this.recoilRot = new Spring3(200, 18);
+    this.bobT = 0;
+    this.equipped = false;
+    this.equipAmt = 0;
+    this.wood = makeInkMaterial({ ink: INK.LEATHER });
+    this.steel = makeInkMaterial({ ink: INK.BLUE });
+    this.gold = makeInkMaterial({ ink: INK.GOLD });
+    this.glove = makeInkMaterial({ ink: INK.LEATHER });
+  }
+  get spreadPx() { return 1; }
+  equip() { this.equipped = true; this.root.visible = true; this.equipAmt = 0; }
+  unequip() { this.equipped = false; this.root.visible = false; if (this.stopCast) this.stopCast(); }
+  resetSpell() { this.mana = this.maxMana; this.regenT = 0; }
+  refill(frac = 0.5) { this.mana = Math.min(this.maxMana, this.mana + this.maxMana * frac); }
+  regen(dt) { this.regenT -= dt; if (this.regenT <= 0) this.mana = Math.min(this.maxMana, this.mana + this.regenRate * dt); }
+  animate(dt, st) {
+    this.equipAmt = damp(this.equipAmt, this.equipped ? 1 : 0, 12, dt);
+    const spd = Math.min(1, (st.speed || 0) / 8);
+    this.bobT += dt * (2.2 + spd * 7.5);
+    const rv = this.recoil.update(dt);
+    const rr = this.recoilRot.update(dt);
+    const p = this.root.position, r = this.root.rotation;
+    p.copy(this.basePos);
+    p.x += Math.cos(this.bobT * 0.5) * 0.01 * spd + rv.x * 0.04;
+    p.y += Math.sin(this.bobT) * 0.01 * spd - (1 - this.equipAmt) * 0.28 + rv.y * 0.04;
+    p.z += rv.z * 0.08;
+    r.set(this.baseRot.x + rr.x * 0.06, this.baseRot.y + rr.y * 0.06, this.baseRot.z + rr.z * 0.06);
+    this.update(dt, st);
+  }
+  frame(dt, st) { this.animate(dt, st); }
+}
+
+// 7. QUAKE — Earthbreaker Warhammer (Heavy Crowd-Control Melee)
+export class Earthbreaker extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, { name: 'Earthbreaker', short: 'QUAKE', kind: 'quake', hint: 'Heavy crush sweep · secondary Seismic Slam launches foes', isSpell: false });
+    this.basePos.set(0.28, -0.27, -0.44);
+    this.swingT = 0; this.swingDur = 0.42; this.hitDone = false; this.cd = 0; this.slamCd = 0; this.slamAir = false;
+    this.build();
+  }
+  build() {
+    const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK });
+    const rune = makeInkMaterial({ ink: INK.ORANGE, fill: true });
+    cyl(0.032, 1.32, 0, 0, -0.18, this.wood, g, 'z', 8);
+    for (const z of [-0.08, 0.14]) cyl(0.04, 0.06, 0, 0, z, this.gold, g, 'z', 8);
+    bx(0.42, 0.22, 0.22, 0, 0.02, -0.82, dark, g);
+    bx(0.44, 0.14, 0.12, 0, 0.02, -0.82, rune, g);
+    for (const sx of [-1, 1]) bx(0.04, 0.25, 0.25, sx * 0.22, 0.02, -0.82, this.gold, g);
+    hand(this.glove, 0.02, -0.02, 0.06, g, [0.45, -0.5, 1]);
+    hand(this.glove, -0.03, -0.02, -0.28, g, [-0.4, -0.7, 0.9]);
+  }
+  _seismicSlam() {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.slamCd = 2.8;
+    const p = P.body.pos.clone();
+    audio.quakeSlam ? audio.quakeSlam(p) : audio.crash(p, 0.95);
+    ctx.effects.shakeAmt += 0.65; ctx.input.haptic('crit');
+    fx.ring(p.clone().add(_w.set(0, 0.2, 0)), 6.5, 0.45);
+    fx.ring(p.clone().add(_w.set(0, 0.5, 0)), 4.6, 0.3);
+    ctx.effects.strokeBurst(p.clone().add(_w.set(0, 0.5, 0)), INK.ORANGE, 34, 15, { life: 0.42, size: 0.055 });
+    for (const e of ctx.enemies.enemies) {
+      if (!e.alive || e.center.distanceTo(p) > 6.4) continue;
+      const d = e.center.clone().sub(p).setY(0.35).normalize();
+      e.body.vel.addScaledVector(d, 10); e.body.vel.y = Math.max(e.body.vel.y, 12.5); e.body.onGround = false;
+      ctx.enemies.damage(e, 115, { point: e.center.clone(), dir: d, part: 'torso', source: 'quake', crit: true });
+    }
+    if (ctx.destroy) ctx.destroy(p.clone().setY(0.1), 2.1, { push: 9, debris: 0.35, hot: 0.2 });
+    if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('SEISMIC SLAM!', 'combo');
+  }
+  update(dt, st) {
+    const ctx = this.ctx, P = ctx.player;
+    this.cd = Math.max(0, this.cd - dt);
+    this.slamCd = Math.max(0, this.slamCd - dt);
+    if (this.slamAir) {
+      if (P.body.onGround) { this.slamAir = false; this._seismicSlam(); }
+    }
+    if (st.aim && !st.blockFire && this.slamCd <= 0) {
+      if (!P.body.onGround) { P.body.vel.y = Math.min(P.body.vel.y, -26); this.slamAir = true; this.slamCd = 2.8; }
+      else { P.body.vel.y = Math.max(P.body.vel.y, 8.2); P.body.onGround = false; this.slamAir = true; this.slamCd = 2.8; setTimeout(() => { if (this.slamAir) P.body.vel.y = -24; }, 140); }
+      this.recoilRot.kick(-10, 0, 2);
+    }
+    if (this.swingT > 0) {
+      this.swingT -= dt;
+      const t = clamp(1 - this.swingT / this.swingDur, 0, 1);
+      this.root.rotation.z += 1.4 - 2.9 * t;
+      this.root.rotation.x += 0.6 - 1.3 * t;
+      this.root.position.x += 0.25 - 0.55 * t;
+      if (!this.hitDone && t > 0.38) {
+        this.hitDone = true;
+        const hits = ctx.enemies.inArc(P.eye, P.forward, 3.8, Math.cos(1.1));
+        for (const h of hits) {
+          const d = h.enemy.center.clone().sub(P.center).normalize();
+          h.enemy.body.vel.addScaledVector(d, 13); h.enemy.body.vel.y = Math.max(h.enemy.body.vel.y, 5);
+          ctx.enemies.damage(h.enemy, 105, { point: h.enemy.center.clone(), dir: d, part: 'torso', source: 'quake', crit: false });
+        }
+        if (hits.length) {
+          audio.quakeSlam ? audio.quakeSlam(P.eye) : audio.crash(P.eye, 0.7);
+          ctx.game.hitstop(0.08, 0.15); ctx.effects.shakeAmt += 0.24; ctx.input.haptic('crit');
+        }
+      }
+    } else if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0) {
+      this.swingT = this.swingDur; this.hitDone = false; this.cd = 0.54;
+      audio.katanaSwing(); this.recoil.kick(0, 0, 1.4);
+    }
+  }
+}
+
+// 8. GLAIVE — Twin Astral Chakrams (Ricochet Boomerang)
+export class AstralChakrams extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, { name: 'Astral Chakrams', short: 'GLAIVE', kind: 'glaive', hint: 'Throws ricocheting chakram · secondary Orbital Ring shields you', isSpell: true, maxMana: 100, regenRate: 24, regenDelay: 0.5, minCost: 14 });
+    this.basePos.set(0.24, -0.2, -0.38);
+    this.cd = 0; this.orbitT = 0; this.orbitCd = 0; this.orbitBlades = [];
+    this.build();
+  }
+  build() {
+    const g = this.root, edge = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    this.ringMesh = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 6, 20), this.gold);
+    this.ringMesh.position.set(0, 0, -0.28); this.ringMesh.rotation.x = Math.PI * 0.42; g.add(this.ringMesh);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI * 0.5;
+      const b = bx(0.05, 0.012, 0.09, Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17, edge, this.ringMesh);
+      b.rotation.y = -a;
+    }
+    hand(this.glove, 0.04, -0.05, 0.08, g, [0.45, -0.5, 1]);
+  }
+  _throw(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.cd = ult ? 0.25 : 0.62;
+    if (!ult) { this.mana = Math.max(0, this.mana - 14); this.regenT = this.regenDelay; }
+    audio.glaiveThrow ? audio.glaiveThrow(P.eye) : audio.runeWave();
+    this.ringMesh.visible = false;
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 6, 16), makeInkMaterial({ ink: INK.GOLD, fill: true }));
+    mesh.position.copy(P.eye).addScaledVector(P.forward, 0.8);
+    ctx.scene.add(mesh);
+    let dir = P.forward.clone(), hits = 0, returning = false, t = 0;
+    const hitSet = new Set();
+    fx.add({
+      update: (dt) => {
+        t += dt; mesh.rotation.x = Math.PI * 0.5; mesh.rotation.z += dt * 22;
+        if (!returning) {
+          mesh.position.addScaledVector(dir, 30 * dt);
+          for (const e of ctx.enemies.enemies) {
+            if (!e.alive || hitSet.has(e) || e.center.distanceTo(mesh.position) > 1.25) continue;
+            hitSet.add(e); hits++;
+            ctx.enemies.damage(e, 68, { point: e.center.clone(), dir: dir.clone(), part: 'torso', source: 'glaive', crit: false });
+            ctx.effects.strokeBurst(e.center, INK.GOLD, 12, 9, { life: 0.28, size: 0.04 });
+            // ricochet to next enemy within 8m
+            let next = null, nd = 8.2;
+            for (const o of ctx.enemies.enemies) { if (!o.alive || hitSet.has(o)) continue; const d = o.center.distanceTo(mesh.position); if (d < nd) { nd = d; next = o; } }
+            if (next && hits < 4) dir.subVectors(next.center, mesh.position).normalize();
+            else { returning = true; break; }
+          }
+          const hw = ctx.world.raycast(mesh.position, dir, 1.0, SEE_THROUGH);
+          if (hw || t > 0.72 || hits >= 4) returning = true;
+        } else {
+          _w.subVectors(P.eye, mesh.position);
+          const d = _w.length();
+          if (d < 1.35) {
+            this.ringMesh.visible = true;
+            this.cd = Math.min(this.cd, 0.08);
+            return false;
+          }
+          mesh.position.addScaledVector(_w.divideScalar(d), 34 * dt);
+        }
+        if (t > 2.2) { this.ringMesh.visible = true; return false; }
+        return true;
+      },
+      dispose: () => { this.ringMesh.visible = true; ctx.scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); },
+    });
+  }
+  _orbitalRing(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.orbitCd = ult ? 2.8 : 6.0;
+    if (!ult) { this.mana = Math.max(0, this.mana - 30); this.regenT = this.regenDelay; }
+    const blades = Array.from({ length: 3 }, () => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.036, 5, 14), makeInkMaterial({ ink: INK.BOLT, fill: true }));
+      ctx.scene.add(m); return m;
+    });
+    let t = 0, hitT = 0;
+    audio.glaiveThrow ? audio.glaiveThrow(P.center) : audio.runeWave();
+    fx.add({
+      update: (dt) => {
+        t += dt; hitT -= dt;
+        blades.forEach((b, i) => {
+          const a = t * 7.5 + (i * TAU) / 3;
+          b.position.set(P.center.x + Math.cos(a) * 2.1, P.center.y, P.center.z + Math.sin(a) * 2.1);
+          b.rotation.x = Math.PI * 0.5; b.rotation.z = a * 2;
+        });
+        if (ctx.enemies.projectiles) {
+          ctx.enemies.projectiles.deflectArc(P.center, P.forward, 2.7, -1, P);
+        }
+        if (hitT <= 0) {
+          hitT = 0.25;
+          for (const e of ctx.enemies.enemies) {
+            if (e.alive && e.center.distanceTo(P.center) < 2.9) {
+              ctx.enemies.damage(e, 34, { point: e.center.clone(), dir: _up.clone(), part: 'torso', source: 'glaive', crit: false });
+            }
+          }
+        }
+        return t < 4.0 && P.alive;
+      },
+      dispose: () => { for (const b of blades) { ctx.scene.remove(b); b.geometry.dispose(); b.material.dispose(); } },
+    });
+  }
+  update(dt, st) {
+    const ult = ultOnCheck(this.ctx);
+    this.cd = Math.max(0, this.cd - dt);
+    this.orbitCd = Math.max(0, this.orbitCd - dt);
+    this.ringMesh.rotation.z += dt * 4.5;
+    if (!ult) this.regen(dt); else this.mana = this.maxMana;
+    if (st.aim && !st.blockFire && this.orbitCd <= 0 && (ult || this.mana >= 30)) this._orbitalRing(ult);
+    if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0 && (ult || this.mana >= 14)) this._throw(ult);
+  }
+}
+
+// 9. STARBOW — Astral Rail-Longbow (Precision / Anti-Dragon Sniper)
+export class Starbow extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, { name: 'Starbow', short: 'STAR', kind: 'starbow', hint: 'Hold to draw piercing light-lance (3x vs Dragons) · secondary Starfall', isSpell: true, isGun: true, maxMana: 100, regenRate: 22, regenDelay: 0.6, minCost: 16 });
+    this.basePos.set(0.2, -0.2, -0.4);
+    this.charge = 0; this.charging = false; this.cd = 0; this.rainCd = 0;
+    this.build();
+  }
+  build() {
+    const g = this.root, starM = makeInkMaterial({ ink: INK.GOLD, fill: true });
+    for (const sy of [-1, 1]) {
+      const limb = bx(0.032, 0.36, 0.04, 0, sy * 0.2, -0.18, this.gold, g);
+      limb.rotation.x = sy * -0.28;
+    }
+    this.string = bx(0.008, 0.64, 0.008, 0, 0, -0.06, starM, g);
+    this.arrow = cyl(0.012, 0.62, 0, 0, -0.26, starM, g, 'z', 6);
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.6); g.add(this.muzzle);
+    hand(this.glove, -0.02, -0.04, -0.12, g, [-0.35, -0.8, 1]);
+  }
+  _fireLance(c, ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.cd = 0.28;
+    if (!ult) { this.mana = Math.max(0, this.mana - Math.round(16 + 14 * c)); this.regenT = this.regenDelay; }
+    audio.starbowShot ? audio.starbowShot(P.eye) : audio.crossbowFire(P.eye);
+    ctx.input.haptic('crit');
+    const o = P.eye, d = P.forward.clone();
+    const hitW = ctx.world.raycast(o, d, 180, SEE_THROUGH);
+    const maxD = hitW ? hitW.dist : 180;
+    const endPt = hitW ? hitW.point.clone() : o.clone().addScaledVector(d, maxD);
+    this.muzzle.getWorldPosition(_w);
+    ctx.effects.tracer(_w, endPt, INK.GOLD, 0.045 + 0.045 * c, 0.22);
+    // Pierce EVERY enemy in line; 3x bonus damage against flying Sky Dragons
+    let rem = maxD, start = o.clone(), ignore = null;
+    for (let k = 0; k < 6; k++) {
+      const he = ctx.enemies.raycast(start, d, rem, ignore);
+      if (!he) break;
+      const isDragon = !!he.enemy.T.flying;
+      const baseDmg = 95 + 185 * c;
+      const dmg = Math.round(baseDmg * (he.part === 'head' ? 1.8 : 1) * (isDragon ? 3 : 1));
+      ctx.enemies.damage(he.enemy, dmg, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'starbow', crit: he.part === 'head' || isDragon });
+      ctx.effects.strokeBurst(he.point, INK.GOLD, 16, 11, { life: 0.3, size: 0.045 });
+      ignore = he.enemy; rem -= he.dist; start.copy(he.point).addScaledVector(d, 0.25);
+      if (rem <= 0.5) break;
+    }
+    if (hitW) ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.GOLD);
+  }
+  _starfall(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.rainCd = ult ? 2.0 : 5.0;
+    if (!ult) { this.mana = Math.max(0, this.mana - 32); this.regenT = this.regenDelay; }
+    const hitW = ctx.world.raycast(P.eye, P.forward, 55, SEE_THROUGH);
+    const target = hitW ? hitW.point.clone() : P.eye.clone().addScaledVector(P.forward, 20);
+    target.y = Math.max(0.2, target.y);
+    let left = 12, t = 0;
+    fx.ring(target.clone().add(_w.set(0, 0.2, 0)), 6.2, 1.8);
+    fx.add({
+      update: (dt) => {
+        t -= dt;
+        if (t <= 0 && left > 0) {
+          t = 0.16; left--;
+          const p = target.clone().add(_w2.set(rand(-4.8, 4.8), 0, rand(-4.8, 4.8)));
+          const s = p.clone().add(_w3.set(rand(-2, 2), 28, rand(-2, 2)));
+          ctx.effects.tracer(s, p, INK.GOLD, 0.075, 0.28);
+          ctx.effects.strokeBurst(p, INK.GOLD, 10, 8, { life: 0.25, size: 0.04 });
+          audio.bladeRain && audio.bladeRain(p);
+          for (const e of ctx.enemies.enemies) {
+            if (e.alive && e.center.distanceTo(p) < 3.6) ctx.enemies.damage(e, 58, { point: e.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'starbow', crit: false });
+          }
+        }
+        return left > 0;
+      },
+      dispose: () => {},
+    });
+  }
+  update(dt, st) {
+    const ult = ultOnCheck(this.ctx);
+    this.cd = Math.max(0, this.cd - dt); this.rainCd = Math.max(0, this.rainCd - dt);
+    if (!ult && !this.charging) this.regen(dt); else if (ult) this.mana = this.maxMana;
+    if (st.aim && !st.blockFire && this.rainCd <= 0 && (ult || this.mana >= 32)) this._starfall(ult);
+    const fire = st.fire && !st.blockFire;
+    if (fire && !this.charging && this.cd <= 0 && (ult || this.mana >= 16)) { this.charging = true; this.charge = 0; }
+    if (this.charging) {
+      this.charge = Math.min(1, this.charge + dt / (ult ? 0.35 : 0.72));
+      this.string.position.z = -0.06 + this.charge * 0.16;
+      this.arrow.position.z = -0.26 + this.charge * 0.14;
+      if (!fire) { const c = this.charge; this.charging = false; this.charge = 0; this._fireLance(c, ult); }
+    } else {
+      this.string.position.z = -0.06;
+      this.arrow.position.z = -0.26;
+    }
+  }
+  stopCast() { this.charging = false; this.charge = 0; }
+}
+
+// 10. REAPER — Crimson Soul Scythe (Lifesteal & Domain Builder)
+export class SoulScythe extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, { name: 'Soul Scythe', short: 'REAP', kind: 'reaper', hint: '160° sweep heals +4 HP & +2.5% Domain · secondary Soul Harvest pulls & marks', isSpell: false });
+    this.basePos.set(0.28, -0.24, -0.44);
+    this.swingT = 0; this.swingDur = 0.34; this.hitDone = false; this.cd = 0; this.pullCd = 0;
+    this.build();
+  }
+  build() {
+    const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK }), crim = makeInkMaterial({ ink: INK.RED, fill: true });
+    cyl(0.024, 1.48, 0, 0, -0.22, dark, g, 'z', 8);
+    // Sweeping curved crescent scythe blade
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0); sh.quadraticCurveTo(0.24, 0.3, 0.62, 0.12); sh.quadraticCurveTo(0.32, 0.12, 0.06, -0.08); sh.closePath();
+    const bg = new THREE.ShapeGeometry(sh, 10); bg.rotateY(-Math.PI * 0.5); bg.rotateZ(-0.2);
+    const blade = new THREE.Mesh(bg, crim); blade.position.set(0, 0.04, -0.92); g.add(blade);
+    hand(this.glove, 0.02, -0.02, 0.1, g, [0.45, -0.5, 1]);
+    hand(this.glove, -0.03, -0.02, -0.34, g, [-0.4, -0.7, 0.9]);
+  }
+  _soulHarvest() {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.pullCd = 3.2;
+    audio.reaperSwing ? audio.reaperSwing(P.eye) : audio.katanaSwing();
+    const fwd = P.forward.clone();
+    fx.ring(P.eye.clone().addScaledVector(fwd, 5.5), 5.2, 0.35);
+    let n = 0;
+    for (const e of ctx.enemies.enemies) {
+      if (!e.alive) continue;
+      _w.subVectors(e.center, P.eye);
+      const d = _w.length();
+      if (d > 14 || d < 1.2) continue;
+      if (_w.divideScalar(d).dot(fwd) < 0.68) continue;
+      e.soulMark = true; n++;
+      const pull = P.center.clone().sub(e.center).normalize();
+      e.body.vel.addScaledVector(pull, 14); e.body.vel.y = Math.max(e.body.vel.y, 4);
+      ctx.effects.tracer(P.eye.clone().addScaledVector(fwd, 0.9), e.center.clone(), INK.PINK, 0.04, 0.25);
+    }
+    if (n > 0 && ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop(`SOUL MARK ×${n}`, 'combo');
+  }
+  update(dt, st) {
+    const ctx = this.ctx, P = ctx.player;
+    this.cd = Math.max(0, this.cd - dt); this.pullCd = Math.max(0, this.pullCd - dt);
+    if (st.aim && !st.blockFire && this.pullCd <= 0) this._soulHarvest();
+    if (this.swingT > 0) {
+      this.swingT -= dt;
+      const t = clamp(1 - this.swingT / this.swingDur, 0, 1);
+      this.root.rotation.z += 1.6 - 3.3 * t;
+      this.root.rotation.y += -0.6 + 1.3 * t;
+      this.root.position.x += 0.28 - 0.58 * t;
+      if (!this.hitDone && t > 0.34) {
+        this.hitDone = true;
+        const hits = ctx.enemies.inArc(P.eye, P.forward, 3.8, Math.cos(1.4)); // ~160 deg wide sweep
+        for (const h of hits) {
+          ctx.enemies.damage(h.enemy, 84, { point: h.enemy.center.clone(), dir: P.forward.clone(), part: 'torso', source: 'reaper', crit: false });
+          P.hp = Math.min(P.maxHp, P.hp + 4);
+          if (ctx.domain && ctx.domain.cd > 0) ctx.domain.cd = Math.max(0, ctx.domain.cd - (ctx.domain.cdMax || 35) * 0.025);
+        }
+        if (hits.length) {
+          audio.reaperSwing ? audio.reaperSwing(P.eye) : audio.katanaHit();
+          ctx.game.hitstop(0.06, 0.2); ctx.effects.shakeAmt += 0.14;
+        }
+      }
+    } else if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0) {
+      this.swingT = this.swingDur; this.hitDone = false; this.cd = 0.44;
+      audio.katanaSwing();
+    }
+  }
+}
+
+// 11. MORTAR — Alchemist Arcane Cannon (Bouncing Grenades + Cluster Barrage)
+export class ArcaneMortar extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, { name: 'Arcane Cannon', short: 'MORTAR', kind: 'mortar', hint: 'Hold for dotted arc preview · secondary 5-bomblet Cluster', isSpell: true, isGun: true, maxMana: 100, regenRate: 20, regenDelay: 0.7, minCost: 22 });
+    this.basePos.set(0.24, -0.22, -0.38);
+    this.cd = 0; this.clustCd = 0; this.aiming = false;
+    this.dots = [];
+    this.build();
+  }
+  build() {
+    const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK }), green = makeInkMaterial({ ink: INK.LIME, fill: true });
+    cyl(0.088, 0.62, 0, 0, -0.3, dark, g, 'z', 10);
+    cyl(0.098, 0.055, 0, 0, -0.58, this.gold, g, 'z', 10);
+    cyl(0.098, 0.055, 0, 0, -0.1, this.gold, g, 'z', 10);
+    sph(0.068, 0, 0.08, -0.25, green, g, 8);
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.64); g.add(this.muzzle);
+    hand(this.glove, 0.03, -0.09, 0.14, g, [0.45, -0.6, 1]);
+    // Dotted ballistic preview pool
+    const dm = makeInkMaterial({ ink: INK.LIME, fill: true });
+    const dg = new THREE.SphereGeometry(0.08, 6, 6);
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(dg, dm); m.visible = false; this.ctx.scene.add(m); this.dots.push(m);
+    }
+  }
+  _hideDots() { for (const d of this.dots) d.visible = false; }
+  _updateDots() {
+    const P = this.ctx.player;
+    this.muzzle.getWorldPosition(_w);
+    const v = P.forward.clone().multiplyScalar(21).add(_w2.set(0, 5.5, 0));
+    for (let i = 0; i < this.dots.length; i++) {
+      const t = (i + 1) * 0.09;
+      this.dots[i].position.set(_w.x + v.x * t, _w.y + v.y * t - 0.5 * 22 * t * t, _w.z + v.z * t);
+      this.dots[i].visible = true;
+    }
+  }
+  _launch(cluster, ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this._hideDots();
+    if (cluster) this.clustCd = ult ? 1.8 : 4.2; else this.cd = ult ? 0.35 : 0.72;
+    if (!ult) { this.mana = Math.max(0, this.mana - (cluster ? 32 : 22)); this.regenT = this.regenDelay; }
+    audio.mortarLob ? audio.mortarLob(P.eye) : audio.explosion(P.eye);
+    this.muzzle.getWorldPosition(_w);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(cluster ? 0.22 : 0.16, 10, 8), makeInkMaterial({ ink: cluster ? INK.ORANGE : INK.LIME, fill: true }));
+    m.position.copy(_w); ctx.scene.add(m);
+    const v = P.forward.clone().multiplyScalar(21).add(_w2.set(0, 5.5, 0));
+    let t = 0, split = false;
+    const explode = (pos, dmg = 165, r = 5.6) => {
+      ctx.effects.explosion(pos, r * 0.6, cluster ? INK.ORANGE : INK.LIME);
+      fx.ring(pos.clone(), r * 1.1, 0.35);
+      audio.explosion(pos);
+      ctx.enemies.blastEnemies(pos, r, dmg, null);
+    };
+    fx.add({
+      update: (dt) => {
+        t += dt; v.y -= 22 * dt;
+        const step = v.length() * dt;
+        _w3.copy(v).normalize();
+        const hw = ctx.world.raycast(m.position, _w3, step + 0.16, SEE_THROUGH);
+        if (hw) {
+          m.position.copy(hw.point).addScaledVector(hw.normal, 0.18);
+          v.reflect(hw.normal).multiplyScalar(0.55);
+          if (hw.normal.y > 0.5 && v.length() < 4) { explode(m.position); return false; }
+        } else {
+          m.position.addScaledVector(v, dt);
+        }
+        if (cluster && !split && t >= 0.42) {
+          split = true;
+          for (let i = 0; i < 5; i++) {
+            const bm = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), makeInkMaterial({ ink: [INK.FIRE, INK.BOLT, INK.ARCANE, INK.LIME, INK.ORANGE][i], fill: true }));
+            bm.position.copy(m.position); ctx.scene.add(bm);
+            const bv = v.clone().multiplyScalar(0.6).add(new THREE.Vector3(rand(-7, 7), rand(2, 6), rand(-7, 7)));
+            let bt = 0;
+            fx.add({
+              update: (bdt) => {
+                bt += bdt; bv.y -= 22 * bdt; bm.position.addScaledVector(bv, bdt);
+                const bh = ctx.world.raycast(bm.position, _up.clone().negate(), 0.25, SEE_THROUGH);
+                if (bh || bt > 1.2) { explode(bm.position, 82, 3.8); return false; }
+                return true;
+              },
+              dispose: () => { ctx.scene.remove(bm); bm.geometry.dispose(); bm.material.dispose(); },
+            });
+          }
+          return false;
+        }
+        if (t >= 1.5) { explode(m.position); return false; }
+        return true;
+      },
+      dispose: () => { ctx.scene.remove(m); m.geometry.dispose(); m.material.dispose(); },
+    });
+  }
+  update(dt, st) {
+    const ult = ultOnCheck(this.ctx);
+    this.cd = Math.max(0, this.cd - dt); this.clustCd = Math.max(0, this.clustCd - dt);
+    if (!ult) this.regen(dt); else this.mana = this.maxMana;
+    if (st.aim && !st.blockFire && this.clustCd <= 0 && (ult || this.mana >= 32)) this._launch(true, ult);
+    const fire = st.fire && !st.blockFire;
+    if (fire && this.cd <= 0 && (ult || this.mana >= 22)) {
+      this.aiming = true; this._updateDots();
+    } else if (this.aiming && !fire) {
+      this.aiming = false; this._launch(false, ult);
+    } else if (!fire) this._hideDots();
+  }
+  unequip() { this.aiming = false; this._hideDots(); super.unequip(); }
+}
+
+function ultOnCheck(ctx) { return !!(ctx && ctx.domain && ctx.domain.active); }

@@ -202,8 +202,8 @@ function spawnBladeRain(ctx) {
 // leaving scorch marks. Anything caught in the flames catches fire and keeps burning.
 export class DragonBreath extends Spell {
   constructor(ctx) {
-    super(ctx, { name: "Dragon's Breath", hint: 'Hold to breathe dragon fire · sets enemies alight', kind: 'flame', maxMana: 100, regenRate: 22, regenDelay: 0.5, drain: 26, minCost: 6 });
-    this.firing = false; this.jaw = 0; this.tickT = 0; this.smokeAcc = 0; this.netT = 0; this.scorchT = 0;
+    super(ctx, { name: "Dragon's Breath", hint: 'Hold to breathe dragon fire · secondary Flame Wave detonates burns', kind: 'flame', maxMana: 100, regenRate: 22, regenDelay: 0.5, drain: 26, minCost: 6 });
+    this.firing = false; this.jaw = 0; this.tickT = 0; this.smokeAcc = 0; this.netT = 0; this.scorchT = 0; this.waveCd = 0;
     this.build();
     const sc = ctx.scene;
     this.streams = [
@@ -236,14 +236,43 @@ export class DragonBreath extends Spell {
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, -0.03, -0.3); head.add(this.muzzle);
     hand(this.glove, 0.02, -0.05, 0.16, g, [0.5, -0.6, 1]); this.handL = hand(this.glove, -0.04, -0.04, -0.38, g, [-0.35, -0.9, 0.9]);
   }
+  _flameWave(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.waveCd = ult ? 0.9 : 2.1;
+    if (!ult) { this.mana = Math.max(0, this.mana - 22); this.regenT = this.regenDelay; }
+    audio.fireBlast(P.eye); ctx.input.haptic('crit'); ctx.effects.shakeAmt += 0.35;
+    this.muzzle.getWorldPosition(_w);
+    pulseMuzzleLight(ctx, _w, [1.0, 0.48, 0.14], 5.5, 11, 0.12);
+    const fwd = P.forward.clone();
+    fx.ring(_w2.copy(P.eye).addScaledVector(fwd, 3.8), 6.2, 0.35);
+    ctx.effects.strokeBurst(_w2, INK.ORANGE, 28, 16, { life: 0.4, size: 0.055 });
+    for (const e of ctx.enemies.enemies) {
+      if (!e.alive) continue;
+      _w3.subVectors(e.center, P.eye);
+      const d = _w3.length();
+      if (d > 10.5 || d < 0.1) continue;
+      if (_w3.divideScalar(d).dot(fwd) < 0.45) continue;
+      const wasBurning = (e.burnT || 0) > 0;
+      const dir = e.center.clone().sub(P.center).normalize();
+      e.body.vel.addScaledVector(dir, 14); e.body.vel.y = Math.max(e.body.vel.y, 4.5);
+      ctx.enemies.damage(e, wasBurning ? 95 : 58, { point: e.center.clone(), dir, part: 'torso', source: 'flame', crit: wasBurning });
+      if (wasBurning) {
+        fx.ring(e.center.clone(), 5.0, 0.3);
+        ctx.enemies.blastEnemies(e.center, 4.5, 65, e);
+        if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('IGNITE BURST!', 'combo');
+      } else ctx.enemies.ignite(e, 4, 28);
+    }
+  }
   update(dt, st) {
-    const ctx = this.ctx, P = ctx.player;
+    const ctx = this.ctx, P = ctx.player, ult = ultOn(ctx);
+    this.waveCd = Math.max(0, this.waveCd - dt);
+    if (st.aim && !st.blockFire && this.waveCd <= 0 && (ult || this.mana >= 22)) this._flameWave(ult);
     const want = st.fire && !st.blockFire && this.mana > 0;
     if (want) { this.mana = Math.max(0, this.mana - this.drain * dt); this.regenT = this.regenDelay; } else this.regen(dt);
     if (want !== this.firing) { this.firing = want; audio.flameLoop(want); }
     this.jaw = damp(this.jaw, want ? 1 : 0, 14, dt); this.jawG.rotation.x = this.jaw * 0.6; this.head.rotation.x = -this.jaw * 0.08;
     if (!want) return;
-    if (ultOn(ctx)) { this.mana = this.maxMana; this.meteorT = (this.meteorT || 0) - dt; if (this.meteorT <= 0) { this.meteorT = 0.13; spawnMeteor(ctx, pickUltTarget(ctx)); } }
+    if (ult) { this.mana = this.maxMana; this.meteorT = (this.meteorT || 0) - dt; if (this.meteorT <= 0) { this.meteorT = 0.13; spawnMeteor(ctx, pickUltTarget(ctx)); } }
     // the staff bucks and shudders while it breathes
     this.root.position.x += rand(-0.004, 0.004); this.root.position.y += rand(-0.004, 0.004) + 0.006; this.root.rotation.x += 0.05;
     const fwd = P.forward; this.muzzle.getWorldPosition(_w);
@@ -284,28 +313,63 @@ export class DragonBreath extends Spell {
 // four more enemies nearby, stunning and frying all of them.
 export class StormRod extends Spell {
   constructor(ctx) {
-    super(ctx, { name: 'Storm Rod', hint: 'Hold to channel lightning · it leaps between enemies', kind: 'storm', maxMana: 100, regenRate: 24, regenDelay: 0.6, drain: 30, minCost: 6 });
-    this.firing = false; this.tickT = 0; this.boltT = 0; this.retT = 0; this.arcT = 0; this.netT = 0;
+    super(ctx, { name: 'Storm Rod', hint: 'Hold to chain lightning · secondary Thunderclap calls a sky strike', kind: 'storm', maxMana: 100, regenRate: 24, regenDelay: 0.6, drain: 30, minCost: 6 });
+    this.firing = false; this.tickT = 0; this.boltT = 0; this.retT = 0; this.arcT = 0; this.netT = 0; this.clapCd = 0;
     this.targets = []; this.victim = null; this.endPt = new THREE.Vector3(); this.endNormal = null;
     this.build();
   }
   build() {
     const g = this.root, wood = this.wood, steel = this.steel, gold = this.gold;
     const glow = makeInkMaterial({ ink: INK.BOLT, fill: true }), arc = makeInkMaterial({ ink: INK.ARCANE, fill: true });
+    const copper = makeInkMaterial({ ink: INK.ORANGE });
     cyl(0.026, 0.95, 0, 0, -0.08, wood, g, 'z', 7);
     for (const z of [0.12, 0.2]) cyl(0.033, 0.035, 0, 0, z, this.glove, g, 'z', 7);
-    for (const z of [-0.3, -0.45]) cyl(0.032, 0.02, 0, 0, z, steel, g, 'z', 8);
-    bx(0.13, 0.04, 0.05, 0, 0, -0.58, steel, g);
+    for (const z of [-0.26, -0.34, -0.42, -0.5]) cyl(0.038, 0.024, 0, 0, z, copper, g, 'z', 10);
+    bx(0.18, 0.045, 0.055, 0, 0, -0.58, steel, g);
     this.prongA = new THREE.Object3D(); this.prongB = new THREE.Object3D();
     for (const [sx, tip] of [[-1, this.prongA], [1, this.prongB]]) {
-      const p = bx(0.022, 0.022, 0.24, sx * 0.058, 0, -0.7, steel, g); p.rotation.y = sx * 0.12;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.06, 5), gold); c.rotation.x = -Math.PI / 2; c.position.set(sx * 0.072, 0, -0.84); g.add(c);
-      tip.position.set(sx * 0.072, 0, -0.86); g.add(tip);
+      const p = bx(0.028, 0.028, 0.28, sx * 0.075, 0, -0.71, steel, g); p.rotation.y = sx * 0.14;
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 5), gold); c.rotation.x = -Math.PI / 2; c.position.set(sx * 0.095, 0, -0.87); g.add(c);
+      tip.position.set(sx * 0.095, 0, -0.9); g.add(tip);
     }
-    this.orb = sph(0.04, 0, 0, -0.76, glow, g, 10);
-    this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.005, 4, 18), arc); this.halo.position.set(0, 0, -0.76); g.add(this.halo);
-    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.78); g.add(this.muzzle);
+    this.orb = sph(0.046, 0, 0, -0.78, glow, g, 10);
+    this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.006, 4, 18), arc); this.halo.position.set(0, 0, -0.78); g.add(this.halo);
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.8); g.add(this.muzzle);
     hand(this.glove, 0.02, -0.04, 0.16, g, [0.5, -0.6, 1]); hand(this.glove, -0.03, -0.03, -0.36, g, [-0.35, -0.9, 0.9]);
+  }
+  _castThunderclap(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.clapCd = ult ? 1.4 : 3.6;
+    if (!ult) { this.mana = Math.max(0, this.mana - 28); this.regenT = this.regenDelay; }
+    const hitW = ctx.world.raycast(P.eye, P.forward, 48, SEE_THROUGH);
+    const he = ctx.enemies.raycast(P.eye, P.forward, hitW ? hitW.dist : 48);
+    const pt = he ? he.enemy.body.pos.clone() : (hitW ? hitW.point.clone() : P.eye.clone().addScaledVector(P.forward, 18));
+    pt.y = Math.max(0.12, pt.y);
+    const warn = new THREE.Mesh(new THREE.RingGeometry(4.4, 5.1, 32), makeInkMaterial({ ink: INK.BOLT, fill: true, side: THREE.DoubleSide }));
+    warn.rotation.x = -Math.PI / 2; warn.position.copy(pt).add(_w.set(0, 0.15, 0)); ctx.scene.add(warn);
+    let t = 0, struck = false;
+    fx.add({
+      update: (dt) => {
+        t += dt;
+        warn.scale.setScalar(1 - Math.min(0.8, t * 0.6));
+        if (!struck && t >= 0.5) {
+          struck = true;
+          audio.skyStrike(pt); ctx.effects.shakeAmt += 0.55; ctx.input.haptic('crit');
+          const sky = pt.clone().add(_w2.set(rand(-2, 2), 34, rand(-2, 2)));
+          fx.bolt(sky, pt, 0.24, 0.14, 0.45, 5);
+          fx.ring(pt.clone().add(_w3.set(0, 0.3, 0)), 7.2, 0.4);
+          ctx.effects.strokeBurst(pt, INK.BOLT, 32, 16, { life: 0.4, size: 0.05 });
+          for (const e of ctx.enemies.enemies) {
+            if (!e.alive || e.center.distanceTo(pt) > 6.2) continue;
+            ctx.enemies.damage(e, 135, { point: e.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'storm', crit: false });
+            ctx.enemies.shock(e, 1.4);
+          }
+          return false;
+        }
+        return true;
+      },
+      dispose: () => { ctx.scene.remove(warn); warn.geometry.dispose(); warn.material.dispose(); },
+    });
   }
   _findTargets() {
     const ctx = this.ctx, P = ctx.player, o = P.eye, d = P.forward, R = 34;
@@ -334,7 +398,9 @@ export class StormRod extends Spell {
     this.endPt.copy(hitW ? hitW.point : _w.copy(o).addScaledVector(d, R)); this.endNormal = hitW ? hitW.normal.clone() : null;
   }
   update(dt, st) {
-    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx, ult = ultOn(ctx);
+    this.clapCd = Math.max(0, this.clapCd - dt);
+    if (st.aim && !st.blockFire && this.clapCd <= 0 && (ult || this.mana >= 28)) this._castThunderclap(ult);
     const want = st.fire && !st.blockFire && this.mana > 0;
     if (want) { this.mana = Math.max(0, this.mana - this.drain * dt); this.regenT = this.regenDelay; } else this.regen(dt);
     if (want !== this.firing) { this.firing = want; audio.zapLoop(want); if (!want) this.targets.length = 0; }
@@ -344,7 +410,7 @@ export class StormRod extends Spell {
     this.orb.scale.setScalar(want ? rand(0.8, 1.7) : 0.9 + Math.sin(performance.now() * 0.008) * 0.1);
     this.halo.rotation.x += dt * (want ? 14 : 2); this.halo.rotation.y += dt * (want ? 9 : 1.3);
     if (!want) return;
-    if (ultOn(ctx)) { this.mana = this.maxMana; this.strikeT = (this.strikeT || 0) - dt; if (this.strikeT <= 0) { this.strikeT = 0.11; skyStrike(ctx, pickUltTarget(ctx)); } }
+    if (ult) { this.mana = this.maxMana; this.strikeT = (this.strikeT || 0) - dt; if (this.strikeT <= 0) { this.strikeT = 0.11; skyStrike(ctx, pickUltTarget(ctx)); } }
     this.root.position.x += rand(-0.003, 0.003); this.root.position.y += rand(-0.003, 0.003);
     this.retT -= dt; if (this.retT <= 0) { this.retT = 0.08; this._findTargets(); }
     this.muzzle.getWorldPosition(_w);
@@ -384,8 +450,8 @@ export class StormRod extends Spell {
 // nearby into it, then detonates.
 export class VoidOrb extends Spell {
   constructor(ctx) {
-    super(ctx, { name: 'Void Orb', hint: 'Hold to charge · release to throw a gravity singularity', kind: 'void', maxMana: 100, regenRate: 15, regenDelay: 0.8, minCost: 20 });
-    this.charge = 0; this.charging = false; this.cd = 0;
+    super(ctx, { name: 'Void Orb', hint: 'Tap for homing bolt · hold to charge · secondary Singularity well', kind: 'void', maxMana: 100, regenRate: 15, regenDelay: 0.8, minCost: 12 });
+    this.charge = 0; this.charging = false; this.cd = 0; this.wellCd = 0;
     this.basePos.set(0.2, -0.24, -0.36); this.build();
   }
   build() {
@@ -404,15 +470,63 @@ export class VoidOrb extends Spell {
     this.orbHalo = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), makeFlameMaterial({ core: INK.ARCANE, mid: INK.PINK, tip: INK.BLACK, scroll: 6, erode: 0.45 })); this.orbG.add(this.orbHalo);
     this.muzzle = this.orbG;
   }
+  _fireHomingBolt(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.cd = 0.24;
+    if (!ult) { this.mana = Math.max(0, this.mana - 12); this.regenT = this.regenDelay; }
+    this.orbG.getWorldPosition(_w);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), makeInkMaterial({ ink: INK.ARCANE, fill: true }));
+    m.position.copy(_w); ctx.scene.add(m);
+    const v = P.forward.clone().multiplyScalar(28);
+    let t = 0;
+    audio.voidLaunch();
+    fx.add({
+      update: (dt) => {
+        t += dt;
+        // curve gently toward nearest live enemy in front
+        let tgt = null, bd = 22;
+        for (const e of ctx.enemies.enemies) {
+          if (!e.alive) continue;
+          const d = e.center.distanceTo(m.position);
+          if (d < bd) { bd = d; tgt = e; }
+        }
+        if (tgt) {
+          _w2.subVectors(tgt.center, m.position).normalize().multiplyScalar(28);
+          v.lerp(_w2, Math.min(1, dt * 6.5));
+        }
+        const step = v.length() * dt;
+        _w3.copy(v).normalize();
+        const hitW = ctx.world.raycast(m.position, _w3, step + 0.12, SEE_THROUGH);
+        m.position.addScaledVector(v, dt);
+        if (Math.random() < 0.7) ctx.effects._spawn('drop', m.position, _w2.set(rand(-0.5, 0.5), rand(-0.5, 0.5), rand(-0.5, 0.5)), { size: 0.03, life: 0.22, ink: INK.ARCANE, fill: true, gravity: 0, drag: 1, collide: null });
+        if (tgt && tgt.center.distanceTo(m.position) < 0.85 * tgt.T.scale + 0.2) {
+          ctx.enemies.damage(tgt, 52, { point: m.position.clone(), dir: _w3.clone(), part: 'torso', source: 'void', crit: false });
+          ctx.effects.strokeBurst(m.position, INK.ARCANE, 12, 8, { life: 0.26, size: 0.04 });
+          return false;
+        }
+        return !hitW && t < 1.8;
+      },
+      dispose: () => { ctx.scene.remove(m); m.geometry.dispose(); m.material.dispose(); },
+    });
+  }
+  _castSingularity(ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.wellCd = ult ? 1.8 : 3.6;
+    if (!ult) { this.mana = Math.max(0, this.mana - 30); this.regenT = this.regenDelay; }
+    this.orbG.getWorldPosition(_w); _w2.copy(P.forward).multiplyScalar(14).addScaledVector(P.body.vel, 0.4); _w2.y += 1.0;
+    spawnVoidOrb(ctx, _w, _w2, 0.65, false, ult ? 1.8 : 1.1, 2.5);
+    audio.voidLaunch(); ctx.input.haptic('crit');
+  }
   update(dt, st) {
-    const ctx = this.ctx, P = ctx.player; this.cd -= dt;
+    const ctx = this.ctx, P = ctx.player, ult = ultOn(ctx); this.cd -= dt; this.wellCd = Math.max(0, this.wellCd - dt);
+    if (st.aim && !st.blockFire && this.wellCd <= 0 && (ult || this.mana >= 30)) this._castSingularity(ult);
     const fire = st.fire && !st.blockFire;
-    if (fire && !this.charging && this.cd <= 0 && this.mana >= this.minCost) { this.charging = true; this.charge = 0; audio.voidCharge(true); }
+    if (fire && !this.charging && this.cd <= 0 && (ult || this.mana >= this.minCost)) { this.charging = true; this.charge = 0; audio.voidCharge(true); }
     const t = performance.now() * 0.001;
     this.ring1.rotation.z += dt * (this.charging ? 6 + this.charge * 10 : 1); this.ring2.rotation.z -= dt * (this.charging ? 9 + this.charge * 14 : 1.6);
     this.orbHalo.rotation.y += dt * 3; this.orbHalo.rotation.x += dt * 1.7;
     if (this.charging) {
-      this.charge = Math.min(1, this.charge + dt / (ultOn(ctx) ? 0.6 : 1.1));
+      this.charge = Math.min(1, this.charge + dt / (ult ? 0.6 : 1.1));
       const s = 0.025 + 0.07 * this.charge; this.orbCore.scale.setScalar(s * 0.55); this.orbHalo.scale.setScalar(s * (1 + Math.sin(t * 30) * 0.06));
       // light streaming in from all around into the orb
       this.orbG.getWorldPosition(_w);
@@ -422,7 +536,10 @@ export class VoidOrb extends Spell {
       }
       if (this.charge >= 1) { this.root.position.x += rand(-0.003, 0.003); this.root.position.y += rand(-0.003, 0.003); }
       audio.voidChargeLevel(this.charge);
-      if (!fire) this._release();
+      if (!fire) {
+        if (this.charge < 0.22) { this.charging = false; audio.voidCharge(false); this._fireHomingBolt(ult); }
+        else this._release();
+      }
     } else { const s = 0.018 + Math.sin(t * 3) * 0.003; this.orbCore.scale.setScalar(s * 0.55); this.orbHalo.scale.setScalar(s); this.regen(dt); }
   }
   _release() {
@@ -440,7 +557,7 @@ export class VoidOrb extends Spell {
 // A thrown void orb. It flies (dragging a trail of violet light), and where it stops it opens a
 // singularity that pulls enemies in and lifts them off their feet, then collapses in a blast that
 // tears whatever it caught apart. A remote copy (someone else's orb in a match) only draws.
-export function spawnVoidOrb(ctx, pos, vel, c, remote, power = 1) {
+export function spawnVoidOrb(ctx, pos, vel, c, remote, power = 1, wellDur = null) {
   const fx = ctx.spellfx; const g = new THREE.Group(); g.position.copy(pos); g.userData.noShadow = true;
   const coreMat = makeInkMaterial({ ink: INK.BLACK, fill: true }), haloMat = makeFlameMaterial({ core: INK.ARCANE, mid: INK.PINK, tip: INK.BLACK, scroll: 6, erode: 0.5 }), ringMat = makeInkMaterial({ ink: INK.ARCANE, fill: true });
   const core = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), coreMat), halo = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), haloMat), ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 6, 40), ringMat);
@@ -479,7 +596,7 @@ export function spawnVoidOrb(ctx, pos, vel, c, remote, power = 1) {
         if (Math.random() < dt * 30) fx.smoke.spawn(g.position, { arcane: true, size: rand(0.1, 0.16), rise: 0.4, life: 0.8, spread: 0.3 });
         if (hit || near || t > 1.6) { phase = 'well'; t = 0; audio.voidWell(g.position); }
       } else {
-        const dur = 1.0 + 0.5 * c + (big ? 1.4 : 0), k = t / dur, p = g.position;
+        const dur = wellDur != null ? wellDur : (1.0 + 0.5 * c + (big ? 1.4 : 0)), k = t / dur, p = g.position;
         size(1.2 + k * 0.8 + Math.sin(t * 40) * 0.05);
         if (!remote) {
           ctx.enemies.pull(p, R, (32 + 22 * c) * (big ? 1.8 : 1), dt);
@@ -596,20 +713,25 @@ export class Longsword extends ViewModel {
   }
   get spreadPx() { return 4; }
   startSlash(st) {
-    this.slashT = this.slashDur; this.hitDone = false; this.combo++; this.comboT = 0.9; this.cooldown = this.slashDur + 0.06;
-    audio.katanaSwing(); this.ctx.player.kickFov(2);
-    if (st.sprinting || !st.grounded) this.ctx.player.lunge(5.5);
-    const P = this.ctx.player, s = this.combo % 2 === 0 ? -1 : 1; const up = _v2.set(0, 1, 0);
-    for (let i = 0; i < 9; i++) {
-      const a = (-1.1 + 2.2 * i / 8) * s; const b = a + 0.12 * s;
-      const pa = P.eye.clone().addScaledVector(P.forward, 1.3).addScaledVector(P.right, Math.cos(a) * 0.9 * s).addScaledVector(up, Math.sin(a) * 0.55 - 0.1);
-      const pb = P.eye.clone().addScaledVector(P.forward, 1.3).addScaledVector(P.right, Math.cos(b) * 0.9 * s).addScaledVector(up, Math.sin(b) * 0.55 - 0.1);
-      this.ctx.effects.tracer(pa, pb, INK.BLUE, 0.03 - 0.002 * i, 0.12 + i * 0.01);
+    this.slashT = this.slashDur; this.hitDone = false; this.combo = (this.combo % 3) + 1; this.comboT = 0.95; this.cooldown = this.slashDur + (this.combo === 3 ? 0.1 : 0.05);
+    audio.katanaSwing(); this.ctx.player.kickFov(this.combo === 3 ? 3.2 : 2);
+    if (st.sprinting || !st.grounded || this.combo === 3) this.ctx.player.lunge(this.combo === 3 ? 6.5 : 5.5);
+    const P = this.ctx.player, s = this.combo === 3 ? 0 : (this.combo % 2 === 0 ? -1 : 1); const up = _v2.set(0, 1, 0);
+    for (let i = 0; i < 11; i++) {
+      const a = this.combo === 3 ? (0.95 - 1.9 * i / 10) : (-1.15 + 2.3 * i / 10) * s; const b = a + (this.combo === 3 ? -0.14 : 0.13 * s);
+      const pa = this.combo === 3
+        ? P.eye.clone().addScaledVector(P.forward, 1.35).addScaledVector(up, Math.sin(a) * 0.95).addScaledVector(P.right, Math.cos(a) * 0.14)
+        : P.eye.clone().addScaledVector(P.forward, 1.35).addScaledVector(P.right, Math.cos(a) * 0.95 * s).addScaledVector(up, Math.sin(a) * 0.55 - 0.1);
+      const pb = this.combo === 3
+        ? P.eye.clone().addScaledVector(P.forward, 1.35).addScaledVector(up, Math.sin(b) * 0.95).addScaledVector(P.right, Math.cos(b) * 0.14)
+        : P.eye.clone().addScaledVector(P.forward, 1.35).addScaledVector(P.right, Math.cos(b) * 0.95 * s).addScaledVector(up, Math.sin(b) * 0.55 - 0.1);
+      this.ctx.effects.tracer(pa, pb, this.ignitedT > 0 ? INK.ARCANE : INK.BLUE, 0.036 - 0.002 * i, 0.14 + i * 0.012);
     }
   }
   update(dt, st) {
     this.cooldown -= dt; this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; this.deflectKick = Math.max(0, this.deflectKick - dt * 6);
     this.parrySwing = Math.max(0, this.parrySwing - dt * 4.5);
+    if (this.ignitedT > 0) this.ignitedT = Math.max(0, this.ignitedT - dt);
     this.updateBlood(dt, st);
     // guard is up only while the aim trigger is held and you are not swinging
     const wantBlock = st.aim && !st.fire && this.slashT <= 0 && this.cooldown <= 0;
@@ -632,27 +754,35 @@ export class Longsword extends ViewModel {
       p.x += this.parryDir * e * 0.035;
     }
     if (this.slashT > 0) {
-      this.slashT -= dt; const t = clamp(1 - this.slashT / this.slashDur, 0, 1); const e = easeInOut(t); const s = this.combo % 2 === 0 ? -1 : 1;
-      r.z += s * (1.3 - 2.7 * e); r.x += 0.7 - 1.5 * e; r.y += s * (-0.35 + 0.8 * e);
-      p.x += s * (0.2 - 0.45 * e); p.y += 0.14 - 0.24 * e; p.z -= 0.12 * Math.sin(t * Math.PI);
-      if (!this.hitDone && t > 0.32) { this.hitDone = true; this.doHit(st, s); }
+      this.slashT -= dt; const t = clamp(1 - this.slashT / this.slashDur, 0, 1); const e = easeInOut(t);
+      if (this.combo === 3) {
+        r.x += 1.6 - 2.9 * e; r.z += 0.05; p.y += 0.28 - 0.5 * e; p.z -= 0.18 * Math.sin(t * Math.PI);
+      } else {
+        const s = this.combo % 2 === 0 ? -1 : 1;
+        r.z += s * (1.3 - 2.7 * e); r.x += 0.7 - 1.5 * e; r.y += s * (-0.35 + 0.8 * e);
+        p.x += s * (0.2 - 0.45 * e); p.y += 0.14 - 0.24 * e; p.z -= 0.12 * Math.sin(t * Math.PI);
+      }
+      if (!this.hitDone && t > 0.32) { this.hitDone = true; this.doHit(st, this.combo === 3 ? 0 : (this.combo % 2 === 0 ? -1 : 1)); }
     } else if ((st.firePressed || (st.fire && this.combo > 0)) && this.cooldown <= 0 && !st.blockFire) this.startSlash(st);
     if (st.meleePressed && this.slashT <= 0 && this.cooldown <= 0) this.startSlash(st);
   }
   doHit(st, s) {
     const ctx = this.ctx, P = ctx.player;
-    const hits = ctx.enemies.inArc(P.eye, P.forward, 3.0, Math.cos(0.95));
+    const isHeavy = this.combo === 3;
+    const dmg = Math.round(this.damage * (isHeavy ? 1.35 : 1) * (this.ignitedT > 0 ? 1.25 : 1));
+    const hits = ctx.enemies.inArc(P.eye, P.forward, isHeavy ? 3.5 : 3.0, Math.cos(isHeavy ? 1.05 : 0.95));
     _v2.copy(P.forward); _v.set(-P.forward.z, 0, P.forward.x).multiplyScalar(s * 0.7); _v2.add(_v).y -= 0.35; _v2.normalize();
     let any = false;
-    for (const h of hits) { any = true; const point = h.enemy.center.clone(); point.y += rand(-0.2, 0.4); ctx.enemies.damage(h.enemy, this.damage, { point, dir: _v2.clone(), part: 'torso', source: 'katana', crit: false, slashDir: s }); }
+    for (const h of hits) { any = true; const point = h.enemy.center.clone(); point.y += rand(-0.2, 0.4); ctx.enemies.damage(h.enemy, dmg, { point, dir: _v2.clone(), part: 'torso', source: 'katana', crit: isHeavy, slashDir: s }); }
     if (ctx.playersInArc) for (const t of ctx.playersInArc(P.eye, P.forward, 3.0, Math.cos(0.95))) { any = true; ctx.hitPlayer(t, 55, { point: t.center.clone(), dir: _v2.clone(), part: 'torso', source: 'katana', crit: false }); }
     if (ctx.cutRopes && ctx.cutRopes(P.eye, P.forward, 3.4)) any = true;
-    if (ctx.breakablesInArc) for (const br of ctx.breakablesInArc(P.eye, P.forward, 3.2, Math.cos(1.0))) { any = true; ctx.breakHit(br, this.damage, br.pos.clone(), _v2.clone()); }
+    if (ctx.breakablesInArc) for (const br of ctx.breakablesInArc(P.eye, P.forward, 3.2, Math.cos(1.0))) { any = true; ctx.breakHit(br, dmg, br.pos.clone(), _v2.clone()); }
     // a swing only cuts; bullets are turned aside by the raised guard, never by a slash
-    if (any) { audio.katanaHit(); ctx.game.hitstop(0.07, 0.12); ctx.effects.shakeAmt += 0.12; ctx.input.rumble(0.7, 0.4, 90); this.recoil.kick(0, 0, 1.5); }
+    if (any) { if (this.addRuneCharge) this.addRuneCharge(0.28); audio.katanaHit(); ctx.game.hitstop(isHeavy ? 0.085 : 0.07, 0.12); ctx.effects.shakeAmt += isHeavy ? 0.18 : 0.12; ctx.input.rumble(0.7, 0.4, 90); this.recoil.kick(0, 0, 1.5); }
   }
   onDeflect(perfect) {
     this.parrySwing = 1; this.parryDir = -this.parryDir;
+    if (this.addRuneCharge) this.addRuneCharge(perfect ? 0.38 : 0.18);
     this.recoilRot.kick(perfect ? -3.5 : -2, this.parryDir * 2, this.parryDir * 2.5); this.recoil.kick(this.parryDir * 0.15, 0.15, 1.2);
   }
   // The blade picks up ink as it kills and slowly sheds it again, so a good run shows on the steel.
@@ -675,29 +805,55 @@ export class Longsword extends ViewModel {
 const CLEAVE_CHARGE = 5;
 export class Runeblade extends Longsword {
   constructor(ctx) {
-    super(ctx); this.name = 'Runeblade'; this.hint = 'Swings throw rune crescents · hold attack 5 seconds for the Void Slash'; this.waveCd = 0;
+    super(ctx); this.name = 'Runeblade'; this.hint = '3-hit combo · fills Runeblade surge · hold 5s for Void Slash'; this.waveCd = 0;
     this.holdT = 0; this.charging = false; this.chargeT = 0; this.needRelease = false; this.tipT = 0;
+    this.runeCharge = 0; this.ignitedT = 0;
     this.runeMat = makeInkMaterial({ ink: INK.ARCANE, fill: true }); const edge = makeInkMaterial({ ink: INK.BOLT, fill: true }); const g = this.root;
-    for (const sx of [-1, 1]) {
-      for (let i = 0; i < 9; i++) { const z = -0.2 - i * 0.085; const r = bx(0.003, 0.014 + (i % 3) * 0.006, 0.03 + (i % 2) * 0.02, sx * 0.0075, (i % 2 ? 0.004 : -0.004), z, this.runeMat, g); r.rotation.x = (i % 3 - 1) * 0.5; }
-      bx(0.004, 0.004, 0.92, 0, sx * 0.0305, -0.55, edge, g);
+    // Sculpted greatsword upgrade: flared winged crossguard horns, thicker fuller edge glow, pommel rune gem
+    for (const sy of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.14, 4), this.gold);
+      wing.position.set(0, sy * 0.19, -0.06); wing.rotation.set(sy * -0.45, 0, sy < 0 ? Math.PI : 0); g.add(wing);
     }
-    // a sheath of void that wraps the blade while it charges
-    this.aura = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.02, 1.0, 10, 1, true).rotateX(Math.PI / 2), makeFlameMaterial({ core: INK.BOLT, mid: INK.ARCANE, tip: INK.BLACK, scroll: 7, erode: 0.55 }));
+    sph(0.024, 0, 0, 0.295, this.runeMat, g, 6);
+    for (const sx of [-1, 1]) {
+      for (let i = 0; i < 9; i++) { const z = -0.2 - i * 0.085; const r = bx(0.004, 0.018 + (i % 3) * 0.007, 0.032 + (i % 2) * 0.022, sx * 0.0078, (i % 2 ? 0.005 : -0.005), z, this.runeMat, g); r.rotation.x = (i % 3 - 1) * 0.5; }
+      bx(0.005, 0.006, 0.94, 0, sx * 0.032, -0.56, edge, g);
+    }
+    // a sheath of void that wraps the blade while it charges or surges
+    this.aura = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.024, 1.04, 10, 1, true).rotateX(Math.PI / 2), makeFlameMaterial({ core: INK.BOLT, mid: INK.ARCANE, tip: INK.BLACK, scroll: 7, erode: 0.55 }));
     this.aura.position.set(0, 0, -0.56); this.aura.visible = false; g.add(this.aura);
+  }
+  addRuneCharge(v) {
+    if (this.ignitedT > 0) return;
+    this.runeCharge = clamp(this.runeCharge + v, 0, 1);
+    if (this.runeCharge >= 1) {
+      this.runeCharge = 0;
+      this.ignitedT = 6.0;
+      audio.voidIn && audio.voidIn();
+      if (this.ctx.hud && this.ctx.hud.spawnDmgPop) this.ctx.hud.spawnDmgPop('RUNEBLADE SURGE!', 'combo');
+    }
   }
   startSlash(st) {
     super.startSlash(st);
     if (ultOn(this.ctx) && (this.rainCd || 0) <= 0) { this.rainCd = 0.45; spawnBladeRain(this.ctx); }
     if (this.waveCd <= 0) {
-      this.waveCd = 0.3; const side = this.combo % 2 === 0 ? -1 : 1; spawnWave(this.ctx, side); audio.runeWave();
+      this.waveCd = this.ignitedT > 0 ? 0.14 : 0.3;
+      const side = this.combo % 2 === 0 ? -1 : 1;
+      spawnWave(this.ctx, side);
+      if (this.ignitedT > 0) spawnWave(this.ctx, -side);
+      audio.runeWave();
       const P = this.ctx.player; if (this.ctx.onSpell) this.ctx.onSpell('wave', { o: P.eye.toArray().map((v) => +v.toFixed(2)), d: P.forward.toArray().map((v) => +v.toFixed(3)), s: side });
     }
   }
-  _endCharge() { this.charging = false; this.chargeT = 0; this.aura.visible = false; this.runeMat.uniforms.uInk.value = INK.ARCANE; audio.voidCharge(false); }
+  _endCharge() { this.charging = false; this.chargeT = 0; this.aura.visible = this.ignitedT > 0; this.runeMat.uniforms.uInk.value = this.ignitedT > 0 ? INK.BOLT : INK.ARCANE; audio.voidCharge(false); }
   unequip() { if (this.charging) this._endCharge(); super.unequip(); }
   update(dt, st) {
     this.waveCd -= dt; this.rainCd = (this.rainCd || 0) - dt;
+    if (!this.charging) {
+      this.aura.visible = this.ignitedT > 0;
+      if (this.ignitedT > 0) { this.aura.scale.set(1.25, 1.25, 1); this.runeMat.uniforms.uInk.value = INK.BOLT; }
+      else this.runeMat.uniforms.uInk.value = INK.ARCANE;
+    }
     const ctx = this.ctx, P = ctx.player; const need = ultOn(ctx) ? 1.5 : CLEAVE_CHARGE;
     const holding = st.fire && !st.blockFire && !st.aim;
     if (!st.fire) this.needRelease = false;
@@ -976,33 +1132,30 @@ export class HeavyCrossbow extends ViewModel {
   constructor(ctx) {
     super(ctx);
     this.name = 'Heavy Crossbow';
-    this.hint = 'Hold aim for scope · fires piercing bolts';
+    this.hint = 'Zero mana · 8-bolt repeater · 2.5x headshot · secondary 3-bolt volley';
     this.kind = 'crossbow';
     this.isGun = true;
-    this.scope = true;
-    this.adsFov = 38;
-    this.isSpell = true;
-    this.maxMana = 100;
-    this.mana = 100;
-    this.regenRate = 24;
-    this.regenDelay = 0.7;
-    this.regenT = 0;
-    this.minCost = 20;
+    this.scope = false;
+    this.adsFov = 58;
+    this.isSpell = false;
+    this.isMag = true;
+    this.magSize = 8;
+    this.mag = 8;
+    this.reloadDur = 1.05;
+    this.reloadT = 0;
     this.cd = 0;
+    this.volleyCd = 0;
     this.basePos.set(0.22, -0.2, -0.4);
     this.setSight(0, 0.095, -0.35, 0.25);
     this.build();
   }
   get spreadPx() { return 1; }
-  resetSpell() { this.mana = this.maxMana; this.regenT = 0; this.cd = 0; this._flashT = 0; if (this._flashG) this._flashG.visible = false; }
-  refill(frac) { this.mana = Math.min(this.maxMana, this.mana + this.maxMana * frac); }
-  regen(dt) { this.regenT -= dt; if (this.regenT <= 0) this.mana = Math.min(this.maxMana, this.mana + this.regenRate * dt); }
+  resetSpell() { this.mag = this.magSize; this.reloadT = 0; this.cd = 0; this.volleyCd = 0; this._flashT = 0; if (this._flashG) this._flashG.visible = false; }
+  refill() { this.mag = this.magSize; this.reloadT = 0; }
   build() {
     const g = this.root, wood = this.wood, steel = this.steel, gold = this.gold, dark = makeInkMaterial({ ink: INK.BLACK });
-    // stock and rail
     bx(0.065, 0.09, 0.85, 0, -0.02, -0.1, wood, g);
     bx(0.04, 0.022, 0.68, 0, 0.03, -0.24, steel, g);
-    // steel prod (bow arms)
     for (const sx of [-1, 1]) {
       const arm = bx(0.36, 0.04, 0.045, sx * 0.19, 0.02, -0.5, steel, g);
       arm.rotation.y = sx * 0.34;
@@ -1014,11 +1167,9 @@ export class HeavyCrossbow extends ViewModel {
       const st = bx(0.008, 0.008, 0.42, sx * 0.17, 0.04, -0.32, dark, this.stringG);
       st.rotation.y = sx * -0.95;
     }
-    // brass windlass scope tube
     cyl(0.032, 0.28, 0, 0.095, -0.18, dark, g, 'z', 10);
     cyl(0.036, 0.025, 0, 0.095, -0.32, gold, g, 'z', 10);
     cyl(0.036, 0.025, 0, 0.095, -0.04, gold, g, 'z', 10);
-    // loaded steel bolt
     this.boltMesh = cyl(0.011, 0.56, 0, 0.048, -0.36, steel, g, 'z', 6);
     const hd = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.09, 4), gold);
     hd.rotation.x = -Math.PI / 2; hd.position.set(0, 0.048, -0.66); g.add(hd);
@@ -1029,50 +1180,81 @@ export class HeavyCrossbow extends ViewModel {
     hand(this.glove, 0.03, -0.08, 0.18, g, [0.4, -0.6, 1]);
     hand(this.glove, -0.03, -0.07, -0.25, g, [-0.35, -0.9, 0.9]);
   }
+  _startReload() {
+    if (this.reloadT > 0 || this.mag >= this.magSize) return;
+    this.reloadT = this.reloadDur;
+    audio.boltLoad();
+  }
   update(dt, st) {
     this.cd = Math.max(0, this.cd - dt);
+    this.volleyCd = Math.max(0, this.volleyCd - dt);
     if (this._flashT > 0) {
       this._flashT = Math.max(0, this._flashT - dt);
       if (this._flashG) this._flashG.visible = this._flashT > 0;
     }
     const ult = ultOn(this.ctx);
-    const loaded = this.cd < 0.22;
+    if (ult) { this.mag = this.magSize; this.reloadT = 0; }
+    if (this.reloadT > 0) {
+      this.reloadT -= dt;
+      this.root.rotation.x += 0.28;
+      if (this.reloadT <= 0) { this.reloadT = 0; this.mag = this.magSize; }
+    } else if (st.reloadPressed && this.mag < this.magSize) {
+      this._startReload();
+    }
+    const loaded = this.reloadT <= 0 && this.mag > 0 && this.cd < 0.16;
     this.boltMesh.visible = loaded;
     this.boltHead.visible = loaded;
     this.stringG.position.z = loaded ? 0 : -0.16;
-    if (!ult) this.regen(dt); else this.mana = this.maxMana;
-    if ((st.firePressed || (st.fire && ult)) && !st.blockFire && this.cd <= 0 && (ult || this.mana >= this.minCost)) {
-      this._fire(ult);
+    if (this.reloadT > 0) return;
+    if (st.aim && !st.blockFire && this.volleyCd <= 0 && this.cd <= 0 && this.mag > 0) {
+      this._fireVolley(ult);
+    } else if ((st.firePressed || (st.fire && this.cd <= 0)) && !st.blockFire && this.cd <= 0) {
+      if (this.mag > 0) this._fire(ult, 0);
+      else this._startReload();
     }
   }
-  _fire(ult) {
+  _fireVolley(ult) {
+    this.volleyCd = ult ? 0.35 : 0.65;
+    const shots = ult ? 3 : Math.min(3, this.mag);
+    for (let i = 0; i < shots; i++) {
+      const yawOff = (i - (shots - 1) * 0.5) * 0.045;
+      this._fire(ult, yawOff, i === 0);
+    }
+    if (!ult && this.mag <= 0) this._startReload();
+  }
+  _fire(ult, yawOffset = 0, fxMain = true) {
     const ctx = this.ctx, P = ctx.player;
-    this.cd = ult ? 0.34 : 0.68;
-    if (!ult) { this.mana = Math.max(0, this.mana - this.minCost); this.regenT = this.regenDelay; }
-    audio.crossbowFire(P.eye);
-    if (!ult) setTimeout(() => audio.boltLoad(), 90);
-    // Zero camera recoil / aim kick: pinpoint center-reticle shot
-    this.recoil.kick(0, 0, 0.45);
-    ctx.input.haptic('crit');
+    this.cd = ult ? 0.24 : 0.38;
+    if (!ult) {
+      this.mag = Math.max(0, this.mag - 1);
+      if (this.mag === 0) this._startReload();
+    }
+    if (fxMain) {
+      audio.crossbowFire(P.eye);
+      this.recoil.kick(0, 0, 0.35);
+      ctx.input.haptic('crit');
+    }
     const o = P.eye, d = P.forward.clone();
+    if (yawOffset) d.addScaledVector(P.right, yawOffset).normalize();
     const hitW = ctx.world.raycast(o, d, 160, SEE_THROUGH);
     const maxD = hitW ? hitW.dist : 160;
     this.muzzle.getWorldPosition(_w);
-    if (this._flashG) {
+    if (fxMain && this._flashG) {
       this._flashG.visible = true;
       this._flashG.rotation.z = rand(0, TAU);
-      this._flashG.scale.setScalar(rand(1.15, 1.65));
-      this._flashT = 0.085;
+      this._flashG.scale.setScalar(rand(1.15, 1.6));
+      this._flashT = 0.075;
+      pulseMuzzleLight(ctx, _w, [1.0, 0.82, 0.36], 4.2, 8, 0.055);
     }
-    pulseMuzzleLight(ctx, _w, [1.0, 0.82, 0.36], 4.2, 8, 0.055);
     const endPt = hitW ? hitW.point.clone() : o.clone().addScaledVector(d, maxD);
-    // Pierce through up to 2 enemies in line
+    // 1 enemy pierce (2 hits total) + 2.5x headshot multiplier
     let rem = maxD, start = o.clone(), ignore = null;
     for (let k = 0; k < 2; k++) {
       const he = ctx.enemies.raycast(start, d, rem, ignore);
       if (!he) break;
       const crit = he.part === 'head';
-      ctx.enemies.damage(he.enemy, crit ? 250 : 125, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'sniper', crit });
+      const dmg = Math.round(115 * (crit ? 2.5 : 1));
+      ctx.enemies.damage(he.enemy, dmg, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'sniper', crit });
       ctx.effects.strokeBurst(he.point, INK.GOLD, crit ? 18 : 10, 9, { life: 0.28, size: 0.04 });
       endPt.copy(he.point);
       ignore = he.enemy;
@@ -1081,11 +1263,11 @@ export class HeavyCrossbow extends ViewModel {
       start.copy(he.point).addScaledVector(d, 0.25);
     }
     const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, maxD) : null;
-    if (hp) { const crit = hp.part === 'head'; ctx.hitPlayer(hp.player, crit ? 130 : 75, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'sniper', crit }); }
+    if (hp) { const crit = hp.part === 'head'; ctx.hitPlayer(hp.player, crit ? 150 : 60, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'sniper', crit }); }
     ctx.effects.tracer(_w, endPt, ult ? INK.GOLD : INK.ORANGE, 0.036, 0.14);
     if (hitW) ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.GOLD);
-    if (ult) spawnBoltVolley(ctx);
-    if (ctx.onShot) ctx.onShot(endPt);
+    if (ult && fxMain) spawnBoltVolley(ctx);
+    if (ctx.onShot && fxMain) ctx.onShot(endPt);
   }
 }
 
@@ -1102,7 +1284,7 @@ function spawnGlacialSpears(ctx) {
     for (const tg of ctx.enemies.enemies) {
       if (!tg.alive || tg.center.distanceTo(end) > 5.0) continue;
       ctx.enemies.damage(tg, 150, { point: tg.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'frost', crit: false });
-      ctx.enemies.chill(tg, 3.0);
+      ctx.enemies.chill(tg, 3.0, 2);
     }
   }
 }
@@ -1111,7 +1293,7 @@ export class FrostLance extends Spell {
   constructor(ctx) {
     super(ctx, {
       name: 'Frost Lance',
-      hint: 'Hold to fire chilling shards · hold aim for Glacial Nova',
+      hint: '3 hits freeze solid · secondary Frost Nova leaves an icy slow zone',
       kind: 'frost',
       isGun: true,
       maxMana: 100,
@@ -1131,18 +1313,23 @@ export class FrostLance extends Spell {
     const g = this.root, steel = this.steel, gold = this.gold;
     const ice = makeInkMaterial({ ink: INK.BOLT, fill: true });
     const crystal = makeInkMaterial({ ink: INK.WATER });
-    cyl(0.025, 1.35, 0, 0, -0.2, steel, g, 'z', 8);
+    cyl(0.025, 1.38, 0, 0, -0.2, steel, g, 'z', 8);
     for (const z of [-0.3, -0.58]) cyl(0.036, 0.028, 0, 0, z, gold, g, 'z', 8);
-    const spear = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.44, 5), ice);
-    spear.rotation.x = -Math.PI / 2; spear.position.set(0, 0, -1.04); g.add(spear);
+    // Distinct Glacial Halberd silhouette: asymmetrical crescent axe blade beside jagged spearhead
+    const halberd = bx(0.018, 0.24, 0.22, 0.055, 0.06, -0.86, ice, g);
+    halberd.rotation.z = -0.22; halberd.rotation.x = 0.2;
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.19, 4), crystal);
+    beak.rotation.z = Math.PI * 0.5; beak.position.set(-0.08, 0.04, -0.84); g.add(beak);
+    const spear = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.46, 5), ice);
+    spear.rotation.x = -Math.PI / 2; spear.position.set(0, 0, -1.06); g.add(spear);
     this.shards = [];
     for (let i = 0; i < 3; i++) {
       const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), i === 0 ? ice : crystal);
-      sh.position.set(Math.cos(i * TAU / 3) * 0.11, Math.sin(i * TAU / 3) * 0.11, -0.78);
+      sh.position.set(Math.cos(i * TAU / 3) * 0.12, Math.sin(i * TAU / 3) * 0.12, -0.78);
       g.add(sh); this.shards.push(sh);
     }
-    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -1.2); g.add(this.muzzle);
-    this._flashG = makeFlash(g, 0, 0, -1.24, 1.25, INK.BOLT);
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -1.24); g.add(this.muzzle);
+    this._flashG = makeFlash(g, 0, 0, -1.26, 1.25, INK.BOLT);
     this._flashT = 0;
     hand(this.glove, 0.02, -0.05, 0.18, g, [0.45, -0.6, 1]);
     hand(this.glove, -0.03, -0.04, -0.34, g, [-0.35, -0.9, 0.9]);
@@ -1196,7 +1383,7 @@ export class FrostLance extends Spell {
     if (he) {
       const crit = he.part === 'head';
       ctx.enemies.damage(he.enemy, crit ? 76 : 44, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'frost', crit });
-      ctx.enemies.chill(he.enemy, 2.4);
+      ctx.enemies.chill(he.enemy, 2.5, 1);
     } else if (hitW) {
       ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.BOLT);
     }
@@ -1218,8 +1405,27 @@ export class FrostLance extends Spell {
     for (const e of ctx.enemies.enemies) {
       if (!e.alive || e.center.distanceTo(P.center) > 12) continue;
       ctx.enemies.damage(e, 75, { point: e.center.clone(), dir: _w2.subVectors(e.center, P.center).normalize(), part: 'torso', source: 'frost', crit: false });
-      ctx.enemies.chill(e, 3.0);
+      ctx.enemies.chill(e, 3.0, 3);
     }
-    ctx.hud.tip('<b>Glacial Spike Nova</b> · foes frozen!', 1.6);
+    // Persistent icy slow zone on the ground for 4 seconds
+    const zone = new THREE.Mesh(new THREE.RingGeometry(0.6, 8.8, 36), makeInkMaterial({ ink: INK.BOLT, fill: true, side: THREE.DoubleSide }));
+    zone.rotation.x = -Math.PI / 2; zone.position.copy(P.body.pos).setY(Math.max(0.08, P.body.pos.y + 0.08));
+    ctx.scene.add(zone);
+    let zt = 0, zTick = 0;
+    fx.add({
+      update: (dt) => {
+        zt += dt; zTick -= dt;
+        if (zTick <= 0) {
+          zTick = 0.45;
+          for (const e of ctx.enemies.enemies) {
+            if (e.alive && e.body.pos.distanceTo(zone.position) < 9.0) ctx.enemies.chill(e, 1.5, 1);
+          }
+        }
+        zone.scale.setScalar(1 - Math.max(0, (zt - 3.0)) * 0.65);
+        return zt < 4.0;
+      },
+      dispose: () => { ctx.scene.remove(zone); zone.geometry.dispose(); zone.material.dispose(); },
+    });
+    if (ctx.hud && ctx.hud.tip) ctx.hud.tip('<b>Glacial Spike Nova</b> · foes frozen!', 1.6);
   }
 }

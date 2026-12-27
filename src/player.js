@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { makeBody } from './physics.js';
 import { makeInkMaterial, INK, markViewModel } from './render.js';
-import { DragonBreath, StormRod, VoidOrb, Runeblade, HeavyCrossbow, FrostLance } from './weapons.js';
+import { WEAPON_REGISTRY, DEFAULT_QUICKBAR_IDS } from './weapon_registry.js';
 // the dome shell and anything else flagged this way cannot be hooked
 const NO_GRAPPLE = (b) => !!b.data.noGrapple;
 const STAM_FIRE = 0.09, STAM_DRAIN = 0.08, STAM_GROUND = 0.4, STAM_AIR = 0.2, STAM_MIN = 0.18, STAM_PAUSE = 0.5, PARRY_WINDOW = 0.55;
@@ -16,13 +16,21 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vecto
 export class Player {
   constructor(ctx) {
     this.ctx = ctx; this.camera = ctx.camera; this.camera.rotation.order = 'YXZ';
-    this.body = makeBody(ctx.level.playerStart, 0.35, STAND_H, 0.55);
+    this.body = makeBody(ctx.level.playerStart, 0.55, STAND_H, 0.55);
     this.yaw = 0; this.pitch = 0; this.maxHp = 120; this.hp = 120; this.alive = true; this.regenDelay = 4.5; this.regenRate = 11; this.nadeCharge = 0; this._nadeHeld = false; this.grapStam = 1; this.blockHeld = 0; this.stamPause = 0;
     this.eye = new THREE.Vector3(); this.center = new THREE.Vector3(); this.forward = new THREE.Vector3(0, 0, -1); this.right = new THREE.Vector3(1, 0, 0);
-    this.speed = 0; this.hurtFx = 0; this.flashFx = 0; this.lastDamageT = 10; this.chillT = 0;
+    this.speed = 0; this.hurtFx = 0; this.flashFx = 0; this.lastDamageT = 10; this.chillT = 0; this.grappleStrikeT = 0; this._didFly = false; this._didHook = false;
     this.rig = new THREE.Group(); this.camera.add(this.rig); ctx.scene.add(this.camera);
-    this.weapons = [new DragonBreath(ctx), new StormRod(ctx), new VoidOrb(ctx), new Runeblade(ctx), new HeavyCrossbow(ctx), new FrostLance(ctx)]; this.katanaIndex = 3;
-    for (const w of this.weapons) { this.rig.add(w.root); markViewModel(w.root); if (w.isGun) w.startReserve = w.reserve; }
+    this.allWeapons = WEAPON_REGISTRY.map((def) => {
+      const w = def.build(ctx);
+      w.short = def.short; w.icon = def.icon; w.unlockWave = def.unlockWave;
+      this.rig.add(w.root); markViewModel(w.root); if (w.isGun) w.startReserve = w.reserve;
+      return w;
+    });
+    this.byWeaponId = new Map(this.allWeapons.map((w) => [w.kind, w]));
+    this.weapons = DEFAULT_QUICKBAR_IDS.map((id) => this.byWeaponId.get(id)).filter(Boolean);
+    this.katanaWeapon = this.byWeaponId.get('katana');
+    this.katanaIndex = Math.max(0, this.weapons.indexOf(this.katanaWeapon));
     this.weaponIndex = 0; this.weapon = this.weapons[0]; this.weapon.equip(); this.returnT = 0; this.prevWeaponIndex = 0;
     this.recoilPitch = new Spring(190, 17); this.recoilYaw = new Spring(190, 17); this.fovKick = new Spring(220, 14); this.landDip = new Spring(170, 15);
     this.roll = 0; this.fov = 82; this.bobPhase = 0; this.bobAmt = 0; this.stepDist = 0; this.eyeH = EYE_STAND;
@@ -37,12 +45,35 @@ export class Player {
     this.hookMesh.add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.05, 6, 10), hm)); const hb = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.08), hm); hb.position.y = -0.2; this.hookMesh.add(hb);
     this.hookMesh.visible = false; ctx.scene.add(this.hookMesh);
   }
+  getWheelItems(wave = 1, unlockAll = true) {
+    return WEAPON_REGISTRY.map((d) => ({
+      id: d.id, name: d.name, short: d.short, icon: d.icon, unlockWave: d.unlockWave,
+      locked: !unlockAll && wave < d.unlockWave,
+    }));
+  }
+  equipById(id) {
+    const target = this.byWeaponId.get(id);
+    if (!target) return false;
+    const existing = this.weapons.indexOf(target);
+    if (existing >= 0) { this.switchTo(existing); return true; }
+    this.weapon.unequip();
+    this.weapons[this.weaponIndex] = target;
+    this.katanaIndex = this.weapons.indexOf(this.katanaWeapon);
+    this.weapon = target;
+    this.weapon.equip();
+    audio.switchWeapon();
+    this.ctx.hud.setWeapon(this.weapon.name, this.weapon.hint);
+    this.ctx.hud.setCrosshairMode(this.weapon.kind === 'katana' ? 'katana' : '');
+    return true;
+  }
   reset(pos) {
     this.nadeCharge = 0; this._nadeHeld = false; if (this._arc) this.updateNadeArc(-1); this.grapStam = 1; this.blockHeld = 0;
     const b = this.body; b.pos.copy(pos); b.vel.set(0, 0, 0); b.onGround = false; b.height = STAND_H;
-    this.hp = this.maxHp; this.alive = true; this.yaw = 0; this.pitch = 0; this.roll = 0; this.hurtFx = 0; this.flashFx = 0; this.chillT = 0; this.crouching = false; this.sliding = false; this.deathT = 0; this.lastDamageT = 10; this.dashCd = 0; this.airJumps = 1; this.gravityScale = 1; this.dashLock = false;
+    this.hp = this.maxHp; this.alive = true; this.yaw = 0; this.pitch = 0; this.roll = 0; this.hurtFx = 0; this.flashFx = 0; this.chillT = 0; this.grappleStrikeT = 0; this.crouching = false; this.sliding = false; this.deathT = 0; this.lastDamageT = 10; this.dashCd = 0; this.airJumps = 1; this.gravityScale = 1; this.dashLock = false;
     this.detachGrapple(false);
-    for (const w of this.weapons) if (w.isSpell) w.resetSpell();
+    for (const w of this.allWeapons) if (w.isSpell || w.isMag) w.resetSpell();
+    this.weapons = DEFAULT_QUICKBAR_IDS.map((id) => this.byWeaponId.get(id)).filter(Boolean);
+    this.katanaIndex = Math.max(0, this.weapons.indexOf(this.katanaWeapon));
     this.switchTo(0, true); this.rig.visible = true; this.eyeH = EYE_STAND; this.grenades = 3; this.clearNades();
   }
   applyChill(dur = 1.8) { this.chillT = Math.max(this.chillT || 0, dur); }
@@ -62,7 +93,7 @@ export class Player {
     this.weapon.unequip(); this.weaponIndex = i; this.weapon = this.weapons[i]; this.weapon.equip(); if (!silent) audio.switchWeapon();
     this.ctx.hud.setWeapon(this.weapon.name, this.weapon.hint); this.ctx.hud.setCrosshairMode(this.weapon.kind === 'katana' ? 'katana' : '');
   }
-  addAmmoAll(frac = 0.5) { for (const w of this.weapons) if (w.isSpell) w.refill(frac); }
+  addAmmoAll(frac = 0.5) { for (const w of this.allWeapons) if (w.isSpell || w.isMag) w.refill(frac); }
   takeDamage(amount, fromPos) {
     if (!this.alive) return;
     this.hp -= amount; this.lastDamageT = 0; this.hurtFx = Math.min(1, this.hurtFx + amount / 40);
@@ -233,11 +264,11 @@ export class Player {
     if (inp.pressed('nextWeapon')) this.switchTo((this.weaponIndex + 1) % this.weapons.length);
     if (inp.pressed('prevWeapon')) this.switchTo((this.weaponIndex + this.weapons.length - 1) % this.weapons.length);
     const st = this._weaponState(sprinting, aiming, hs2);
-    if (inp.pressed('melee') && this.weapon.kind !== 'katana') { this.switchTo(this.katanaIndex); this.returnT = 0.85; this.weapons[this.katanaIndex].startSlash(st); st.meleePressed = false; }
+    if (inp.pressed('melee') && this.weapon.kind !== 'katana' && this.katanaIndex >= 0) { this.switchTo(this.katanaIndex); this.returnT = 0.85; this.weapons[this.katanaIndex].startSlash(st); st.meleePressed = false; }
     if (this.returnT > 0) { if (this.weapon.kind === 'katana' && (st.firePressed || st.aim || st.meleePressed)) this.returnT = 0; else { this.returnT -= dt; if (this.returnT <= 0) this.switchTo(this.prevWeaponIndex); } }
     this.firing = st.fire && !!this.weapon.isSpell;
     // spells you are not holding get their mana back on their own
-    for (const w of this.weapons) if (w.isSpell && w !== this.weapon) w.regen(dt);
+    for (const w of this.allWeapons) if (w.isSpell && w !== this.weapon) w.regen(dt);
     this.weapon.animate(dt, st);
     ctx.hud.setAds(this.weapon.isGun && this.weapon.aimAmt > 0.55);
     ctx.hud.setScope(!!this.weapon.scope && this.weapon.aimAmt > 0.62);
@@ -320,7 +351,7 @@ export class Player {
   }
   _weaponState(sprinting, aiming, hs) {
     const inp = this.ctx.input, b = this.body;
-    return { fire: inp.down('fire'), firePressed: inp.pressed('fire'), aim: aiming || (inp.down('aim') && this.weapon.kind === 'katana'), reloadPressed: inp.pressed('reload'), meleePressed: inp.pressed('melee') && this.weapon.kind === 'katana',
+    return { fire: inp.down('fire'), firePressed: inp.pressed('fire'), aim: aiming || inp.down('aim'), reloadPressed: inp.pressed('reload'), meleePressed: inp.pressed('melee') && this.weapon.kind === 'katana',
       sprinting, grounded: b.onGround, speed: hs, sliding: this.sliding, lookDelta: inp.look, strafe: this._mv.x, bobPhase: this.bobPhase, bobAmt: this.bobAmt, landDip: clamp(-this.landDip.value * 0.08, -0.5, 0.5), slideTilt: this.sliding ? 1 : 0, blockFire: !this.alive };
   }
   // ---- flight ----
@@ -337,15 +368,22 @@ export class Player {
     b.vel.addScaledVector(this.forward, 6);
     audio.dash(); this.kickFov(6); this.ctx.input.rumble(0.4, 0.5, 120);
     this.ctx.effects.strokeBurst(this.center.clone(), INK.CLOUD, 18, 7, { life: 0.4, size: 0.04 });
-    this.ctx.hud.tip('<b>Flying</b> · W thrust · Shift boost · S brake · too slow and you stall · Z folds wings', 2.2);
+    if (!this._didFly) {
+      this._didFly = true;
+      const isTouch = this.ctx.input.deviceMode === 'touch';
+      this.ctx.hud.tip(isTouch
+        ? '<b>Flying</b> · Drag stick to steer · Hold BOOST · Tap UP/DOWN · Tap LAND to fold wings'
+        : '<b>Flying</b> · W thrust · Shift boost · S brake · Z folds wings', 2.8);
+    }
   }
-  _endFlight() { this.flying = false; this.bank = 0; }
+  _endFlight() { this.flying = false; this.bank = 0; this.flyStall = 0; }
   _fly(dt, mv) {
     const b = this.body, v = b.vel, h = this.forward, inp = this.ctx.input, ctx = this.ctx;
     if (this.grapple.state !== 'idle') { this._endFlight(); return; }
     const boost = inp.down('sprint') && mv.y > 0.1;
     // thrust along the heading, a little sideways and vertical control, and gravity
     if (mv.y > 0) v.addScaledVector(h, mv.y * (boost ? 48 : 24) * dt);
+    if (boost && inp.deviceMode === 'touch') v.y += 4.2 * dt; // gentle lift assist on mobile boost
     v.addScaledVector(this.right, mv.x * 9 * dt);
     if (inp.down('jump')) v.y += 15 * dt; if (inp.down('crouch')) v.y -= 18 * dt;
     v.y -= G * dt;
@@ -393,9 +431,16 @@ export class Player {
     const q = Math.min(1, (s / 50) ** 2), turnLoad = Math.min(1, slip / Math.max(dt, 1e-3) * 0.03), brake = mv.y < 0 ? -mv.y * q : 0;
     this.buffet = damp(this.buffet || 0, Math.min(1.6, q * 0.9 + turnLoad * 0.8 + brake * 0.6 + (boost ? 0.35 : 0) + this.flyStall * 0.7), 6, dt);
     if (Math.random() < dt * (0.5 + 2.5 * q)) { const g = rand(0.3, 1) * (0.4 + q); this.recoilPitch.kick(rand(-1, 1) * g * 0.35); this.recoilYaw.kick(rand(-1, 1) * g * 0.2); if (q > 0.4) ctx.input.rumble(0.25 * g, 0.15 * g, 90); }
-    // slamming into a wall at speed hurts; touching down slowly lands
+    // slamming into a wall at speed hurts; smooth auto-landing when skimming ALT <= 0.45m or holding DOWN
     if (b.hitWall && s > 26) { ctx.effects.shakeAmt += 0.8; this.takeDamage(Math.min(60, (s - 26) * 1.6), null); this.landDip.kick(-4); v.multiplyScalar(0.4); }
-    if (b.onGround && Math.hypot(v.x, v.z) < 9) { this._endFlight(); this.landDip.kick(-3); audio.land(0.8); }
+    const lowSkim = b.pos.y <= 0.45 && (inp.down('crouch') || along < 12);
+    if (lowSkim || (b.onGround && Math.hypot(v.x, v.z) < 12)) {
+      this._endFlight();
+      this.landDip.kick(-3);
+      v.multiplyScalar(0.55);
+      audio.land(0.75);
+      ctx.effects.strokeBurst(b.pos.clone().add(_v2.set(0, 0.2, 0)), INK.CLOUD, 10, 4, { life: 0.35, size: 0.04 });
+    }
   }
   _startSlide(hs) {
     this.sliding = true; this.slideT = 0; const b = this.body; const boost = clamp(12.8 - hs, 0, 4.5);
@@ -480,7 +525,7 @@ export class Player {
       if (g.mover) g.anchor.copy(g.mover.mesh.position);
       g.flyT += dt; const f = Math.min(1, g.flyT / g.flyDur); g.hook.lerpVectors(g.from, g.anchor, f);
       if (f >= 1) {
-        if (g.enemy) { if (g.enemy.alive) { ctx.enemies.yank(g.enemy, this.center); ctx.game.addScore(30, 'Yanked down'); audio.grappleHit(); ctx.input.rumble(0.5, 0.5, 90); } this.detachGrapple(false); }
+        if (g.enemy) { if (g.enemy.alive) { ctx.enemies.yank(g.enemy, this.center); this.grappleStrikeT = 2.0; ctx.game.addScore(30, 'Yanked down'); audio.grappleHit(); ctx.input.rumble(0.5, 0.5, 90); } this.detachGrapple(false); }
         else { g.state = 'on'; g.len = Math.max(1.5, this.center.distanceTo(g.anchor) * 0.94); g.blockedT = 0; g.t = 0; g.swingT = 0; audio.grappleHit(); audio.reelLoop(true); ctx.hud.grappleTarget(2); ctx.input.rumble(0.3, 0.6, 60); if (b.onGround) { b.vel.y = Math.max(b.vel.y, 5); b.onGround = false; } }
       }
     } else if (g.state === 'on') {
@@ -524,7 +569,17 @@ export class Player {
       bp = n(11.3, 0, 19.7, 1.7, 37.1, 4.2) * 0.018 * a; by = n(9.1, 2.3, 17.3, 0.4, 31.7, 5.1) * 0.013 * a; br = n(6.7, 1.1, 13.9, 3.3, 27.3, 0.7) * 0.032 * a;
       bx = n(14.2, 0.9, 23.1, 2.8, 43.7, 1.4) * 0.045 * a; bv = n(12.6, 3.7, 21.4, 0.2, 39.9, 2.6) * 0.05 * a;
     }
+    if (this.grappleStrikeT > 0) this.grappleStrikeT = Math.max(0, this.grappleStrikeT - dt);
     cam.position.copy(this.eye).addScaledVector(this.right, bobX + bx + (Math.random() - 0.5) * shk * 0.07); cam.position.y += bv + (Math.random() - 0.5) * shk * 0.07;
+    // Camera-to-wall minimum clearance pushback (eliminates near-plane blackouts inside walls/pillars)
+    const wd = this.ctx.world;
+    if (wd) {
+      const checks = [this.forward, this.right, _v2.copy(this.right).negate(), _v3.copy(this.forward).negate()];
+      for (const dir of checks) {
+        const hw = wd.raycast(cam.position, dir, 0.42);
+        if (hw && hw.dist < 0.42) cam.position.addScaledVector(hw.normal, 0.42 - hw.dist);
+      }
+    }
     cam.rotation.set(this.pitch + bp + this.recoilPitch.value + (Math.random() - 0.5) * shk * 0.035, this.yaw + by + this.recoilYaw.value + (Math.random() - 0.5) * shk * 0.035, this.roll + br + Math.sin(this.bobPhase * 0.5) * 0.004 * this.bobAmt);
     const sp3 = b.vel.length();
     let fov = 82 + clamp((sp3 - 7) / 16, 0, 1) * 8 + (this._sprinting ? 3 : 0) + (this.sliding ? 4 : 0) + (this.grapple.state === 'on' ? 3 : 0) + (this.flying ? clamp((sp3 - 14) / 45, 0, 1) * 16 : 0) + this.fovKick.value;
