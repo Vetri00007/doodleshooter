@@ -20,11 +20,15 @@ export const TYPES = {
   grunt: { hp: 100, speed: 4.4, soldier: true, weapon: 'rifle', range: 28, stop: 16, keep: 7, burst: 3, burstInt: 0.15, cool: [1.6, 2.6], dmg: 6, spread: 0.055, pspeed: 36, score: 100, scale: 1.0, name: 'Foot Soldier', hat: 'goblin', ink: INK.GOBLIN, gear: INK.LEATHER, build: { bodyW: 1, headS: 1, limbR: 0.032 } },
   rusher: { hp: 70, speed: 7.6, weapon: 'blade', lunge: 2.9, reach: 3.0, standoff: 1.9, cool: [1.0, 1.5], dmg: 15, score: 120, scale: 0.95, name: 'Berserker', hat: 'horns', ink: INK.SKIN, gear: INK.STEEL, build: { bodyW: 0.82, headS: 0.95, limbR: 0.027 } },
   heavy: { hp: 320, speed: 3.0, weapon: 'shotgun', range: 18, stop: 9, keep: 5, pellets: 7, cool: [2.4, 3.2], dmg: 5, spread: 0.13, pspeed: 32, score: 260, scale: 1.25, name: 'Ogre Crossbowman', hat: 'greathelm', ink: INK.OGRE, gear: INK.STEEL, build: { bodyW: 1.55, headS: 0.88, limbR: 0.05 } },
-  sniper: { hp: 60, speed: 3.6, weapon: 'sniper', range: 90, stop: 90, keep: 15, aimTime: 1.7, cool: [2.8, 3.8], dmg: 22, spread: 0.006, pspeed: 95, score: 180, scale: 1.05, name: 'Longbowman', stationary: true, hat: 'hood', ink: INK.FOLIAGE, gear: INK.LEATHER, build: { bodyW: 0.78, headS: 0.92, limbR: 0.026 } },
-  shield: { hp: 150, speed: 3.8, weapon: 'pistol', range: 20, stop: 8, keep: 4, burst: 2, burstInt: 0.2, cool: [1.8, 2.6], dmg: 5, spread: 0.06, pspeed: 34, score: 200, scale: 1.05, name: 'Shield Knight', hat: 'knight', shield: true, ink: INK.STEEL, gear: INK.STEEL, build: { bodyW: 1.2, headS: 0.9, limbR: 0.042 } },
+  sniper: { hp: 60, speed: 3.6, soldier: true, shirtHue: 0.31, weapon: 'sniper', range: 90, stop: 90, keep: 15, aimTime: 1.7, cool: [2.8, 3.8], dmg: 22, spread: 0.006, pspeed: 95, score: 180, scale: 1.05, name: 'Longbowman', stationary: true, hat: 'hood', ink: INK.FOLIAGE, gear: INK.LEATHER, build: { bodyW: 0.78, headS: 0.92, limbR: 0.026 } },
+  shield: { hp: 150, speed: 3.8, weapon: 'pistol', range: 20, stop: 8, keep: 4, burst: 2, burstInt: 0.2, cool: [1.8, 2.6], dmg: 5, spread: 0.06, pspeed: 34, score: 200, scale: 1.05, name: 'Shield Knight', hat: 'knight', shield: true, cape: true, capeInk: INK.RED, ink: INK.STEEL, gear: INK.STEEL, build: { bodyW: 1.2, headS: 0.9, limbR: 0.042 } },
+  assassin: { hp: 110, speed: 8.8, weapon: 'daggers', lunge: 3.4, reach: 3.1, standoff: 1.7, cool: [0.85, 1.35], dmg: 17, score: 240, scale: 0.98, name: 'Shadow Assassin', hat: 'assassin', cape: true, capeInk: INK.ARCANE, glowEyes: INK.ARCANE, ink: INK.BLACK, gear: INK.ARCANE, build: { bodyW: 0.85, headS: 0.94, limbR: 0.028 } },
+  paladin: { hp: 420, speed: 4.1, weapon: 'warhammer', lunge: 4.2, reach: 3.9, standoff: 2.2, cool: [2.0, 2.9], dmg: 24, score: 380, scale: 1.32, name: 'Paladin Warden', hat: 'paladin', cape: true, capeInk: INK.GOLD, glowEyes: INK.FIRE, ink: INK.STEEL, gear: INK.GOLD, build: { bodyW: 1.48, headS: 0.92, limbR: 0.048 } },
+  pyromancer: { hp: 145, speed: 3.9, weapon: 'emberstaff', range: 36, stop: 16, keep: 8, cool: [2.3, 3.2], dmg: 20, spread: 0.04, pspeed: 24, blast: 1, score: 290, scale: 1.06, name: 'Pyromancer', hat: 'wizard', cape: true, capeInk: INK.RED, glowEyes: INK.FIRE, ink: INK.RED, gear: INK.GOLD, build: { bodyW: 0.88, headS: 0.95, limbR: 0.028 } },
+  frostknight: { hp: 280, speed: 4.3, weapon: 'frostlance', range: 34, stop: 13, keep: 6, burst: 2, burstInt: 0.25, cool: [2.1, 3.0], dmg: 12, spread: 0.03, pspeed: 40, chill: true, score: 340, scale: 1.18, name: 'Frost Sentinel', hat: 'frostcrown', cape: true, capeInk: INK.WATER, glowEyes: INK.BOLT, ink: INK.WATER, gear: INK.STEEL, build: { bodyW: 1.24, headS: 0.92, limbR: 0.04 } },
   bomber: { hp: 26, speed: 6.5, weapon: 'bomb', fuseRange: 3.4, fuse: 1.05, blast: 4.2, dmg: 24, score: 150, scale: 0.9, name: 'Powder Imp', ink: INK.BLACK, model: 'bomber' },
   flyer: { hp: 40, speed: 6.2, weapon: 'dive', dmg: 10, cool: [2.8, 4.2], score: 140, scale: 1.5, name: 'Wyvern Whelp', flying: true, model: 'flyer', ink: INK.RED },
-  boss: { hp: 2600, speed: 3.2, weapon: 'boss', bossKind: 'doodler', range: 32, stop: 6, keep: 0, cool: [2.6, 3.6], dmg: 22, score: 2500, scale: 2.7, name: 'Lich King', boss: true, ink: INK.BLACK, gear: INK.GOLD, hat: 'crown', build: { bodyW: 1.35, headS: 1.15, limbR: 0.06 } },
+  boss: { hp: 2600, speed: 3.2, weapon: 'boss', bossKind: 'doodler', range: 32, stop: 6, keep: 0, cool: [2.6, 3.6], dmg: 22, score: 2500, scale: 2.7, name: 'Lich King', boss: true, cape: true, capeInk: INK.RED, glowEyes: INK.GREEN, ink: INK.BLACK, gear: INK.GOLD, hat: 'crown', build: { bodyW: 1.35, headS: 1.15, limbR: 0.06 } },
   eraser: { hp: 3400, speed: 4.2, weapon: 'boss', bossKind: 'eraser', range: 30, stop: 8, keep: 0, cool: [2.2, 3.2], dmg: 26, score: 3200, scale: 2.6, name: 'Rune Golem', boss: true, ink: INK.PINK, model: 'blob', build: {} },
   inkblot: { hp: 3000, speed: 3.0, weapon: 'boss', bossKind: 'inkblot', range: 34, stop: 10, keep: 0, cool: [2.4, 3.4], dmg: 20, score: 3600, scale: 2.4, name: 'Miasma Slime', boss: true, ink: INK.BLACK, model: 'blob', build: {} },
 };
@@ -100,6 +104,28 @@ function buildHat(headG, mat, solid, T) {
   }
   else if (h === 'cap') { const c = new THREE.Mesh(new THREE.SphereGeometry(0.29, 10, 5, 0, TAU, 0, Math.PI * 0.5), mat); c.position.y = 0.05; c.scale.y = 0.62; headG.add(c); const brim = bx(0.34, 0.035, 0.24, 0, 0.05, 0.24, mat, headG); brim.rotation.x = -0.18; }
   else if (h === 'helmet') { const c = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 6, 0, TAU, 0, Math.PI * 0.55), mat); c.position.y = 0.0; c.scale.y = 0.85; headG.add(c); const rim = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.03, 4, 14), mat); rim.rotation.x = Math.PI / 2; rim.position.y = -0.02; headG.add(rim); }
+  else if (h === 'wizard') {
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.56, 0.035, 14), mat); brim.position.y = 0.14; headG.add(brim);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.72, 10), makeInkMaterial({ ink: INK.RED, shadeScale: 0, shadeBias: 1 })); tip.position.set(0, 0.5, -0.06); tip.rotation.x = -0.22; headG.add(tip);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.032, 4, 12), mat); band.rotation.x = Math.PI / 2; band.position.y = 0.18; headG.add(band);
+  } else if (h === 'paladin') {
+    const helm = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.5, 10), mat); helm.position.y = 0.05; headG.add(helm);
+    const crest = bx(0.06, 0.28, 0.44, 0, 0.36, -0.02, makeInkMaterial({ ink: INK.RED, shadeScale: 0, shadeBias: 1 }), headG); crest.rotation.x = -0.15;
+    for (const sx of [-1, 1]) { const wg = bx(0.035, 0.26, 0.24, sx * 0.35, 0.18, -0.06, mat, headG); wg.rotation.z = sx * -0.4; wg.rotation.x = -0.35; }
+    bx(0.46, 0.04, 0.05, 0, 0.04, 0.32, solid, headG);
+  } else if (h === 'assassin') {
+    const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 7, 0, TAU, 0, Math.PI * 0.68), makeInkMaterial({ ink: INK.BLACK, shadeScale: 0, shadeBias: 1 })); cowl.position.y = -0.01; cowl.scale.set(1.06, 1.18, 1.0); headG.add(cowl);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.56, 5), makeInkMaterial({ ink: INK.BLACK, shadeScale: 0, shadeBias: 1 })); beak.position.set(0, 0.18, -0.34); beak.rotation.x = 1.65; headG.add(beak);
+    bx(0.36, 0.14, 0.08, 0, -0.14, 0.25, makeInkMaterial({ ink: INK.ARCANE, shadeScale: 0, shadeBias: 1 }), headG);
+  } else if (h === 'frostcrown') {
+    const ice = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 4, 14), mat); band.rotation.x = Math.PI / 2; band.position.y = 0.2; headG.add(band);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; const sh = new THREE.Mesh(new THREE.ConeGeometry(0.055, i % 2 ? 0.32 : 0.44, 4), ice); sh.position.set(Math.cos(a) * 0.25, 0.34, Math.sin(a) * 0.25); sh.rotation.z = -Math.cos(a) * 0.2; sh.rotation.x = Math.sin(a) * 0.2; headG.add(sh); }
+  }
+  if (T.glowEyes != null) {
+    const em = makeInkMaterial({ ink: T.glowEyes, fill: true });
+    for (const sx of [-1, 1]) { const gl = sph(0.036, sx * 0.1, 0.03, 0.28, em, headG, 6); gl.scale.set(1.15, 0.65, 0.7); }
+  }
 }
 // a bow held upright in the hand: the stave bows forward (+z), the string runs straight down the middle
 function bow(gun, mat, solid, r, thick) {
@@ -120,6 +146,20 @@ export function buildWeaponProp(gun, mat, solid, T) {
     const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 6), solid); haft.rotation.x = Math.PI / 2; haft.position.set(0, 0.04, 0.32); gun.add(haft);
     const head = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 10, 1, false, 0, Math.PI), mat); head.rotation.set(0, 0, Math.PI / 2); head.position.set(0, 0.1, 0.72); gun.add(head);
     bx(0.04, 0.06, 0.1, 0, 0.04, 0.74, solid, gun);
+  } else if (w === 'warhammer') {
+    const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.038, 1.55, 7), solid); haft.rotation.x = Math.PI / 2; haft.position.set(0, 0.05, 0.52); gun.add(haft);
+    bx(0.56, 0.32, 0.28, 0, 0.05, 1.18, mat, gun);
+    bx(0.62, 0.16, 0.16, 0, 0.05, 1.18, makeInkMaterial({ ink: INK.FIRE, fill: true }), gun);
+  } else if (w === 'daggers') {
+    bx(0.025, 0.06, 0.52, 0.0, 0.03, 0.28, makeInkMaterial({ ink: INK.ARCANE, fill: true }), gun);
+    bx(0.14, 0.03, 0.03, 0.0, 0.03, 0.02, solid, gun);
+  } else if (w === 'emberstaff') {
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 1.65, 7), solid); st.rotation.x = Math.PI / 2; st.position.set(0, 0.04, 0.45); gun.add(st);
+    sph(0.16, 0, 0.04, 1.32, makeInkMaterial({ ink: INK.FIRE, fill: true }), gun, 8);
+    const rg = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.022, 4, 16), mat); rg.position.set(0, 0.04, 1.32); gun.add(rg);
+  } else if (w === 'frostlance') {
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.034, 1.75, 7), mat); st.rotation.x = Math.PI / 2; st.position.set(0, 0.04, 0.55); gun.add(st);
+    const hd = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.62, 5), makeInkMaterial({ ink: INK.BOLT, fill: true })); hd.rotation.x = Math.PI / 2; hd.position.set(0, 0.04, 1.65); gun.add(hd);
   }
   else if (w === 'shotgun') crossbowProp(gun, mat, solid, 1.35);             // the ogre's arbalest throws a fan of bolts
   else if (w === 'sniper') bow(gun, mat, solid, 0.62, 0.022);               // a longbow
@@ -136,6 +176,8 @@ export function buildWeaponProp(gun, mat, solid, T) {
   else if (w === 'dragon') { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 6), mat); s.rotation.x = Math.PI / 2; s.position.set(0, 0.03, 0.3); gun.add(s); const h = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.26), makeInkMaterial({ ink: INK.RED })); h.position.set(0, 0.05, 0.85); gun.add(h); sph(0.02, 0.05, 0.09, 0.9, makeInkMaterial({ ink: INK.FIRE, fill: true }), gun, 5); sph(0.02, -0.05, 0.09, 0.9, makeInkMaterial({ ink: INK.FIRE, fill: true }), gun, 5); }
   else if (w === 'storm') { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.9, 6), mat); s.rotation.x = Math.PI / 2; s.position.set(0, 0.03, 0.3); gun.add(s); for (const sx of [-1, 1]) bx(0.02, 0.02, 0.22, sx * 0.05, 0.03, 0.8, solid, gun); sph(0.05, 0, 0.03, 0.82, makeInkMaterial({ ink: INK.BOLT, fill: true }), gun, 8); }
   else if (w === 'voidhand') { sph(0.08, 0, 0.12, 0.12, makeInkMaterial({ ink: INK.BLACK, fill: true }), gun, 10); const r = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.01, 4, 20), makeInkMaterial({ ink: INK.ARCANE, fill: true })); r.position.set(0, 0.12, 0.12); gun.add(r); }
+  else if (w === 'crossbow') crossbowProp(gun, mat, solid, 1.05);
+  else if (w === 'frost') { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 1.35, 6), mat); s.rotation.x = Math.PI / 2; s.position.set(0, 0.03, 0.4); gun.add(s); const tip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 5), makeInkMaterial({ ink: INK.BOLT, fill: true })); tip.rotation.x = Math.PI / 2; tip.position.set(0, 0.03, 1.2); gun.add(tip); }
   else if (w === 'staff') { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.2, 6), mat); s.rotation.x = Math.PI / 2; s.position.set(0, 0.03, 0.3); gun.add(s); const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), makeInkMaterial({ ink: INK.PINK, fill: true })); c.position.set(0, 0.03, 0.95); gun.add(c); }
   else if (w === 'wand') { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.8, 6), mat); s.rotation.x = Math.PI / 2; s.position.set(0, 0.03, 0.25); gun.add(s); sph(0.07, 0, 0.03, 0.68, makeInkMaterial({ ink: INK.ORANGE, fill: true }), gun, 6); }
   else if (w === 'arbalest') crossbowProp(gun, mat, solid, 1.1);
@@ -179,15 +221,34 @@ export function buildHumanoid(mat, solid, T) {
   const gear = T.gear != null ? makeInkMaterial({ ink: T.gear }) : mat;
   const hatG = new THREE.Group(); hatG.position.y = 0.26; hatG.scale.setScalar(headS); headG.add(hatG); buildHat(hatG, gear, solid, T);
   const shY = 0.46, shX = 0.26 * bodyW;
+  const leather = makeInkMaterial({ ink: INK.LEATHER, shadeScale: 0, shadeBias: 1 });
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.285 * bodyW, 0.295 * bodyW, 0.1, 10), leather); belt.scale.set(1, 1, 0.68); belt.position.y = 0.08; torso.add(belt);
+  bx(0.11, 0.09, 0.06, 0, 0.08, 0.195 * bodyW, gear, torso);
+  if (T.weapon !== 'bomb') {
+    for (const sx of [-1, 1]) {
+      const pdr = new THREE.Mesh(new THREE.SphereGeometry(0.125 * bodyW + 0.02, 8, 6, 0, TAU, 0, Math.PI * 0.62), gear);
+      pdr.position.set(sx * (shX + 0.02), shY + 0.04, 0); pdr.rotation.z = sx * -0.45; torso.add(pdr);
+    }
+  }
   const armL = noodle(0.3, limbR, mat, torso, -shX, shY, 0), armR = noodle(0.3, limbR, mat, torso, shX, shY, 0);
   const foreL = noodle(0.28, limbR * 0.92, mat, armL, 0, -0.3, 0), foreR = noodle(0.28, limbR * 0.92, mat, armR, 0, -0.3, 0);
+  for (const fr of [foreL, foreR]) { const br = new THREE.Mesh(new THREE.CylinderGeometry(limbR * 1.45, limbR * 1.35, 0.11, 7), gear); br.position.y = -0.18; fr.add(br); }
   mitten(limbR * 2.3, mat, foreL, -0.3); mitten(limbR * 2.3, mat, foreR, -0.3);
   const legL = noodle(0.42, limbR * 1.15, mat, hips, -0.13 * bodyW, -0.02, 0), legR = noodle(0.42, limbR * 1.15, mat, hips, 0.13 * bodyW, -0.02, 0);
   const shinL = noodle(0.42, limbR * 1.05, mat, legL, 0, -0.42, 0), shinR = noodle(0.42, limbR * 1.05, mat, legR, 0, -0.42, 0);
+  for (const shn of [shinL, shinR]) { const gr = new THREE.Mesh(new THREE.CylinderGeometry(limbR * 1.5, limbR * 1.35, 0.18, 7), gear); gr.position.y = -0.22; shn.add(gr); }
   shoe(mat, shinL, -0.42, bodyW); shoe(mat, shinR, -0.42, bodyW);
   for (const [k, g] of [['armL', armL], ['armR', armR], ['foreL', foreL], ['foreR', foreR], ['legL', legL], ['legR', legR], ['shinL', shinL], ['shinR', shinR]]) parts[k] = g.userData.mid;
   const gun = new THREE.Group(); gun.position.set(0, -0.29, 0.07); foreR.add(gun); buildWeaponProp(gun, gear, solid, T);
-  const tip = new THREE.Object3D(); tip.position.set(0, 0.05, T.weapon === 'blade' ? 0.92 : T.weapon === 'boss' ? 0.4 : 0.78); gun.add(tip);
+  if (T.weapon === 'daggers') { const off = new THREE.Group(); off.position.set(0, -0.29, 0.07); foreL.add(off); buildWeaponProp(off, gear, solid, T); }
+  const tip = new THREE.Object3D(); tip.position.set(0, 0.05, (T.weapon === 'blade' || T.weapon === 'warhammer') ? 0.96 : T.weapon === 'boss' ? 0.4 : (T.weapon === 'frostlance' || T.weapon === 'emberstaff') ? 1.45 : 0.78); gun.add(tip);
+  let cape = null;
+  if (T.cape) {
+    cape = new THREE.Group(); cape.position.set(0, 0.5, -0.18 * bodyW - 0.04); torso.add(cape);
+    const cpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56 * Math.min(bodyW, 1.35), 1.08, 0.025), makeInkMaterial({ ink: T.capeInk ?? INK.RED, shadeScale: 0, shadeBias: 1, side: THREE.DoubleSide }));
+    cpMesh.position.set(0, -0.52, -0.02); cpMesh.userData.keep = true; cape.add(cpMesh);
+    const clasp = bx(0.62 * Math.min(bodyW, 1.3), 0.06, 0.06, 0, 0.0, 0.0, gear, cape); clasp.userData.keep = true;
+  }
   let shieldG = null;
   if (T.shield) {
     shieldG = new THREE.Group(); shieldG.position.set(-0.17, 0.34, 0.46); torso.add(shieldG);
@@ -198,7 +259,7 @@ export function buildHumanoid(mat, solid, T) {
     sph(0.09, 0, 0.0, 0.05, solid, shieldG, 6);
     parts.shield = new THREE.Object3D(); shieldG.add(parts.shield);
   }
-  Object.assign(J, { hips, torso, headG, armL, armR, foreL, foreR, legL, legR, shinL, shinR, gun, shieldG });
+  Object.assign(J, { hips, torso, headG, armL, armR, foreL, foreR, legL, legR, shinL, shinR, gun, shieldG, cape });
   const hit = [['head', 0.3], ['torso', 0.33], ['hips', 0.2], ['armL', 0.11], ['armR', 0.11], ['foreL', 0.1], ['foreR', 0.1], ['legL', 0.13], ['legR', 0.13], ['shinL', 0.11], ['shinR', 0.11]];
   if (T.shield) hit.unshift(['shield', 0.66]);
   root.scale.setScalar(T.scale); mergeParts(root);
@@ -262,9 +323,9 @@ class Projectiles {
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 3), 3);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; mgr.ctx.scene.add(this.mesh);
   }
-  fire(pos, dir, speed, dmg, owner, ink = INK.RED, thick = 0.045, blast = 0, id = null) {
+  fire(pos, dir, speed, dmg, owner, ink = INK.RED, thick = 0.045, blast = 0, id = null, chill = false) {
     if (this.list.length >= this.max) this.list.shift();
-    const p = { id: id ?? this.mgr.nextId++, pos: pos.clone(), prev: pos.clone(), vel: dir.clone().multiplyScalar(speed), dmg, owner, life: 4, deflected: false, ink, thick, origin: pos.clone(), blast };
+    const p = { id: id ?? this.mgr.nextId++, pos: pos.clone(), prev: pos.clone(), vel: dir.clone().multiplyScalar(speed), dmg, owner, life: 4, deflected: false, ink, thick, origin: pos.clone(), blast, chill };
     this.list.push(p);
     if (this.onFire && id === null) this.onFire(p);
     return p;
@@ -282,7 +343,7 @@ class Projectiles {
     const speed = p.vel.length() * 1.6; if (target) _d.subVectors(target.center, p.pos).normalize(); else _d.copy(player.forward);
     p.vel.copy(_d).multiplyScalar(speed); mgr.ctx.effects.sparks(p.pos, _d, INK.ORANGE, 10, 9); mgr.ctx.effects.strokeBurst(p.pos, INK.BLUE, 8, 4, { life: 0.2 });
   }
-  _burst(p, point) { const ctx = this.mgr.ctx; ctx.effects.explosion(point, 2.5, INK.BLACK); audio.explosion(point); const P = ctx.player; const d = P.center.distanceTo(point); if (d < 3.5 && P.alive) { P.takeDamage(p.dmg * (1 - d / 3.5), point); P.knockback(_v.subVectors(P.center, point).normalize(), 6); } if (!this.mgr.mirror) this.mgr.blastEnemies(point, 3.5, p.dmg * 1.5, p.owner); }
+  _burst(p, point) { const ctx = this.mgr.ctx; ctx.effects.explosion(point, 2.5, p.ink === INK.FIRE ? INK.FIRE : INK.BLACK); audio.explosion(point); const P = ctx.player; const d = P.center.distanceTo(point); if (d < 3.5 && P.alive) { P.takeDamage(p.dmg * (1 - d / 3.5), point); P.knockback(_v.subVectors(P.center, point).normalize(), 6); } if (!this.mgr.mirror) this.mgr.blastEnemies(point, 3.5, p.dmg * 1.5, p.owner); }
   update(dt) {
     const mgr = this.mgr, ctx = mgr.ctx, world = ctx.world; const list = this.list; let n = 0;
     for (let i = 0; i < list.length; i++) {
@@ -302,13 +363,17 @@ class Projectiles {
           if (P.isLocal) {
             const def = P.tryDeflect(p);
             if (def) { if (def.ret) { this._deflect(p, P, def.perfect); list[n++] = p; } else { p.deflected = true; ctx.effects.strokeBurst(p.pos, INK.RED, 5, 6, { life: 0.18, size: 0.03 }); } consumed = true; break; }
-            if (this._segHitsPlayer(p.prev, p.pos, P, p.blast ? 0.9 : 0.5)) { if (p.blast) this._burst(p, p.pos); else P.takeDamage(p.dmg, p.origin); consumed = true; break; }
+            if (this._segHitsPlayer(p.prev, p.pos, P, p.blast ? 0.9 : 0.5)) {
+              if (p.blast) this._burst(p, p.pos);
+              else { P.takeDamage(p.dmg, p.origin); if (p.chill && P.applyChill) { P.applyChill(1.8); ctx.effects.strokeBurst(p.pos, INK.BOLT, 10, 5, { life: 0.3, size: 0.03 }); } }
+              consumed = true; break;
+            }
           } else if (this._segHitsPlayer(p.prev, p.pos, P, p.blast ? 0.9 : 0.5)) { consumed = true; break; }
         }
         if (consumed) continue;
       } else {
         const he = mgr.raycast(p.prev, _d, len);
-        if (he) { if (p.blast) this._burst(p, he.point); else mgr.damage(he.enemy, p.dmg, { point: he.point, dir: _d.clone(), part: he.part, source: 'deflect', crit: he.part === 'head' }); continue; }
+        if (he) { if (p.blast) this._burst(p, he.point); else { mgr.damage(he.enemy, p.dmg, { point: he.point, dir: _d.clone(), part: he.part, source: 'deflect', crit: he.part === 'head' }); if (p.chill) mgr.chill(he.enemy, 2.2); } continue; }
       }
       list[n++] = p;
     }
@@ -343,7 +408,40 @@ export class EnemyManager {
     e.target = best; return best;
   }
   nearestTarget(pos) { let best = null, bd = Infinity; for (const t of this.targets()) { if (!t.alive) continue; const d = t.body.pos.distanceToSquared(pos); if (d < bd) { bd = d; best = t; } } return best; }
-  clear() { for (const e of this.enemies) { this._removeLaser(e); if (!e.rootDetached) this.ctx.scene.remove(e.root); } this.enemies.length = 0; this.alive = 0; this.byId.clear(); this.projectiles.clear(); }
+  clear() { for (const e of this.enemies) { this._removeLaser(e); this._removeExtras(e); if (!e.rootDetached) this.ctx.scene.remove(e.root); } this.enemies.length = 0; this.alive = 0; this.byId.clear(); this.projectiles.clear(); }
+  _removeExtras(e) {
+    if (e.hpBar) { this.ctx.scene.remove(e.hpBar); e.hpBar = null; e.hpFill = null; }
+    if (e.telegraph) { this.ctx.scene.remove(e.telegraph); e.telegraph = null; }
+  }
+  _updateHpBar(e) {
+    if (!e.alive || e.T.boss || e.hp >= e.maxHp) { if (e.hpBar) e.hpBar.visible = false; return; }
+    if (!e.hpBar) {
+      const g = new THREE.Group(); g.userData.noShadow = true;
+      const bg = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.11, 0.02), makeInkMaterial({ ink: INK.BLACK, fill: true }));
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.065, 0.026), makeInkMaterial({ ink: INK.RED, fill: true }));
+      fill.position.z = 0.008; g.add(bg, fill); this.ctx.scene.add(g);
+      e.hpBar = g; e.hpFill = fill;
+    }
+    e.hpBar.visible = true;
+    const f = clamp(e.hp / Math.max(1, e.maxHp), 0.01, 1);
+    e.hpFill.scale.x = f; e.hpFill.position.x = -(1 - f) * 0.42;
+    e.hpBar.position.set(e.body.pos.x, e.body.pos.y + 2.28 * e.T.scale, e.body.pos.z);
+    const P = this.ctx.player;
+    if (P) e.hpBar.rotation.y = Math.atan2(P.eye.x - e.hpBar.position.x, P.eye.z - e.hpBar.position.z);
+  }
+  _setTelegraph(e, show, radius = 2.6, ink = INK.FIRE) {
+    if (!show) { if (e.telegraph) e.telegraph.visible = false; return; }
+    if (!e.telegraph) {
+      const geo = new THREE.RingGeometry(0.76, 1.0, 28); geo.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geo, makeInkMaterial({ ink, fill: true, side: THREE.DoubleSide }));
+      m.userData.noShadow = true; this.ctx.scene.add(m); e.telegraph = m;
+    }
+    e.telegraph.visible = true;
+    e.telegraph.material.uniforms.uInk.value = ink;
+    e.telegraph.position.set(e.body.pos.x, e.body.pos.y + 0.08, e.body.pos.z);
+    const pulse = 0.92 + Math.sin(e.t * 20) * 0.08;
+    e.telegraph.scale.setScalar(radius * pulse);
+  }
   spawn(type, pos, id = null) {
     const T = TYPES[type]; const ink = T.ink ?? INK.RED;
     const mat = makeInkMaterial({ ink, shadeScale: 0, shadeBias: 1 });
@@ -352,9 +450,9 @@ export class EnemyManager {
     const model = T.soldier && soldierAsset.ready ? buildSoldier(T, id ?? this.nextId) : T.model === 'bomber' ? buildBomber(mat, solid, T) : T.model === 'blob' ? buildBomber(mat, solid, T, true) : T.model === 'flyer' ? buildFlyer(mat, solid, T) : buildHumanoid(mat, solid, T);
     const hw = T.flying ? 0.45 : Math.min(0.33 * T.scale, 0.9);
     const e = { type, T, mat, root: model.root, parts: model.parts, J: model.J, tip: model.tip, face: model.face, hit: model.hit, hp: T.hp, maxHp: T.hp, alive: true, state: 'spawn', t: 0,
-      body: makeBody(pos, hw, (T.flying ? 0.8 : 1.85) * T.scale, T.boss ? 1.2 : 0.6), center: new THREE.Vector3(), yaw: rand(0, TAU), yawT: 0, phase: rand(0, TAU), walk: 0, aimAmt: 0, flinch: 0, flashT: 0, flashOn: false,
+      body: makeBody(pos, hw, (T.flying ? 0.8 : 1.85) * T.scale, T.boss ? 1.2 : 0.6), center: new THREE.Vector3(pos.x, pos.y + (T.flying ? 0.4 : 0.9 * T.scale), pos.z), yaw: rand(0, TAU), yawT: 0, phase: rand(0, TAU), walk: 0, aimAmt: 0, flinch: 0, flashT: 0, flashOn: false,
       path: null, pathI: 0, pathT: 0, pathGoal: null, losT: 0, los: false, cool: rand(0.6, 1.4), burstLeft: 0, burstT: 0, aimT: 0, attackT: 0, attackHit: false, stunDur: 0, stuckT: 0, strafeDir: Math.random() < 0.5 ? 1 : -1, strafeT: rand(1, 2), deadT: 0,
-      appAng: (this._slot++) * 2.39996, appR: 0, appT: rand(0, 2), keepMul: rand(0.75, 1.35), backoffT: 0,
+      appAng: (this._slot++) * 2.39996, appR: 0, appT: rand(0, 2), keepMul: rand(0.75, 1.35), backoffT: 0, blinkCd: 2.5, slamCd: 3.5, frostT: 0,
       hitSpheres: model.hit.map(() => new THREE.Vector3()), fuseT: -1, shieldHp: T.shield ? 2 : 0, flyState: 'orbit', flyT: rand(0, 3), orbitDir: Math.random() < 0.5 ? 1 : -1, bossAtk: null, rootDetached: false };
     e.gear = model.gear || mat; e.solid = solid;
     // the drawn enemies keep their flat ink colours (castle textures would crawl over them as they move)
@@ -423,6 +521,9 @@ export class EnemyManager {
       this.ctx.hud.hitmarker(false, false); return;
     }
     amount *= this.mods.damage;
+    const D = this.ctx.domain;
+    if (info.crit && D && D.active && D.critMul && D.inside(e.center)) amount *= D.critMul;
+    if (e.frostT > 0 && info.source !== 'frost' && !info.dot) amount *= 1.25; // shatter chilled enemies!
     // a shot to a limb mostly hurts the limb: it takes the full hit, the body only a share of it
     let limbKey = null;
     if (this._isHumanoid(e) && !e.T.boss && /^(arm|fore|leg|shin)[LR]$/.test(info.part || '') && info.source !== 'katana' && info.source !== 'focus' && info.source !== 'blast') {
@@ -483,6 +584,16 @@ export class EnemyManager {
   ignite(e, dur = 4, dps = 12) { if (!e.alive || this.mirror) return; e.burnT = Math.max(e.burnT || 0, dur); e.burnDps = Math.max(e.burnDps || 0, dps); }
   // electrocuted: a flicker, and anything short of a boss locks up for a moment
   shock(e, t = 0.2) { if (!e.alive) return; e.shockT = Math.max(e.shockT || 0, t); if (!e.T.boss && !this.mirror && e.state !== 'spawn') { e.state = 'stunned'; e.t = 0; e.stunDur = Math.max(e.stunDur || 0, 0.28); } }
+  // chilled/frozen: slows movement and attack cadence, tints frost-blue, takes shatter bonus dmg
+  chill(e, dur = 2.2) {
+    if (!e.alive || this.mirror) return;
+    e.frostT = Math.max(e.frostT || 0, e.T.boss ? dur * 0.45 : dur);
+    if (!e.soldier && e.mat && e.mat.uniforms && e.mat.uniforms.uInk) {
+      if (e._origInk == null) e._origInk = e.mat.uniforms.uInk.value;
+      setInk(e.mat, INK.BOLT);
+    }
+    this.ctx.effects.strokeBurst(e.center, INK.BOLT, 6, 4, { life: 0.28, size: 0.03 });
+  }
   // a gravity well: everything inside radius is dragged toward the centre and lifted off its feet
   pull(center, radius, strength, dt) {
     for (const e of this.enemies) {
@@ -507,6 +618,14 @@ export class EnemyManager {
     if (e.shockT > 0) {
       e.shockT -= dt; const on = Math.random() < 0.5; if (on !== !!e.flashOn) { setFill(e.mat, on); e.flashOn = on; }
       if (e.shockT <= 0 && e.flashOn) { setFill(e.mat, false); e.flashOn = false; }
+    }
+    if (e.frostT > 0) {
+      e.frostT -= dt;
+      if (Math.random() < dt * 10) {
+        _v3.copy(e.center); _v3.x += rand(-0.3, 0.3) * e.T.scale; _v3.y += rand(-0.5, 0.6) * e.T.scale; _v3.z += rand(-0.3, 0.3) * e.T.scale;
+        eff._spawn('drop', _v3, _v.set(rand(-0.5, 0.5), rand(0.2, 1.0), rand(-0.5, 0.5)), { size: rand(0.03, 0.06), life: 0.35, ink: Math.random() < 0.5 ? INK.BOLT : INK.WATER, fill: true, gravity: 1.5, drag: 1, collide: null });
+      }
+      if (e.frostT <= 0 && !e.soldier && e._origInk != null) { setInk(e.mat, e._origInk); e._origInk = null; }
     }
   }
   // burnt or electrocuted to death: the body chars black and smoulders for a while
@@ -638,7 +757,7 @@ export class EnemyManager {
     e.hit = e.hit.filter((h) => h[0] !== 'shield'); e.hitSpheres = e.hit.map(() => new THREE.Vector3()); e.J.shieldG = null; audio.shieldHit(e.center); this.ctx.game.addScore(40, 'Shield shattered');
   }
   kill(e, info) {
-    e.alive = false; e.state = 'dead'; e.deadT = 0; this.alive--; e.body.vel.set(0, 0, 0); this._removeLaser(e);
+    e.alive = false; e.state = 'dead'; e.deadT = 0; this.alive--; e.body.vel.set(0, 0, 0); this._removeLaser(e); this._removeExtras(e);
     // the hit flash is turned off by the living update, which the dead no longer get: end it here
     e.flashT = 0; e.shockT = 0; if (e.flashOn) { setFill(e.mat, false); e.flashOn = false; } e.diedAt = performance.now();
     if (info.source === 'flame' || info.source === 'storm' || e.burnT > 0) { this._char(e); e.burnT = 0; }
@@ -752,10 +871,11 @@ export class EnemyManager {
       // the wounded leave a trail
       if (e.hp < e.maxHp * 0.75 && !e.T.boss) { e.bleedT = (e.bleedT ?? 0) - dt; if (e.bleedT <= 0) { e.bleedT = rand(0.08, 0.3) * (e.hp / e.maxHp + 0.2); _v3.copy(e.center); _v3.x += rand(-0.15, 0.15); _v3.z += rand(-0.15, 0.15); this.ctx.effects.drip(_v3, 1 - e.hp / e.maxHp); } }
       this._syncHit(e);
+      this._updateHpBar(e);
     }
     this._separate(dt); this.projectiles.update(dt);
     this._limitBodies();
-    for (let i = this.enemies.length - 1; i >= 0; i--) { const e = this.enemies[i]; if (!e.alive && (e.gone || (e.rootDetached && e.deadT > 1.5))) { this._removeLaser(e); if (!e.rootDetached) this.ctx.scene.remove(e.root); this.enemies.splice(i, 1); } }
+    for (let i = this.enemies.length - 1; i >= 0; i--) { const e = this.enemies[i]; if (!e.alive && (e.gone || (e.rootDetached && e.deadT > 1.5))) { this._removeLaser(e); this._removeExtras(e); if (!e.rootDetached) this.ctx.scene.remove(e.root); this.enemies.splice(i, 1); } }
   }
   // --- network mirror ---
   // Compact per-enemy state the host sends every few frames; clients ease toward it.
@@ -793,10 +913,11 @@ export class EnemyManager {
       if (e.T.flying) this._animateFlyer(e, dt); else if (e.soldier) animateSoldier(e, dt); else this._animate(e, dt, P.center);
       if (e.T.weapon === 'sniper' && e.laser) e.laser.visible = e.aimAmt > 0.9;
       this._syncHit(e);
+      this._updateHpBar(e);
     }
     this.projectiles.update(dt);
     this._limitBodies();
-    for (let i = this.enemies.length - 1; i >= 0; i--) { const e = this.enemies[i]; if (!e.alive && (e.gone || (e.rootDetached && e.deadT > 1.5))) { this._removeLaser(e); if (!e.rootDetached) this.ctx.scene.remove(e.root); this.byId.delete(e.id); this.enemies.splice(i, 1); } }
+    for (let i = this.enemies.length - 1; i >= 0; i--) { const e = this.enemies[i]; if (!e.alive && (e.gone || (e.rootDetached && e.deadT > 1.5))) { this._removeLaser(e); this._removeExtras(e); if (!e.rootDetached) this.ctx.scene.remove(e.root); this.byId.delete(e.id); this.enemies.splice(i, 1); } }
   }
   // the host tells us someone died; run the gore without touching scores
   killMirror(id, info) { const e = this.byId.get(id); if (!e || !e.alive) return; const cb = this.onKill; this.onKill = null; this.kill(e, { ...info, dir: info.dir ? new THREE.Vector3().fromArray(info.dir) : _up.clone(), point: info.point ? new THREE.Vector3().fromArray(info.point) : e.center.clone() }); this.onKill = cb; }
@@ -829,7 +950,7 @@ export class EnemyManager {
   _steer(e, dt, gx, gz, speed, accel) {
     const b = e.body; let dx = gx - b.pos.x, dz = gz - b.pos.z; const l = Math.hypot(dx, dz);
     if (l < 1e-4) { b.vel.x = damp(b.vel.x, 0, 8, dt); b.vel.z = damp(b.vel.z, 0, 8, dt); return; }
-    dx /= l; dz /= l; const a = (b.onGround ? accel : accel * 0.3) * dt; speed *= this.mods.speed * (e.cripple ?? 1);
+    dx /= l; dz /= l; const a = (b.onGround ? accel : accel * 0.3) * dt; speed *= this.mods.speed * (e.cripple ?? 1) * (e.frostT > 0 ? 0.38 : 1);
     b.vel.x += clamp(dx * speed - b.vel.x, -a, a); b.vel.z += clamp(dz * speed - b.vel.z, -a, a); e.yawT = Math.atan2(dx, dz);
   }
   _groundAhead(e, dx, dz) { _v.set(e.body.pos.x + dx * 0.9, e.body.pos.y + 0.5, e.body.pos.z + dz * 0.9); return this.ctx.world.raycast(_v, _d.set(0, -1, 0), 3.5) !== null; }
@@ -881,10 +1002,25 @@ export class EnemyManager {
       if (e.los && dist < 12 && Math.abs(dy) < 1.5) this._steer(e, dt, pp.x, pp.z, T.speed, 45); else this._follow(e, dt, pp, T.speed);
       return;
     }
-    if (T.weapon === 'blade') {
+    if (T.weapon === 'blade' || T.weapon === 'daggers' || T.weapon === 'warhammer') {
       e.aimAmt = damp(e.aimAmt, 0, 8, dt);
+      e.blinkCd = (e.blinkCd ?? 2.5) - dt; e.slamCd = (e.slamCd ?? 3.5) - dt;
+      // Shadow Assassin flank-blink dash with violet smoke trail
+      if (T.weapon === 'daggers' && e.los && e.blinkCd <= 0 && dist > 6.5 && dist < 20 && Math.abs(dy) < 2.2) {
+        e.blinkCd = rand(3.6, 5.2);
+        const side = Math.random() < 0.5 ? 1 : -1;
+        ctx.effects.strokeBurst(e.center, INK.ARCANE, 18, 7, { life: 0.35, size: 0.04 });
+        const nx = pp.x + (-nzOf(dz, dist) * side * 2.6) - nxOf(dx, dist) * 1.4;
+        const nz = pp.z + (nxOf(dx, dist) * side * 2.6) - nzOf(dz, dist) * 1.4;
+        const oldX = b.pos.x, oldZ = b.pos.z;
+        b.pos.x = nx; b.pos.z = nz;
+        if (ctx.world.overlapsBody(b)) { b.pos.x = oldX; b.pos.z = oldZ; }
+        else { ctx.effects.strokeBurst(b.pos.clone().add(_v.set(0, 1, 0)), INK.ARCANE, 22, 8, { life: 0.35, size: 0.04 }); audio.dash(); }
+        return;
+      }
       // back off after a swing instead of walking into the player
       if (e.backoffT > 0) {
+        this._setTelegraph(e, false);
         e.backoffT -= dt; e.yawT = yawTo;
         const a = 26 * dt;
         b.vel.x += clamp(-nxOf(dx, dist) * T.speed * 0.55 - b.vel.x, -a, a);
@@ -893,27 +1029,47 @@ export class EnemyManager {
       }
       if (e.attackT > 0) {
         e.attackT -= dt; b.vel.x = damp(b.vel.x, 0, 8, dt); b.vel.z = damp(b.vel.z, 0, 8, dt); e.yawT = yawTo;
+        const slam = T.weapon === 'warhammer' && e._doingSlam;
+        if (e.attackT > 0.18) this._setTelegraph(e, true, slam ? 4.8 : T.reach * 0.72, slam ? INK.GOLD : T.weapon === 'daggers' ? INK.ARCANE : INK.RED);
         if (e.attackT < 0.18 && !e.attackHit) {
-          e.attackHit = true;
-          // draw the arc of the swing so there is something to read and react to
-          _v3.setFromMatrixPosition(e.tip.matrixWorld);
-          for (let i = 0; i < 5; i++) {
-            const a0 = -0.9 + i * 0.45, a1 = a0 + 0.45;
-            _v.set(e.center.x + Math.sin(e.yaw + a0) * 1.5, e.center.y + 0.5 - i * 0.18, e.center.z + Math.cos(e.yaw + a0) * 1.5);
-            _v2.set(e.center.x + Math.sin(e.yaw + a1) * 1.5, e.center.y + 0.5 - (i + 1) * 0.18, e.center.z + Math.cos(e.yaw + a1) * 1.5);
-            ctx.effects.tracer(_v, _v2, INK.RED, 0.025, 0.16);
+          e.attackHit = true; this._setTelegraph(e, false);
+          if (slam) {
+            audio.stomp(e.center); ctx.effects.shakeAmt += 0.45;
+            if (ctx.spellfx) ctx.spellfx.ring(b.pos.clone().add(_v.set(0, 0.2, 0)), 5.2, 0.35);
+            ctx.effects.strokeBurst(b.pos.clone().add(_v.set(0, 0.4, 0)), INK.GOLD, 24, 12, { life: 0.35, size: 0.045 });
+            for (const t of this.targets()) {
+              const dd = Math.hypot(t.body.pos.x - b.pos.x, t.body.pos.z - b.pos.z);
+              if (t.alive && dd < 5.0 && Math.abs(t.body.pos.y - b.pos.y) < 2.2) {
+                t.takeDamage(T.dmg * 1.1 * this.mods.damage, e.center);
+                t.knockback(_d.subVectors(t.center, e.center).normalize(), 8);
+              }
+            }
+            e.slamCd = rand(4.5, 6.2); e._doingSlam = false;
+          } else {
+            // draw the arc of the swing so there is something to read and react to
+            const arcInk = T.weapon === 'daggers' ? INK.ARCANE : T.weapon === 'warhammer' ? INK.GOLD : INK.RED;
+            for (let i = 0; i < 5; i++) {
+              const a0 = -0.9 + i * 0.45, a1 = a0 + 0.45;
+              _v.set(e.center.x + Math.sin(e.yaw + a0) * 1.5, e.center.y + 0.5 - i * 0.18, e.center.z + Math.cos(e.yaw + a0) * 1.5);
+              _v2.set(e.center.x + Math.sin(e.yaw + a1) * 1.5, e.center.y + 0.5 - (i + 1) * 0.18, e.center.z + Math.cos(e.yaw + a1) * 1.5);
+              ctx.effects.tracer(_v, _v2, arcInk, 0.025, 0.16);
+            }
+            if (dist < T.reach && Math.abs(dy) < 1.8) {
+              if (P.tryBlockMelee(e)) { e.state = 'stunned'; e.t = 0; e.stunDur = 1.1; b.vel.set(-dx / dist * 7, 3.5, -dz / dist * 7); }
+              else P.takeDamage(T.dmg * this.mods.damage, e.center);
+            } else audio.katanaSwing();
           }
-          if (dist < T.reach && Math.abs(dy) < 1.7) {
-            if (P.tryBlockMelee(e)) { e.state = 'stunned'; e.t = 0; e.stunDur = 1.1; b.vel.set(-dx / dist * 7, 3.5, -dz / dist * 7); }
-            else P.takeDamage(T.dmg * this.mods.damage, e.center);
-          } else audio.katanaSwing();
-          e.cool = rand(T.cool[0], T.cool[1]); e.backoffT = rand(0.45, 0.75);
+          e.cool = rand(T.cool[0], T.cool[1]) * (e.frostT > 0 ? 1.8 : 1); e.backoffT = T.weapon === 'daggers' ? rand(0.28, 0.48) : rand(0.45, 0.75);
         }
         return;
       }
+      this._setTelegraph(e, false);
       // wind up from just outside arm's length, with a clear telegraph before the swing lands
+      if (T.weapon === 'warhammer' && dist < 4.8 && Math.abs(dy) < 1.9 && e.slamCd <= 0 && e.los) {
+        e.attackT = 0.78; e.attackHit = false; e._doingSlam = true; audio.lunge(e.center); return;
+      }
       if (dist < T.lunge && Math.abs(dy) < 1.7 && e.cool <= 0 && e.los) {
-        e.attackT = 0.55; e.attackHit = false; audio.lunge(e.center);
+        e.attackT = T.weapon === 'daggers' ? 0.36 : 0.55; e.attackHit = false; e._doingSlam = false; audio.lunge(e.center);
         b.vel.x += (dx / dist) * 2.5; b.vel.z += (dz / dist) * 2.5;
         return;
       }
@@ -932,6 +1088,7 @@ export class EnemyManager {
       } else this._follow(e, dt, pp, T.speed);
       return;
     }
+    this._setTelegraph(e, false);
     if (T.weapon === 'boss') { this._thinkBoss(e, dt, pp, pc, dist, dy, yawTo, P); return; }
     const inRange = e.los && dist < T.range;
     if (inRange) {
@@ -945,7 +1102,7 @@ export class EnemyManager {
       else if (dist < T.keep * e.keepMul) { mx = -nx; mz = -nz; }
       else if (dist > T.range * 0.7 && T.weapon === 'shotgun') { mx = nx; mz = nz; }
       else { e.strafeT -= dt; if (e.strafeT <= 0) { e.strafeT = rand(0.8, 2); e.strafeDir *= -1; } mx = -nz * e.strafeDir; mz = nx * e.strafeDir; }
-      const spd = T.weapon === 'shotgun' ? T.speed : T.speed * 0.5;
+      const spd = (T.weapon === 'shotgun' ? T.speed : T.speed * 0.5) * (e.frostT > 0 ? 0.38 : 1);
       if ((mx || mz) && this._groundAhead(e, mx, mz)) { const a = 30 * dt; b.vel.x += clamp(mx * spd - b.vel.x, -a, a); b.vel.z += clamp(mz * spd - b.vel.z, -a, a); }
       else { b.vel.x = damp(b.vel.x, 0, 8, dt); b.vel.z = damp(b.vel.z, 0, 8, dt); }
       this._shoot(e, dt, pc, P);
@@ -963,19 +1120,22 @@ export class EnemyManager {
     if (e.bossAtk) {
       const a = e.bossAtk; a.t += dt; e.yawT = yawTo; b.vel.x = damp(b.vel.x, 0, 5, dt); b.vel.z = damp(b.vel.z, 0, 5, dt);
       if (a.kind === 'stomp') {
+        if (a.t < 0.75) this._setTelegraph(e, true, 7.2, INK.RED);
         if (a.t > 0.75 && !a.done) {
-          a.done = true; audio.stomp(e.center); ctx.effects.shakeAmt += 0.9; ctx.effects.explosion(b.pos.clone().add(_v.set(0, 0.2, 0)), 7, INK.BLACK);
+          a.done = true; this._setTelegraph(e, false); audio.stomp(e.center); ctx.effects.shakeAmt += 0.9; ctx.effects.explosion(b.pos.clone().add(_v.set(0, 0.2, 0)), 7, INK.BLACK);
           for (let i = 0; i < 24; i++) { const an = i / 24 * TAU; _v.set(b.pos.x + Math.cos(an) * 3, b.pos.y + 0.3, b.pos.z + Math.sin(an) * 3); _v2.set(Math.cos(an) * 14, 2, Math.sin(an) * 14); ctx.effects._spawn('stroke', _v, _v2, { size: 0.06, life: 0.4, ink: INK.BLACK, gravity: 4, stretch: 0.06, drag: 3 }); }
           for (const t of this.targets()) { const dd = Math.hypot(t.body.pos.x - b.pos.x, t.body.pos.z - b.pos.z); if (t.alive && dd < 7.5 && t.body.pos.y < b.pos.y + 2.5) { t.takeDamage(T.dmg * this.mods.damage, e.center); t.knockback(_d.subVectors(t.center, e.center).normalize(), 9); } }
           this.blastEnemies(b.pos, 6, 60, e);
         }
         if (a.t > 1.3) { e.bossAtk = null; e.cool = rand(T.cool[0], T.cool[1]); }
       } else {
+        this._setTelegraph(e, false);
         if (a.t > 0.6 && !a.done) { a.done = true; _v.setFromMatrixPosition(e.parts.head.matrixWorld); _v.y += 1; _d.subVectors(pc, _v); const l = _d.length(); _d.divideScalar(l); _d.y += l * 0.012; _d.normalize(); this.projectiles.fire(_v, _d, 24, T.dmg * 0.9, e, INK.BLACK, 0.4, 1); audio.enemyShot(e.center); }
         if (a.t > 1.0) { e.bossAtk = null; e.cool = rand(T.cool[0] * 0.6, T.cool[1] * 0.6); }
       }
       return;
     }
+    this._setTelegraph(e, false);
     e.aimAmt = damp(e.aimAmt, e.los ? 1 : 0, 6, dt);
     if (e.cool <= 0 && e.los) { if (dist < 7 && Math.abs(dy) < 3) { e.bossAtk = { kind: 'stomp', t: 0, done: false }; audio.bossRoar(e.center); return; } if (dist < T.range) { e.bossAtk = { kind: 'throw', t: 0, done: false }; return; } }
     if (e.los && dist < 14 && Math.abs(dy) < 2) this._steer(e, dt, pp.x, pp.z, T.speed, 30); else this._follow(e, dt, pp, T.speed);
@@ -1090,10 +1250,29 @@ export class EnemyManager {
       }
       return;
     }
-    if (e.burstLeft > 0) { e.burstT -= dt; if (e.burstT <= 0) { e.burstT = T.burstInt; e.burstLeft--; this._fireOne(e, muzzle, pc, T.spread, T.pspeed, T.dmg, 0.045, P); e.shotFlag = true; audio.enemyShot(e.center); if (e.burstLeft === 0) e.cool = rand(T.cool[0], T.cool[1]); } return; }
+    if (e.burstLeft > 0) {
+      e.burstT -= dt;
+      if (e.burstT <= 0) {
+        e.burstT = T.burstInt; e.burstLeft--;
+        if (T.weapon === 'frostlance') {
+          _d.subVectors(pc, muzzle).normalize();
+          const sp = T.spread * (e.aimMul || 1); _d.x += rand(-sp, sp); _d.y += rand(-sp, sp); _d.z += rand(-sp, sp); _d.normalize();
+          this.projectiles.fire(muzzle, _d, T.pspeed, T.dmg * this.mods.damage, e, INK.BOLT, 0.085, 0, null, true);
+          ctx.effects.strokeBurst(muzzle, INK.BOLT, 5, 5, { life: 0.12, size: 0.03 }); audio.enemyShot(e.center);
+        } else { this._fireOne(e, muzzle, pc, T.spread, T.pspeed, T.dmg, 0.045, P); audio.enemyShot(e.center); }
+        e.shotFlag = true;
+        if (e.burstLeft === 0) e.cool = rand(T.cool[0], T.cool[1]) * (e.frostT > 0 ? 1.8 : 1);
+      }
+      return;
+    }
     if (e.cool <= 0) {
       if (T.weapon === 'shotgun') { for (let i = 0; i < T.pellets; i++) this._fireOne(e, muzzle, pc, T.spread, T.pspeed * rand(0.85, 1.1), T.dmg, 0.05, P); audio.shotgun(e.center); e.cool = rand(T.cool[0], T.cool[1]); ctx.effects.strokeBurst(muzzle, INK.ORANGE, 8, 5, { life: 0.1, size: 0.04 }); }
-      else { e.burstLeft = T.burst; e.burstT = 0; }
+      else if (T.weapon === 'emberstaff') {
+        _d.subVectors(pc, muzzle); const l = _d.length(); _d.divideScalar(Math.max(0.1, l)); _d.y += l * 0.014; _d.normalize();
+        this.projectiles.fire(muzzle, _d, T.pspeed, T.dmg * this.mods.damage, e, INK.FIRE, 0.24, 1);
+        ctx.effects.strokeBurst(muzzle, INK.FIRE, 10, 6, { life: 0.18, size: 0.045 }); audio.fireBlast(e.center);
+        e.cool = rand(T.cool[0], T.cool[1]) * (e.frostT > 0 ? 1.8 : 1);
+      } else { e.burstLeft = T.burst || 2; e.burstT = 0; }
     }
   }
   _showLaser(e, from, to, charge) {
@@ -1127,6 +1306,7 @@ export class EnemyManager {
     e.phase += dt * (sp * 2.2 + (sp > 0.4 ? 3 : 0)); const s = Math.sin(e.phase), c = Math.cos(e.phase);
     J.legL.rotation.x = s * 0.9 * w; J.legR.rotation.x = -s * 0.9 * w; J.shinL.rotation.x = Math.max(0, c) * 1.1 * w; J.shinR.rotation.x = Math.max(0, -c) * 1.1 * w;
     if (!b.onGround) { J.legL.rotation.x = -0.5; J.legR.rotation.x = 0.6; J.shinL.rotation.x = 1.0; J.shinR.rotation.x = 0.5; }
+    if (J.cape) J.cape.rotation.x = 0.08 + w * 0.46 + Math.sin(e.t * (4 + w * 7)) * (0.06 + w * 0.1);
     if (T.weapon === 'bomb' || T.model === 'blob') {
       J.armL.rotation.x = -2.4 + Math.sin(e.t * 20) * 0.4 * w; J.armR.rotation.x = -2.4 - Math.sin(e.t * 20) * 0.4 * w; J.torso.rotation.z = Math.sin(e.phase) * 0.12 * w; J.torso.rotation.x = -0.15 * w;
       if (J.spark) J.spark.scale.setScalar(0.7 + Math.random() * 0.8 + (e.fuseT >= 0 ? 1.5 : 0)); J.hips.position.y = 0.5 + Math.abs(c) * 0.08 * w;
@@ -1134,14 +1314,14 @@ export class EnemyManager {
       return;
     }
     const aim = e.aimAmt;
-    if (T.weapon === 'blade') {
-      const at = e.attackT;
-      const wind = at > 0.18 ? clamp((0.55 - at) / 0.37, 0, 1) : 0;      // arm goes up and back
-      const strike = at > 0 && at <= 0.18 ? 1 - at / 0.18 : 0;           // then chops down
+    if (T.weapon === 'blade' || T.weapon === 'daggers' || T.weapon === 'warhammer') {
+      const at = e.attackT; const dur = T.weapon === 'warhammer' && e._doingSlam ? 0.78 : T.weapon === 'daggers' ? 0.36 : 0.55;
+      const wind = at > 0.18 ? clamp((dur - at) / Math.max(0.1, dur - 0.18), 0, 1) : 0;
+      const strike = at > 0 && at <= 0.18 ? 1 - at / 0.18 : 0;
       J.armR.rotation.x = -0.8 * (1 - w) - s * 0.9 * w - wind * 2.2 + strike * 1.5;
       J.armR.rotation.z = -0.3 + wind * 0.7 - strike * 0.5;
       J.foreR.rotation.x = -0.9 - wind * 0.7 + strike * 0.5;
-      J.armL.rotation.x = s * 1.1 * w - wind * 0.5; J.armL.rotation.z = 0.35 * w; J.foreL.rotation.x = -0.6 * w;
+      J.armL.rotation.x = (T.weapon === 'daggers' ? -0.9 - wind * 1.6 + strike * 1.2 : s * 1.1 * w - wind * 0.5); J.armL.rotation.z = 0.35 * w; J.foreL.rotation.x = -0.6 * w;
       J.torso.rotation.x = -0.3 * w + e.flinch * 0.35 - wind * 0.25 + strike * 0.55;
       J.torso.rotation.y = wind * 0.5 - strike * 0.6;
     } else if (T.weapon === 'boss') {

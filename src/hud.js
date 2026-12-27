@@ -177,11 +177,11 @@ export const CONTROLS_HTML = `
     <div><b>Tab</b> scoreboard (online) &nbsp; <b>Esc</b> pause</div>
     <div><b>Left Alt + Right Alt</b> Domain Expansion · every weapon awakens</div>
     <div><b>LMB + RMB</b> dash strike when Focus is full</div>
-    <div><b>1-4 / Wheel</b> Dragon's Breath · Storm Rod · Void Orb · Runeblade</div>
+    <div><b>1-6 / Wheel</b> Dragon's Breath · Storm Rod · Void Orb · Runeblade · Crossbow · Frost Lance</div>
   </div>
   <div><div class="colhead">PS5 Controller</div>
     <div><b>Left stick</b> move &nbsp; <b>Right stick</b> look &nbsp; <b>L3</b> sprint</div>
-    <div><b>R2</b> cast (hold) / swing &nbsp; <b>L2</b> raise sword to block</div>
+    <div><b>R2</b> cast (hold) / swing &nbsp; <b>L2</b> block / scope / Frost Nova</div>
     <div><b>✕</b> jump &nbsp; <b>○</b> slide · air dash</div>
     <div><b>L1</b> grapple (hold to reel in, ✕ to launch)</div>
     <div><b>L2 + R2</b> dash strike when Focus is full</div>
@@ -189,17 +189,17 @@ export const CONTROLS_HTML = `
     <div><b>△</b> next weapon</div>
     <div><b>R3 / D-pad up</b> fireball · hold to throw further</div>
     <div><b>Create</b> scoreboard (online) &nbsp; <b>Options</b> pause</div>
-    <div><b>L3 + R3</b> Domain Expansion</div>
+    <div><b>L3 + R3</b> Domain Expansion / Collapse finisher</div>
   </div>
   <div class="touchonly"><div class="colhead">Mobile Touch (Scenario-Adaptive)</div>
     <div><b>Left zone</b> dynamic joystick · push up to <b>Sprint / Boost Lock</b></div>
     <div><b>Right zone</b> smooth look / flight steering (optional <b>Gyro</b>)</div>
-    <div><b>FLAME / STORM / ORB / SLASH</b> drag to track · hold <b>5s</b> for Void Slash</div>
-    <div><b>BLOCK</b> Runeblade guard · <b>CUT</b> quick slash on spells</div>
+    <div><b>FLAME / STORM / ORB / SLASH / BOLT / FROST</b> drag to track targets</div>
+    <div><b>BLOCK / SCOPE / NOVA</b> weapon secondary action · <b>CUT</b> quick slash</div>
     <div><b>FLY / LAND</b> wingsuit toggle (<b>UP</b> climb · <b>DOWN</b> dive · <b>BOOST</b> lock)</div>
     <div><b>HOOK / REEL</b> grapple swing · <b>LAUNCH</b> boost detach</div>
-    <div><b>DOMAIN</b> Domain Expansion (hidden during cutscene)</div>
+    <div><b>DOMAIN</b> expand (tap again after 3s to <b>BLAST</b> Collapse!)</div>
     <div><b>Fireball</b> hold to arc &amp; aim · drag to <b>×</b> to cancel</div>
-    <div><b>EXEC</b> Focus dash strike (solo) · <b>Weapon bar</b> tap slots 1-4</div>
+    <div><b>EXEC</b> Focus dash strike (solo) · <b>Weapon bar</b> tap slots 1-6</div>
   </div>
 </div>`;

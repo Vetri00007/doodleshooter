@@ -15,14 +15,14 @@ import { Net } from './net.js';
 import { HUD, CONTROLS_HTML } from './hud.js';
 import { audio } from './audio.js';
 import { SpellFX } from './spellfx.js';
-import { Domain } from './domain.js';
+import { Domain, DOMAIN_STYLES } from './domain.js';
 import { spawnVoidOrb, spawnWave, spawnCleave } from './weapons.js';
 import { rand, choose, clamp, damp } from './util.js';
 import { detectLan } from './lan.js';
 import { loadSoldier, buildSoldier, soldierAsset } from './soldier.js';
 import { Grass } from './grass.js';
 import { Ivy } from './ivy.js';
-import { MobileControls, TOUCH_DEFAULTS, SENS_PRESETS, resolveTouchEnabled } from './mobile.js';
+import { MobileControls, TOUCH_DEFAULTS, SENS_PRESETS, resolveTouchEnabled, computeAimAssistFactor, encodeShareCode, decodeShareCode } from './mobile.js';
 
 const canvas = document.getElementById('c');
 const R = new InkRenderer(canvas);
@@ -68,6 +68,22 @@ function wireVoxels() {
   // the world changed shape: its cached shadows are stale, and the enemies' routes get rebuilt once
   // it has been quiet for a moment
   vw.onChange = () => { R.invalidateStaticShadows(); navT = 1.2; };
+  vw.isOccupied = (x, y, z) => {
+    if (typeof player !== 'undefined' && player && player.alive) {
+      const p = player.body.pos;
+      if (Math.abs(x - p.x) < 0.72 && Math.abs(z - p.z) < 0.72 && y >= p.y - 0.15 && y <= p.y + player.body.height + 0.15) return true;
+    }
+    if (typeof enemies !== 'undefined' && enemies && enemies.enemies) {
+      for (const e of enemies.enemies) {
+        if (!e.alive) continue;
+        const p = e.body.pos, r = e.body.halfW + 0.35;
+        if (Math.abs(x - p.x) < r && Math.abs(z - p.z) < r && y >= p.y - 0.1 && y <= p.y + e.body.height + 0.1) return true;
+      }
+    }
+    return false;
+  };
+  vw.onRepair = (pos, n) => { if (n > 8 && Math.random() < 0.3) audio.bulletImpact(pos); };
+  vw.setRepairMode(localStorage.getItem('doodle_repair_mode') || 'timed');
   vw.onDetach = (c, n) => { if (n > 40) audio.crumble(c, Math.min(1, n / 2000)); };
   // a falling piece lands: whatever is under it is crushed
   vw.onCrush = (p, half, n, speed) => {
@@ -151,6 +167,12 @@ const settings = {
   musicVol: localStorage.getItem('doodle_music_vol') == null ? 45 : Number(localStorage.getItem('doodle_music_vol')),
   haptics: localStorage.getItem('doodle_haptics') !== '0',
   hapticStrength: localStorage.getItem('doodle_haptic_str') == null ? 100 : Number(localStorage.getItem('doodle_haptic_str')),
+  quality: localStorage.getItem('doodle_quality') || 'balanced',
+  showFps: localStorage.getItem('doodle_show_fps') === '1',
+  showRadar: localStorage.getItem('doodle_show_radar') !== '0',
+  autoFire: localStorage.getItem('doodle_auto_fire') === '1',
+  repairMode: localStorage.getItem('doodle_repair_mode') || 'timed',
+  domainStyle: localStorage.getItem('doodle_domain_style') || 'shrine',
   ...loadTouchSettings(),
 };
 let mobile = null;
@@ -180,12 +202,21 @@ function applySettings() {
   input.hapticStrength = clamp((settings.hapticStrength ?? 100) / 100, 0, 1);
   audio.setSfxVolume(clamp((settings.sfxVol ?? 72) / 100, 0, 1));
   audio.setMusicVolume(clamp((settings.musicVol ?? 45) / 100, 0, 1));
+  R.setQualityPreset(settings.quality || 'balanced');
+  ctx.domain.setStyle(settings.domainStyle || 'shrine');
+  if (level.vox && level.vox.setRepairMode) level.vox.setRepairMode(settings.repairMode || 'timed');
   settings.gyro = settings.gyroMode !== 'off';
   localStorage.setItem('doodle_sens', String(settings.sens)); localStorage.setItem('doodle_invert', settings.invert ? '1' : '0');
   localStorage.setItem('doodle_sfx_vol', String(settings.sfxVol));
   localStorage.setItem('doodle_music_vol', String(settings.musicVol));
   localStorage.setItem('doodle_haptics', settings.haptics ? '1' : '0');
   localStorage.setItem('doodle_haptic_str', String(settings.hapticStrength));
+  localStorage.setItem('doodle_quality', settings.quality);
+  localStorage.setItem('doodle_show_fps', settings.showFps ? '1' : '0');
+  localStorage.setItem('doodle_show_radar', settings.showRadar ? '1' : '0');
+  localStorage.setItem('doodle_auto_fire', settings.autoFire ? '1' : '0');
+  localStorage.setItem('doodle_repair_mode', settings.repairMode);
+  localStorage.setItem('doodle_domain_style', settings.domainStyle);
   localStorage.setItem('doodle_touch_mode', settings.touchMode);
   localStorage.setItem('doodle_touch_preset', settings.touchPreset);
   localStorage.setItem('doodle_touch_sens', String(settings.touchSens));
@@ -414,7 +445,7 @@ function remoteSpell(d) {
   if (d.k === 'flame') { const a = V3(d.a), b = V3(d.b); for (let t = 0; t <= 1; t += 0.2) { const p = a.clone().lerp(b, t); effects._spawn('drop', p, new THREE.Vector3(rand(-1, 1), rand(0.5, 2), rand(-1, 1)), { size: rand(0.12, 0.3) * (0.4 + t), life: 0.25, ink: t < 0.3 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -3, drag: 2, collide: null, grow: 1.8, shrink: false }); } if (Math.random() < 0.5) fx.smoke.spawn(b, { hot: 0.3, size: 0.24, rise: 2.4 }); audio.remoteSpell('flame', a); }
   else if (d.k === 'storm') { let from = V3(d.a); for (const e of d.b || []) { const p = V3(e); fx.bolt(from, p, 0.045, 0.08, 0.45, 2); from = p; } if (Math.random() < 0.4) audio.remoteSpell('storm', from); }
   else if (d.k === 'void') { spawnVoidOrb(ctx, V3(d.p), V3(d.v), d.c || 0, true, d.u || 1); audio.remoteSpell('void', V3(d.p)); }
-  else if (d.k === 'domain') { ctx.domain.openRemote(V3(d.c)); }
+  else if (d.k === 'domain') { ctx.domain.openRemote(V3(d.c), d.s || 'shrine'); }
   else if (d.k === 'cleave') { spawnCleave(ctx, V3(d.o), V3(d.f), d.r || 0, true); }
   else if (d.k === 'wave') { spawnWave(ctx, d.s || 1, true, V3(d.o), V3(d.d)); audio.remoteSpell('wave', V3(d.o)); }
 }
@@ -469,7 +500,9 @@ function updateArenaPickups(dt) {
 // ---------------- solo waves ----------------
 const ROSTER = [
   { t: 'grunt', from: 1, w: 10 }, { t: 'rusher', from: 2, w: 6 }, { t: 'bomber', from: 3, w: 3 },
-  { t: 'sniper', from: 3, w: 4 }, { t: 'flyer', from: 4, w: 4 }, { t: 'heavy', from: 5, w: 4 }, { t: 'shield', from: 6, w: 4 },
+  { t: 'sniper', from: 3, w: 4 }, { t: 'assassin', from: 3, w: 4 }, { t: 'flyer', from: 4, w: 4 },
+  { t: 'paladin', from: 4, w: 3 }, { t: 'pyromancer', from: 4, w: 3 }, { t: 'heavy', from: 5, w: 4 },
+  { t: 'frostknight', from: 5, w: 3 }, { t: 'shield', from: 6, w: 4 },
 ];
 const MODIFIERS = [
   { name: '', apply: () => { enemies.mods.speed = 1; enemies.mods.damage = 1; } },
@@ -485,7 +518,7 @@ const tips = () => [
   `Press <b>${hud.key('jump')}</b> again in the air to double jump`,
 ];
 const bossFor = (n) => BOSSES[(Math.floor(n / 5) - 1) % BOSSES.length];
-const enemyName = (t) => ({ boss: 'Lich King', eraser: 'Rune Golem', inkblot: 'Miasma Slime' })[t] || t.toUpperCase();
+const enemyName = (t) => ({ boss: 'Lich King', eraser: 'Rune Golem', inkblot: 'Miasma Slime', assassin: 'Shadow Assassin', paladin: 'Paladin Warden', pyromancer: 'Pyromancer', frostknight: 'Frost Sentinel' })[t] || t.toUpperCase();
 function startWave(n) {
   game.wave = n; game.queue = []; game.spawnT = 2; game.intermission = 0; game.boss = null; hud.setBoss(null, null);
   const boss = n > 0 && n % 5 === 0;
@@ -514,7 +547,7 @@ function pickSpawn(type) {
     const fits = (sp) => !world.overlapsAABB({ x: sp.x - 1.1, y: sp.y + 0.1, z: sp.z - 1.1 }, { x: sp.x + 1.1, y: sp.y + 5.2, z: sp.z + 1.1 });
     const open = spots.filter((sp) => fits(sp)); const far = open.filter((sp) => sp.distanceTo(pp) > 20);
     if (far.length) return choose(far).clone(); if (open.length) return choose(open).clone();
-    for (let i = 0; i < 200; i++) { const a = Math.random() * Math.PI * 2, r = 22 + Math.random() * 18; const c = new THREE.Vector3(clamp(pp.x + Math.cos(a) * r, -44, 44), 0, clamp(pp.z + Math.sin(a) * r, -44, 44)); c.y = world.groundBelow(c.x, 30, c.z, 40); if (c.y > -3 && fits(c)) return c; }
+    for (let i = 0; i < 200; i++) { const a = Math.random() * Math.PI * 2, r = 22 + Math.random() * 18; const c = new THREE.Vector3(clamp(pp.x + Math.cos(a) * r, -44, 44), 0, clamp(pp.z + Math.cos(a) * 0 + Math.sin(a) * r, -44, 44)); c.y = world.groundBelow(c.x, 30, c.z, 40); if (c.y > -3 && fits(c)) return c; }
     return level.playerStart.clone();
   }
   let cands = spots.filter((s) => { const d = s.distanceTo(pp); return d > 14 && d < 48; });
@@ -536,13 +569,15 @@ function updateWaves(dt) {
     }
   }
   if (!game.queue.length && enemies.alive === 0) {
-    game.intermission = 8; hud.message('Wave ' + game.wave + ' repelled', 'Catch your breath · +' + 200 * game.wave, 2.5);
+    game.intermission = 8; hud.message('Wave ' + game.wave + ' repelled', 'Catch your breath · castle repairing · +' + 200 * game.wave, 2.5);
+    if (level.vox && settings.repairMode !== 'off' && level.vox.repairNow) level.vox.repairNow(null, Infinity, 0.1);
     game.addScore(200 * game.wave, null); audio.waveClear(); player.hp = Math.min(player.maxHp, player.hp + 40);
   }
   hud.setWave(game.wave, enemies.alive + game.queue.length);
 }
 enemies.onKill = (e, info, over) => {
   game.kills++; game.combo++; game.comboT = 3.5;
+  if (ctx.domain) ctx.domain.onKillInside(e.center);
   let label = e.T.name, pts = e.T.score;
   if (info.crit) { label = 'Headshot'; pts += 60; }
   if (info.source === 'katana') { label = over ? 'Cut in two' : 'Cut down'; pts += 50; }
@@ -553,6 +588,7 @@ enemies.onKill = (e, info, over) => {
   if (info.source === 'flame') { label = 'Burnt to a crisp'; pts += 30; }
   if (info.source === 'storm') { label = 'Thunderstruck'; pts += 30; }
   if (info.source === 'void') { label = 'Annihilated'; pts += 40; }
+  if (info.source === 'frost') { label = 'Shattered'; pts += 35; }
   if (info.source === 'cleave') { label = 'Void Slash · split in two'; pts += 100; }
   if (info.source === 'fall') label = 'Fell into the abyss';
   else if (!player.body.onGround && info.source !== 'deflect') { label += ' · Air kill'; pts += 40; }
@@ -627,7 +663,7 @@ function updateFocus(dt) {
 }
 
 // ---------------- free for all: spawning, death, scoring ----------------
-const HOW = { flame: "Dragon's Breath", storm: 'Storm Rod', void: 'Void Orb', katana: 'Runeblade', cleave: 'Void Slash', grenade: 'Fireball', deflect: 'their own arrow' };
+const HOW = { flame: "Dragon's Breath", storm: 'Storm Rod', void: 'Void Orb', katana: 'Runeblade', sniper: 'Heavy Crossbow', frost: 'Frost Lance', cleave: 'Void Slash', grenade: 'Fireball', deflect: 'their own arrow' };
 const howWord = (src) => HOW[src] || null;
 const spawnSpots = () => (level.arenaSpawns && level.arenaSpawns.length ? level.arenaSpawns : level.spawns);
 function arenaSpawn() {
@@ -885,6 +921,35 @@ function settingsHTML() {
       <label>Haptic Strength <input type="range" id="setHapticStr" min="0" max="100" step="5" value="${settings.hapticStrength}"><b id="setHapticStrV">${settings.hapticStrength}%</b></label>
       <div class="mob-test-cell"><button type="button" class="mob-test-btn" id="testSfxHaptic">Test Sound &amp; Haptic</button></div>
     </div>
+    <div class="mob-grid" id="worldSettings">
+      <div class="mob-subhead">Graphics, World &amp; Domain</div>
+      <label>Graphics Quality
+        <select id="setQuality">
+          <option value="low" ${settings.quality === 'low' ? 'selected' : ''}>Low (Smooth)</option>
+          <option value="balanced" ${settings.quality === 'balanced' ? 'selected' : ''}>Balanced</option>
+          <option value="high" ${settings.quality === 'high' ? 'selected' : ''}>High (Crisp)</option>
+        </select>
+      </label>
+      <label>Castle Self-Repair
+        <select id="setRepairMode">
+          <option value="timed" ${settings.repairMode === 'timed' ? 'selected' : ''}>Timed (14s)</option>
+          <option value="wave" ${settings.repairMode === 'wave' ? 'selected' : ''}>Wave Clear</option>
+          <option value="off" ${settings.repairMode === 'off' ? 'selected' : ''}>Off</option>
+        </select>
+      </label>
+      <label>Domain Aspect
+        <select id="setDomainStyle">
+          <option value="shrine" ${settings.domainStyle === 'shrine' ? 'selected' : ''}>Malevolent Shrine</option>
+          <option value="void" ${settings.domainStyle === 'void' ? 'selected' : ''}>Infinite Void</option>
+          <option value="solar" ${settings.domainStyle === 'solar' ? 'selected' : ''}>Solar Citadel</option>
+        </select>
+      </label>
+      <div class="mob-test-cell"><button type="button" class="mob-test-btn" id="repairCastleBtn">Repair Castle Now</button></div>
+      <label><input type="checkbox" id="setShowRadar" ${settings.showRadar ? 'checked' : ''}> Threat Radar</label>
+      <label><input type="checkbox" id="setShowFps" ${settings.showFps ? 'checked' : ''}> Show FPS counter</label>
+      <label><input type="checkbox" id="setAutoFire" ${settings.autoFire ? 'checked' : ''}> Auto-Fire (Touch)</label>
+      <div class="mob-test-cell"><button type="button" class="mob-test-btn" id="shareCodeBtn">Copy / Share Code</button></div>
+    </div>
     ${showMob ? `<div class="mob-grid" id="mobSettings">
       <div class="mob-subhead">BGMI &amp; CODM Sensitivity &amp; Controls</div>
       <label>Preset
@@ -939,7 +1004,7 @@ function settingsHTML() {
       <label><input type="checkbox" id="setLeftFire" ${settings.leftFire ? 'checked' : ''}> Left fire button (claw)</label>
       <label><input type="checkbox" id="setFireAim" ${settings.fireAim ? 'checked' : ''}> Drag on fire to aim</label>
       <label><input type="checkbox" id="setAutoSprint" ${settings.autoSprint ? 'checked' : ''}> Auto-sprint / boost lock</label>
-      <div class="mob-cust-row"><button type="button" class="mob-cust-btn" id="openHudEditor">Customize HUD Layout</button></div>
+      <div class="mob-cust-row" style="gap:8px;flex-wrap:wrap"><button type="button" class="mob-cust-btn" id="openHudEditor">Customize HUD Layout</button><button type="button" class="mob-test-btn" id="importCodeBtn">Import Code</button></div>
     </div>` : ''}
   </div>`;
 }
@@ -1040,6 +1105,82 @@ function wireSettings() {
   bindChk('setLeftFire', 'leftFire');
   bindChk('setFireAim', 'fireAim');
   bindChk('setAutoSprint', 'autoSprint');
+  bindChk('setShowFps', 'showFps');
+  bindChk('setShowRadar', 'showRadar');
+  bindChk('setAutoFire', 'autoFire');
+  const qSel = q('setQuality');
+  if (qSel) qSel.addEventListener('change', () => { settings.quality = qSel.value; applySettings(); hud.tip(`Graphics: ${qSel.options[qSel.selectedIndex].text}`, 1.4); });
+  const repSel = q('setRepairMode');
+  if (repSel) repSel.addEventListener('change', () => { settings.repairMode = repSel.value; applySettings(); });
+  const domSel = q('setDomainStyle');
+  if (domSel) domSel.addEventListener('change', () => { settings.domainStyle = domSel.value; applySettings(); hud.tip(`Domain aspect: ${DOMAIN_STYLES[settings.domainStyle]?.name || settings.domainStyle}`, 1.6); });
+  const repBtn = q('repairCastleBtn');
+  if (repBtn) repBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const n = level.vox && level.vox.repairNow ? level.vox.repairNow(null, Infinity, 0.02) : 0;
+    hud.tip(n > 0 ? `Repairing ${n} damaged blocks…` : 'Castle is already intact', 1.8);
+  });
+  const exportSettingsCode = () => encodeShareCode({
+    v: 1, preset: settings.touchPreset, sens: settings.touchSens, blockSens: settings.touchBlockSens,
+    fireSens: settings.touchFireSens, flightSens: settings.touchFlightSens, accelMode: settings.touchAccelMode,
+    accelVal: settings.touchAccelVal, vRatio: settings.touchVRatio, vBoost: settings.touchVBoost,
+    smooth: settings.touchSmooth, smoothStr: settings.smoothStrength, joyMode: settings.joyMode,
+    aimAssist: settings.aimAssist, gyroMode: settings.gyroMode, gyroSens: settings.gyroSens,
+    gyroAdsSens: settings.gyroAdsSens, hudScale: settings.hudScale, hudOpacity: settings.hudOpacity,
+    quality: settings.quality, repairMode: settings.repairMode, domainStyle: settings.domainStyle,
+    autoFire: settings.autoFire, showRadar: settings.showRadar, showFps: settings.showFps,
+    hudPreset: mobile ? mobile.hudPreset : 'default', hudLayout: mobile ? mobile.hudLayout : {},
+  });
+  const applySettingsCode = (str) => {
+    const d = decodeShareCode(str);
+    if (!d || typeof d !== 'object') return false;
+    const setNum = (k, v, min, max) => { if (Number.isFinite(Number(v))) settings[k] = clamp(Number(v), min, max); };
+    if (d.preset) settings.touchPreset = String(d.preset);
+    setNum('touchSens', d.sens, 25, 300); setNum('touchBlockSens', d.blockSens, 25, 300);
+    setNum('touchFireSens', d.fireSens, 25, 300); setNum('touchFlightSens', d.flightSens, 25, 300);
+    if (['fixed', 'accel', 'distance'].includes(d.accelMode)) settings.touchAccelMode = d.accelMode;
+    setNum('touchAccelVal', d.accelVal, 0, 200); setNum('touchVRatio', d.vRatio, 0.5, 1.3);
+    setNum('touchVBoost', d.vBoost, 0.8, 1.8); if (d.smooth != null) settings.touchSmooth = !!d.smooth;
+    setNum('smoothStrength', d.smoothStr, 0, 100);
+    if (d.joyMode === 'fixed' || d.joyMode === 'floating') settings.joyMode = d.joyMode;
+    if (['off', 'light', 'standard'].includes(d.aimAssist)) settings.aimAssist = d.aimAssist;
+    if (['off', 'ads', 'always'].includes(d.gyroMode)) settings.gyroMode = d.gyroMode;
+    setNum('gyroSens', d.gyroSens, 25, 400); setNum('gyroAdsSens', d.gyroAdsSens, 25, 400);
+    setNum('hudScale', d.hudScale, 75, 130); setNum('hudOpacity', d.hudOpacity, 40, 100);
+    if (['low', 'balanced', 'high'].includes(d.quality)) settings.quality = d.quality;
+    if (['timed', 'wave', 'off'].includes(d.repairMode)) settings.repairMode = d.repairMode;
+    if (DOMAIN_STYLES[d.domainStyle]) settings.domainStyle = d.domainStyle;
+    if (d.autoFire != null) settings.autoFire = !!d.autoFire;
+    if (d.showRadar != null) settings.showRadar = !!d.showRadar;
+    if (d.showFps != null) settings.showFps = !!d.showFps;
+    if (mobile && d.hudLayout && typeof d.hudLayout === 'object') {
+      mobile.hudPreset = d.hudPreset || 'custom';
+      mobile.hudLayout = d.hudLayout;
+      mobile._saveLayout(); mobile._applyHudLayout();
+    }
+    applySettings();
+    return true;
+  };
+  const shareBtn = q('shareCodeBtn');
+  if (shareBtn) shareBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const code = exportSettingsCode();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(() => hud.tip('Share code copied (KOD-...)', 2.0)).catch(() => window.prompt('Copy your Kingdom of Dawn Share Code:', code));
+    } else window.prompt('Copy your Kingdom of Dawn Share Code:', code);
+  });
+  const impBtn = q('importCodeBtn');
+  if (impBtn) impBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const code = window.prompt('Paste a Kingdom of Dawn Share Code (KOD-...):', '');
+    if (!code) return;
+    if (applySettingsCode(code)) {
+      hud.tip('Settings & HUD code imported', 2.0);
+      if (game.state === 'start') showStart(); else if (game.menu) showPause();
+    } else hud.tip('Invalid share code (expected KOD-...)', 2.2);
+  });
+  window.__game.exportSettingsCode = exportSettingsCode;
+  window.__game.applySettingsCode = applySettingsCode;
   const gyroSel = q('setGyroMode');
   if (gyroSel) gyroSel.addEventListener('change', async () => {
     const want = gyroSel.value;
@@ -1231,7 +1372,7 @@ function startMatch(late, spawnIdx) {
 }
 function pause() { if ((game.state !== 'play' && !(game.state === 'dying' && online())) || game.menu) return; if (player.weapon.stopCast) player.weapon.stopCast(); if (mobile) mobile.reset(); if (!online()) game.state = 'pause'; game.menu = true; showPause(); audio.reelLoop(false); }
 function resume() { if (online()) { game.menu = false; if (game.state === 'dying' && game.respawnT <= 0) game.respawnArm = input.lastActive; hud.hideScreen(); hud.setGameplayVisible(true); if (!input.usingGamepad && !input.usingTouch && !input.touchMode) input.requestLock(); return; } begin(); }
-Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart });
+Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart, settings, renderer: R, applySettings });
 hud.onScreenClick = () => {
   const st = game.state;
   if (st === 'over') { if (net.isHost) { net.send('backtolobby', {}); toLobbyScreen(); } return; }
@@ -1249,7 +1390,8 @@ for (const ev of ['pointerdown', 'touchstart', 'touchend', 'keydown']) window.ad
 hud.setDevice(input.deviceMode); applySettings(); hud.setWeapon(player.weapon.name, player.weapon.hint); showStart();
 
 // ---------------- loop ----------------
-let last = performance.now(), boardToggle = false, lockTipT = 0.5, musicHealT = 2;
+let last = performance.now(), boardToggle = false, lockTipT = 0.5, musicHealT = 2, dustT = 0;
+const _dustPos = new THREE.Vector3(), _dustVel = new THREE.Vector3();
 function tick(now) { requestAnimationFrame(tick); step(now); }
 // browsers starve animation frames in hidden tabs; a host that alt-tabs would freeze everyone's
 // match, so a coarse timer runs extra steps (never extra frame chains) while that happens
@@ -1334,6 +1476,16 @@ function step(now) {
   if (navNext && navNext.buildSliced(3)) { nav = ctx.nav = navNext; navNext = null; if (window.__game) window.__game.nav = nav; for (const e of enemies.enemies) e.path = null; }
   for (const a of level.animated) a.update(game.time);
   audio.setListener(player.eye, player.right);
+  if (st === 'play' && !game.menu && settings.quality !== 'low') {
+    dustT -= dt;
+    if (dustT <= 0) {
+      dustT = 0.22;
+      const epos = player.eye;
+      _dustPos.set(epos.x + (Math.random() - 0.5) * 20, Math.max(0.8, epos.y + (Math.random() - 0.4) * 6), epos.z + (Math.random() - 0.5) * 20);
+      _dustVel.set((Math.random() - 0.5) * 0.45, 0.14 + Math.random() * 0.25, (Math.random() - 0.5) * 0.45);
+      effects._spawn('drop', _dustPos, _dustVel, { size: 0.025 + Math.random() * 0.02, life: 2.6 + Math.random() * 1.4, ink: INK.GOLD, gravity: -0.04, drag: 0.35, collide: null, grow: 1.0, shrink: true });
+    }
+  }
   const w = player.weapon; if (w.isSpell) hud.setMana(w.mana, w.maxMana); else hud.setKatana();
   const slots = player.weapons.map((wp, i) => ({ name: wp.name, kind: wp.kind, active: i === player.weaponIndex, ammo: wp.isSpell ? String(Math.floor(wp.mana)) : '∞', empty: wp.isSpell && wp.mana < wp.minCost }));
   hud.setSlots(slots);
@@ -1346,6 +1498,28 @@ function step(now) {
       : w.kind === 'katana'
         ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
         : 0;
+    let autoFireFire = false;
+    if (settings.autoFire && mobile.enabled && st === 'play' && !game.menu && w.kind !== 'katana' && !ctx.domain.cutscene && (!w.isSpell || w.mana >= w.minCost)) {
+      const he = enemies.raycast(player.eye, player.forward, 48);
+      if (he && he.enemy && he.enemy.alive) {
+        const hw = world.raycast(player.eye, player.forward, he.dist, SEE_THROUGH);
+        if (!hw) autoFireFire = true;
+      }
+    }
+    const radar = settings.showRadar !== false ? {
+      px: player.body.pos.x,
+      pz: player.body.pos.z,
+      yaw: player.yaw,
+      range: 46,
+      enemies: enemies.enemies.filter((e) => e.alive).map((e) => ({
+        x: e.body.pos.x,
+        z: e.body.pos.z,
+        boss: !!e.T.boss,
+        elite: e.type === 'paladin' || e.type === 'frostknight' || e.type === 'pyromancer' || e.type === 'assassin',
+      })),
+      pickups: pickups.map((p) => ({ x: p.mesh.position.x, z: p.mesh.position.z, kind: p.kind })),
+      domain: (ctx.domain.active || ctx.domain.cutscene) ? { x: ctx.domain.center.x, z: ctx.domain.center.z, r: ctx.domain.r, style: ctx.domain.style } : null,
+    } : null;
     mobile.update(dt, {
       playing: st === 'play',
       menu: game.menu,
@@ -1362,11 +1536,17 @@ function step(now) {
       domainState: ctx.domain.state,
       domainCd: ctx.domain.cd,
       domainLeft: ctx.domain.left,
+      canCollapse: !!ctx.domain.canCollapse,
       chargeFrac,
       stalled: (player.flyStall || 0) > 0.35,
       airspeed: player.body.vel.length(),
       altitude: player.body.pos.y,
       manaLow: !!w.isSpell && w.mana < w.minCost,
+      showFps: !!settings.showFps,
+      fps: R.fps,
+      showRadar: settings.showRadar !== false,
+      radar,
+      autoFireFire,
       slots,
     }, { skipLookFlush: true });
   }

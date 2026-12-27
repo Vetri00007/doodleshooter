@@ -120,6 +120,19 @@ class Rubble {
     }
     if (lo >= 0) uploadRange(this.mesh.instanceMatrix, lo, hi - lo + 1);
   }
+  clearNear(p, radius = 2.0) {
+    const r2 = radius * radius; let lo = -1, hi = -1;
+    for (let i = 0; i < this.n; i++) {
+      const r = this.list[i]; if (!r || r.size <= 0.01) continue;
+      if (r.p.distanceToSquared(p) < r2) {
+        r.size *= 0.65; r.awake = true;
+        if (r.size < 0.06) { r.size = 0.001; r.awake = false; }
+        _q.setFromEuler(r.rot); _s.setScalar(r.size); _m.compose(r.p, _q, _s); this.mesh.setMatrixAt(i, _m);
+        if (lo < 0) lo = i; hi = i;
+      }
+    }
+    if (lo >= 0) uploadRange(this.mesh.instanceMatrix, lo, hi - lo + 1);
+  }
   clear() { this.n = 0; this.next = 0; this.mesh.count = 0; }
 }
 
@@ -166,7 +179,8 @@ class Props {
     for (let tx = tx0; tx <= tx1; tx++) for (let tz = tz0; tz <= tz1; tz++) { const t = this.tiles.get(tx + ',' + tz); if (t) for (const p of t.pieces) if (p.alive && p.max.x >= min.x && p.min.x <= max.x && p.max.y >= min.y && p.min.y <= max.y && p.max.z >= min.z && p.min.z <= max.z) fn(p); }
   }
   destroy(p, from, push = 6) {
-    if (!p.alive) return; p.alive = false; this.dirty.add(p.tile); for (const b of p.boxes) this.dropBoxes.add(b);
+    if (!p.alive) return; p.alive = false; p.restoreAt = (this.vw._clock || 0) + (this.vw.repairDelay || 14) + rand(1, 4);
+    this.dirty.add(p.tile); for (const b of p.boxes) this.dropBoxes.add(b);
     const vw = this.vw, sx = p.max.x - p.min.x, sy = p.max.y - p.min.y, sz = p.max.z - p.min.z;
     const n = Math.max(2, Math.min(28, Math.round(sx * sy * sz * 3 + (sx + sy + sz) * 1.2)));
     const sz0 = Math.max(0.12, Math.min(VOX, Math.min(sx, sy, sz) * 1.4));
@@ -177,6 +191,25 @@ class Props {
     }
     vw.changed = true; vw.everChanged = true;
     this._pend = this._pend || []; this._pend.push(p.min.clone().subScalar(0.5), p.max.clone().addScalar(0.5));
+  }
+  restoreReady(now, force = false) {
+    const vw = this.vw; let restored = 0;
+    for (const p of this.pieces) {
+      if (p.alive) continue;
+      if (!force && now < (p.restoreAt || Infinity)) continue;
+      if (!force && !p.anchored && !this._supported(p)) { p.restoreAt = now + 1.0; continue; }
+      p.alive = true; p.restoreAt = 0; this.dirty.add(p.tile);
+      for (const b of p.boxes) if (vw.world.boxes.indexOf(b) < 0) { vw.world.boxes.push(b); if (vw.world._insert) vw.world._insert(b); }
+      if (vw.fx && restored < 6) {
+        _v.set((p.min.x + p.max.x) * 0.5, (p.min.y + p.max.y) * 0.5, (p.min.z + p.max.z) * 0.5);
+        vw.fx.smoke.spawn(_v, { size: 0.28, rise: 0.9, life: 0.9, spread: 0.4, hot: 0.2 });
+      }
+      vw.rubble.clearNear(_v.set((p.min.x + p.max.x) * 0.5, p.min.y + 0.3, (p.min.z + p.max.z) * 0.5), 1.6);
+      restored++;
+      if (!force && restored >= 4) break;
+    }
+    if (restored) vw.changed = true;
+    return restored;
   }
   hitSphere(c, r, filter, push) {
     _s.set(c.x - r, c.y - r, c.z - r); _v3.set(c.x + r, c.y + r, c.z + r);
@@ -237,11 +270,23 @@ export class VoxelWorld {
     this.pendingSeeds = []; this.falling = []; this.changed = false; this.everChanged = false;
     this.rubble = new Rubble(this, scene); this.meshes = [this.rubble.mesh]; this.props = new Props(this);
     this.boxPool = Array.from({ length: 8192 }, () => ({ min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 }, data: { vox: true }, _q: -1 })); this.boxNext = 0;
-    this.onCrush = null; this.onSettle = null; this.onCarve = null; this.onCarveBand = null; this.impulse = null;
+    this.onCrush = null; this.onSettle = null; this.onCarve = null; this.onCarveBand = null; this.impulse = null; this.onRepair = null; this.isOccupied = null;
+    this.repairMap = new Map(); this.repairMode = 'timed'; this.repairDelay = 14; this._clock = 0; this._repairSndT = 0;
     // weak materials (wood, leather, leaves) can rest on stone, but stone cannot hang off them: a
     // stone keep tied to the world only by plank bridges comes down
     this.weak = new Uint8Array(256); for (const m of [INK.ORANGE, INK.LEATHER, INK.FOLIAGE]) this.weak[m + 1] = 1;
   }
+  _recordRepair(i, x, y, z, origVal, delayScale = 1) {
+    if (!origVal || this.repairMap.has(i)) return;
+    // Bottom-up staggered delay: lower layers rebuild slightly sooner for smooth rising reassembly
+    const stagger = Math.min(3.5, Math.max(0, y - this.gy) * 0.08);
+    this.repairMap.set(i, { orig: origVal, x, y, z, readyAt: this._clock + this.repairDelay * delayScale + stagger });
+  }
+  setRepairMode(mode, delaySec = 14) {
+    this.repairMode = mode === 'off' || mode === 'wave' ? mode : 'timed';
+    this.repairDelay = Math.max(4, Math.min(60, Number(delaySec) || 14));
+  }
+  get damagedCount() { return this.repairMap.size; }
   // ---- cells ----
   idx(x, y, z) { return x + this.nx * (z + this.nz * y); }
   get(x, y, z) { if (y < 0) return 255; if (x < 0 || z < 0 || x >= this.nx || y >= this.ny || z >= this.nz) return 0; return this.cells[x + this.nx * (z + this.nz * y)]; }
@@ -386,6 +431,7 @@ export class VoxelWorld {
       // a ragged edge: each voxel gets its own reach, stable per cell
       const h = Math.sin(ix * 12.9898 + iy * 78.233 + iz * 37.719) * 43758.5453; const jag = 0.78 + 0.4 * (h - Math.floor(h));
       if ((px - cx) ** 2 + (py - cy) ** 2 + (pz - cz) ** 2 > (r * jag) ** 2) continue;
+      this._recordRepair(i, ix, iy, iz, v, 1.0);
       this.cells[i] = 0; removed.push(ix, iy, iz, v - 1); this._markDirty(ix, iy, iz);
     }
     if (!removed.length) return 0;
@@ -440,6 +486,7 @@ export class VoxelWorld {
       for (let iy = yStart; iy < this.ny; iy++) {
         if (iy >= gy && ao > w + 0.6 * jag) break;            // outside the cut, buildings stay (on what is left)
         const i = ix + this.nx * (iz + this.nz * iy); const v = this.cells[i]; if (!v) continue;
+        this._recordRepair(i, ix, iy, iz, v, 1.15);
         this.cells[i] = 0; removed.push(ix, iy, iz, v - 1); this._markDirty(ix, iy, iz);
       }
     }
@@ -457,7 +504,7 @@ export class VoxelWorld {
         const dx = a === 0 ? 1 : a === 1 ? -1 : 0, dy = a === 2 ? 1 : a === 3 ? -1 : 0, dz = a === 4 ? 1 : a === 5 ? -1 : 0;
         const X = x + dx, Y = y + dy, Z = z + dz; if (X < 0 || Z < 0 || Y < 0 || X >= this.nx || Z >= this.nz || Y >= this.ny) continue;
         const j = X + this.nx * (Z + this.nz * Y); const g = this.cells[j]; if (!g || g === molten || g === char) continue;
-        const r = Math.random(); if (r < (Y >= gy ? 0.5 : 0.28)) { this.cells[j] = r < 0.16 ? molten : char; this._markDirty(X, Y, Z); }
+        const r = Math.random(); if (r < (Y >= gy ? 0.5 : 0.28)) { this._recordRepair(j, X, Y, Z, g, 0.9); this.cells[j] = r < 0.16 ? molten : char; this._markDirty(X, Y, Z); }
         if (Y >= gy) this.pendingSeeds.push(j);
       }
     }
@@ -503,6 +550,7 @@ export class VoxelWorld {
     const cellsOut = new Int32Array(list.length * 4);
     for (let k = 0; k < list.length; k++) {
       const i = list[k]; const y = Math.floor(i / L), r = i - y * L, z = Math.floor(r / nx), x = r - z * nx;
+      this._recordRepair(i, x, y, z, this.cells[i], 1.15);
       cellsOut[k * 4] = x; cellsOut[k * 4 + 1] = y; cellsOut[k * 4 + 2] = z; cellsOut[k * 4 + 3] = this.cells[i] - 1;
       this.cells[i] = 0; this._markDirty(x, y, z);
       if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z; if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z; sx += x; sy += y; sz += z;
@@ -555,12 +603,75 @@ export class VoxelWorld {
     if (this.onCrush) this.onCrush(p, f.half, n, Math.abs(f.v.y));
     this.scene.remove(mesh); mesh.geometry.dispose();
   }
+  // Trigger fast repair globally (wave clear / manual button) or inside a dome (Solar Citadel)
+  repairNow(center = null, radius = Infinity, fastDelay = 0.05) {
+    let touched = 0;
+    const r2 = radius < Infinity ? radius * radius : Infinity;
+    for (const [idx, rec] of this.repairMap) {
+      if (center) {
+        const wx = this.ox + (rec.x + 0.5) * VOX, wy = this.oy + (rec.y + 0.5) * VOX, wz = this.oz + (rec.z + 0.5) * VOX;
+        const d2 = (wx - center.x) ** 2 + (wy - center.y) ** 2 + (wz - center.z) ** 2;
+        if (d2 > r2) continue;
+      }
+      const stagger = Math.min(2.2, Math.max(0, rec.y - this.gy) * 0.04);
+      rec.readyAt = Math.min(rec.readyAt, this._clock + fastDelay + stagger);
+      touched++;
+    }
+    if (!center) {
+      for (const p of this.props.pieces) if (!p.alive) p.restoreAt = Math.min(p.restoreAt || Infinity, this._clock + 0.8);
+    }
+    return touched;
+  }
+  _updateRepair(dt) {
+    if (this.repairMode === 'off' && !this._forceRepair) return;
+    if (!this.repairMap.size && this.props.pieces.every((p) => p.alive)) { this._forceRepair = false; return; }
+    const now = this._clock;
+    // Collect due entries sorted bottom-up so stone rises naturally from the ground
+    const due = [];
+    for (const [idx, rec] of this.repairMap) {
+      if (now >= rec.readyAt) due.push([idx, rec]);
+      if (due.length >= 240) break;
+    }
+    if (due.length) {
+      due.sort((a, b) => a[1].y - b[1].y);
+      const t0 = performance.now(); let fixed = 0, lastPos = null;
+      for (let k = 0; k < due.length && fixed < 48; k++) {
+        if (fixed > 6 && performance.now() - t0 > 1.3) break;
+        const [idx, rec] = due[k];
+        const wx = this.ox + (rec.x + 0.5) * VOX, wy = this.oy + (rec.y + 0.5) * VOX, wz = this.oz + (rec.z + 0.5) * VOX;
+        // Never trap player or living enemy inside regenerating masonry
+        if (this.isOccupied && this.isOccupied(wx, wy, wz)) { rec.readyAt = now + 0.6; continue; }
+        const cur = this.cells[idx];
+        // Void Slash scorched molten cools to char first before restoring original stone/wood
+        if (cur === INK.FIRE + 1 && rec.orig !== INK.FIRE + 1) {
+          this.cells[idx] = INK.BLACK + 1; rec.readyAt = now + 1.2; this._markDirty(rec.x, rec.y, rec.z); fixed++;
+          continue;
+        }
+        this.cells[idx] = rec.orig;
+        this.repairMap.delete(idx);
+        this._markDirty(rec.x, rec.y, rec.z);
+        fixed++;
+        if (fixed % 8 === 1 && this.fx) {
+          _v.set(wx, wy, wz);
+          this.fx.smoke.spawn(_v, { size: 0.22, rise: 0.7, life: 0.75, spread: 0.35, hot: 0.12 });
+          this.rubble.clearNear(_v, 1.8);
+          lastPos = _v.clone();
+        }
+      }
+      if (fixed) {
+        this.changed = true;
+        if (this.onRepair && lastPos && now - this._repairSndT > 0.35) { this._repairSndT = now; this.onRepair(lastPos, fixed); }
+      }
+    }
+    this.props.restoreReady(now, false);
+  }
   // ---- per frame ----
   update(dt) {
+    this._clock += dt;
     if (this.pendingSeeds.length) this._checkSupport(2.5);
     this._updateFalling(dt);
-    // rebuild a few changed chunks a frame (the closest ones first would be nicer; order is fine)
-    // rebuild changed chunks for at most ~3 ms a frame (always at least one)
+    this._updateRepair(dt);
+    // rebuild changed chunks for at most ~2.2 ms a frame (always at least one)
     const t0 = performance.now(); let first = true;
     for (const key of this.dirty) { if (!first && performance.now() - t0 > 2.2) break; first = false; this.dirty.delete(key); const [cx, cy, cz] = key.split(',').map(Number); this._buildChunk(cx, cy, cz); }
     this.props.update();

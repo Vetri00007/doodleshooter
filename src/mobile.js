@@ -333,44 +333,56 @@ export function isInCancelZone(px, py, rect, margin = 1.25) {
 /** Pure scenario-adaptive control state derivation for Kingdom of Dawn. */
 export function getScenarioLayout(s = {}) {
   const isSword = s.weaponKind === 'katana';
+  const isCrossbow = s.weaponKind === 'crossbow';
+  const isFrost = s.weaponKind === 'frost';
   const flying = !!s.flying;
   const grappling = !!s.grappling;
   const domainActive = s.domainState === 'active';
   const domainCutscene = s.domainState === 'cutscene';
   const domainCd = Math.max(0, Math.ceil(s.domainCd || 0));
   const domainLeft = Math.max(0, Math.ceil(s.domainLeft || 0));
+  const canCollapse = !!s.canCollapse && domainActive;
 
   let scenario = 'spell';
   if (domainCutscene) scenario = 'cutscene';
   else if (flying) scenario = 'flight';
   else if (grappling) scenario = 'grapple';
   else if (isSword) scenario = 'sword';
+  else if (isCrossbow) scenario = 'crossbow';
+  else if (isFrost) scenario = 'frost';
 
   let fireLabel = 'CAST';
   if (isSword) fireLabel = domainActive ? '1000' : 'SLASH';
+  else if (isCrossbow) fireLabel = domainActive ? 'RAIN' : 'BOLT';
+  else if (isFrost) fireLabel = domainActive ? 'SPEAR' : 'FROST';
   else if (s.weaponKind === 'flame') fireLabel = domainActive ? 'METEOR' : 'FLAME';
   else if (s.weaponKind === 'storm') fireLabel = domainActive ? 'JUDGE' : 'STORM';
   else if (s.weaponKind === 'void') fireLabel = domainActive ? 'HORIZ' : 'ORB';
 
+  const blockLabel = isCrossbow ? 'SCOPE' : isFrost ? 'NOVA' : 'BLOCK';
   const chargeFrac = Math.max(0, Math.min(1, s.chargeFrac || 0));
   const chargeReady = chargeFrac >= 0.99;
 
   return {
     scenario,
     isSword,
+    isCrossbow,
+    isFrost,
     flying,
     grappling,
     domainActive,
     domainCutscene,
+    canCollapse,
     domainReady: s.domainState === 'idle' && (s.domainCd || 0) <= 0,
-    domainLabel: domainActive ? `${domainLeft}s` : domainCd > 0 ? `${domainCd}s` : 'DOMAIN',
+    domainLabel: canCollapse ? 'BLAST' : domainActive ? `${domainLeft}s` : domainCd > 0 ? `${domainCd}s` : 'DOMAIN',
     fireLabel,
+    blockLabel,
     chargeFrac,
     chargeReady,
     chargeKind: isSword ? 'voidslash' : s.weaponKind === 'void' ? 'orb' : 'none',
     showLeftFire: !!s.leftFire && !flying,
-    showBlock: isSword && !flying,
-    showMelee: !isSword && !flying,
+    showBlock: (isSword || isCrossbow || isFrost) && !flying,
+    showMelee: !isSword && !isCrossbow && !isFrost && !flying,
     showFocus: !!s.focusActive && !s.online && !flying,
     showScore: !!s.online,
     showNadeCancel: !!s.nadeHeld,
@@ -395,12 +407,37 @@ export function getScenarioLayout(s = {}) {
 // Local offline-safe SVG logos sourced from game-icons.net (CC BY 3.0) & Lucide (ISC) via Iconify.
 // Rendered through CSS mask-image so icons tint dynamically with button state (gold/cyan/violet/crimson).
 const iconHtml = (name) => `<i class="mob-ico" aria-hidden="true" style="--ico:url('./assets/icons/${name}.svg')"></i>`;
-const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
+const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'frost', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
 const ICONS = Object.fromEntries(ICON_NAMES.map((n) => [n, iconHtml(n)]));
 
-const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE' };
+const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', frost: 'FROST' };
 const RING_CIRC = 2 * Math.PI * 44; // r=44 in 100x100 viewBox
 const LAYOUT_STORAGE_KEY = 'doodle_hud_layout';
+
+export function encodeShareCode(payload) {
+  const json = JSON.stringify(payload || {});
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return 'KOD-' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodeShareCode(code) {
+  if (typeof code !== 'string') return null;
+  const s = code.trim();
+  if (!s.startsWith('KOD-')) return null;
+  try {
+    const b64 = s.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const obj = JSON.parse(new TextDecoder().decode(bytes));
+    return obj && typeof obj === 'object' ? obj : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 export class MobileControls {
   constructor(hudRoot, input, callbacks = {}) {
@@ -480,12 +517,15 @@ export class MobileControls {
     wrap.id = 'mobileUi';
     wrap.innerHTML = `
       <div class="mob-top" id="mobTop">
+        <div class="mob-fps" id="mobFps" hidden>60 FPS</div>
         <button type="button" class="mob-mini" id="mobScore" aria-label="Scoreboard" hidden>${ICONS.score}</button>
         <button type="button" class="mob-mini" id="mobEdit" aria-label="Customize Controls">${ICONS.edit}</button>
         <button type="button" class="mob-mini" id="mobMusic" aria-label="Music">${ICONS.music}</button>
         <button type="button" class="mob-mini" id="mobFull" aria-label="Fullscreen">${ICONS.full}</button>
         <button type="button" class="mob-mini" id="mobPause" aria-label="Pause">${ICONS.pause}</button>
       </div>
+
+      <canvas class="mob-radar" id="mobRadar" width="96" height="96" aria-hidden="true"></canvas>
 
       <div class="mob-flight-hud" id="mobFlightHud" hidden>
         <span>SPD <b id="mobSpd">0</b></span>
@@ -597,7 +637,7 @@ export class MobileControls {
     const q = (id) => wrap.querySelector('#' + id);
     this.el = {
       wrap,
-      top: q('mobTop'), score: q('mobScore'), edit: q('mobEdit'), music: q('mobMusic'), full: q('mobFull'), pause: q('mobPause'),
+      top: q('mobTop'), fps: q('mobFps'), radar: q('mobRadar'), score: q('mobScore'), edit: q('mobEdit'), music: q('mobMusic'), full: q('mobFull'), pause: q('mobPause'),
       flightHud: q('mobFlightHud'), spd: q('mobSpd'), alt: q('mobAlt'), stall: q('mobStall'),
       moveZone: q('mobMoveZone'), joy: q('mobJoy'), joyKnob: q('mobJoyKnob'), sprintLock: q('mobSprintLock'), sprintLbl: q('mobSprintLbl'),
       lookZone: q('mobLookZone'),
@@ -657,7 +697,7 @@ export class MobileControls {
     this.el.edPreset.value = this.hudPreset;
     // Ensure weapon slots exist so user can drag the Weapon Bar even if opened from Start screen
     if (this.el.weapons.children.length === 0) {
-      this.el.weapons.innerHTML = ['FIRE', 'STORM', 'VOID', 'BLADE'].map((nm, i) => `
+      this.el.weapons.innerHTML = ['FIRE', 'STORM', 'VOID', 'BLADE', 'XBOW', 'FROST'].map((nm, i) => `
         <button type="button" data-slot="${i}" class="mob-wslot${i === 0 ? ' active' : ''}">
           <span class="wn">${i + 1}</span><span class="wname">${nm}</span><span class="wammo">${i === 3 ? '∞' : '100'}</span>
         </button>`).join('');
@@ -1165,12 +1205,13 @@ export class MobileControls {
   _syncTouchState() {
     if (this.editing) return;
     const ps = this._getPlayerState();
-    const isSword = ps && ps.weaponKind === 'katana';
+    const wk = ps && ps.weaponKind;
+    const hasSecondary = wk === 'katana' || wk === 'crossbow' || wk === 'frost';
     const flying = ps && ps.flying;
-    const blockActive = isSword && !flying && this.btnPtrs.has('aim');
+    const blockActive = hasSecondary && !flying && this.btnPtrs.has('aim');
     const crouchHeld = this.btnPtrs.has('crouch');
     const crouchActive = flying ? crouchHeld : (crouchHeld || this.crouchToggled || this.slideLatchT > 0);
-    const fireActive = this.btnPtrs.has('fire') || this.btnPtrs.has('fireL');
+    const fireActive = this.btnPtrs.has('fire') || this.btnPtrs.has('fireL') || (!!this._autoFireActive && !flying && !blockActive);
 
     if (this.joyState.y < 0.05) this.sprintLocked = false;
     const sprintActive = this.opts.autoSprint && (!crouchActive || flying) && (this.sprintLocked || this.joyState.sprinting);
@@ -1285,6 +1326,7 @@ export class MobileControls {
     this._dashPulse = 0;
     this._meleePulse = 0;
     this._flyPulse = 0;
+    this._autoFireActive = false;
     this.btnPtrs.clear();
     this.smoother.reset();
     this.joyState = computeJoystick(0, 0, this.joyRadius, 0.12, 0.86, this.opts.autoSprint);
@@ -1331,9 +1373,11 @@ export class MobileControls {
     }
 
     if (!snap.playing || snap.menu || snap.domainState === 'cutscene') {
-      if (this.joyPtr !== null || this.lookPtr !== null || this.btnPtrs.size > 0 || this.slideLatchT > 0 || this.crouchToggled) {
+      if (this.joyPtr !== null || this.lookPtr !== null || this.btnPtrs.size > 0 || this.slideLatchT > 0 || this.crouchToggled || this._autoFireActive) {
         this.reset();
       }
+      if (this.el.fps) this.el.fps.hidden = true;
+      if (this.el.radar) this.el.radar.hidden = true;
       if (this._layoutCache.scenario !== 'cutscene') {
         this.el.wrap.dataset.scenario = 'cutscene';
         this._layoutCache.scenario = 'cutscene';
@@ -1341,7 +1385,32 @@ export class MobileControls {
       return;
     }
 
+    this._autoFireActive = !!snap.autoFireFire;
     this._syncTouchState();
+
+    // Optional FPS readout pill
+    const showFps = !!snap.showFps && snap.playing && !snap.menu;
+    if (this.el.fps) {
+      this.el.fps.hidden = !showFps;
+      if (showFps) {
+        const fTxt = `${Math.round(snap.fps || 60)} FPS`;
+        if (this._fpsTxt !== fTxt) { this._fpsTxt = fTxt; this.el.fps.textContent = fTxt; }
+      }
+    }
+    // Optional circular threat radar (throttled ~18Hz to reduce 2D canvas churn on mobile)
+    if (this.el.radar) {
+      const showR = snap.showRadar !== false && snap.playing && !snap.menu && snap.domainState !== 'cutscene';
+      this.el.radar.hidden = !showR;
+      if (showR && snap.radar) {
+        const nowR = performance.now();
+        const rYaw = snap.radar.yaw || 0, rPx = snap.radar.px || 0, rPz = snap.radar.pz || 0;
+        const moved = Math.abs(rYaw - (this._radYaw || 0)) > 0.08 || Math.abs(rPx - (this._radPx || 0)) > 1.5 || Math.abs(rPz - (this._radPz || 0)) > 1.5;
+        if (!this._radAt || nowR - this._radAt >= 55 || moved) {
+          this._radAt = nowR; this._radYaw = rYaw; this._radPx = rPx; this._radPz = rPz;
+          this.drawRadar(snap.radar);
+        }
+      }
+    }
 
     const sc = getScenarioLayout({
       weaponKind: snap.weaponKind,
@@ -1358,6 +1427,7 @@ export class MobileControls {
       domainState: snap.domainState,
       domainCd: snap.domainCd,
       domainLeft: snap.domainLeft,
+      canCollapse: snap.canCollapse,
       chargeFrac: snap.chargeFrac,
       stalled: snap.stalled,
       airspeed: snap.airspeed,
@@ -1370,11 +1440,15 @@ export class MobileControls {
     if (c.scenario !== sc.scenario) this.el.wrap.dataset.scenario = sc.scenario;
 
     if (c.fireLabel !== sc.fireLabel || c.isSword !== sc.isSword || c.weaponKind !== snap.weaponKind) {
-      const ico = snap.weaponKind === 'katana' ? ICONS.slash : snap.weaponKind === 'storm' ? ICONS.bolt : snap.weaponKind === 'void' ? ICONS.orb : ICONS.flame;
+      const ico = snap.weaponKind === 'katana' ? ICONS.slash : snap.weaponKind === 'storm' ? ICONS.bolt : snap.weaponKind === 'void' ? ICONS.orb : snap.weaponKind === 'crossbow' ? ICONS.crossbow : snap.weaponKind === 'frost' ? ICONS.frost : ICONS.flame;
       this.el.fire.querySelector('.ico').innerHTML = ico;
       this.el.fire.querySelector('.lbl').textContent = sc.fireLabel;
       this.el.fireL.querySelector('.ico').innerHTML = ico;
       c.weaponKind = snap.weaponKind;
+    }
+    if (c.blockLabel !== sc.blockLabel) {
+      const bl = this.el.block.querySelector('.lbl');
+      if (bl) bl.textContent = sc.blockLabel;
     }
     this.el.fire.classList.toggle('mana-low', sc.manaLow);
     this.el.fire.classList.toggle('charging', sc.chargeFrac > 0.01);
@@ -1416,10 +1490,11 @@ export class MobileControls {
       this.el.grapple.classList.toggle('target', sc.grappleState === 'target');
       this.el.grapple.classList.toggle('attached', sc.grappleState === 'attached');
     }
-    if (c.domainLabel !== sc.domainLabel || c.domainReady !== sc.domainReady || c.domainActive !== sc.domainActive) {
+    if (c.domainLabel !== sc.domainLabel || c.domainReady !== sc.domainReady || c.domainActive !== sc.domainActive || c.canCollapse !== sc.canCollapse) {
       this.el.domain.querySelector('.lbl').textContent = sc.domainLabel;
       this.el.domain.classList.toggle('ready', sc.domainReady);
       this.el.domain.classList.toggle('active', sc.domainActive);
+      this.el.domain.classList.toggle('collapse-ready', sc.canCollapse);
       this.el.domain.classList.toggle('cd', !sc.domainReady && !sc.domainActive);
     }
     if (c.nadeCount !== sc.nadeCount || c.nadeEmpty !== sc.nadeEmpty) {
@@ -1455,5 +1530,70 @@ export class MobileControls {
         }
       }
     }
+  }
+
+  drawRadar(data) {
+    const cv = this.el.radar;
+    if (!cv) return;
+    const g = cv.getContext('2d');
+    if (!g) return;
+    const w = cv.width, h = cv.height, cx = w * 0.5, cy = h * 0.5, R = cx - 4;
+    const range = data.range || 46;
+    const scale = R / range;
+    const cyaw = Math.cos(data.yaw || 0), syaw = Math.sin(data.yaw || 0);
+    g.clearRect(0, 0, w, h);
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    // Dark tactical dial background
+    g.fillStyle = 'rgba(12, 16, 30, 0.72)';
+    g.fillRect(0, 0, w, h);
+    // Range rings & crosshair ticks
+    g.strokeStyle = 'rgba(217, 181, 106, 0.24)';
+    g.lineWidth = 1;
+    g.beginPath(); g.arc(cx, cy, R * 0.5, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.stroke();
+    // Forward vision cone
+    g.fillStyle = 'rgba(242, 193, 96, 0.14)';
+    g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, -Math.PI * 0.5 - 0.55, -Math.PI * 0.5 + 0.55); g.closePath(); g.fill();
+    const toRadar = (dx, dz) => {
+      // Rotate world delta by player yaw so player forward is always UP on radar
+      const rx = dx * cyaw - dz * syaw;
+      const ry = dx * syaw + dz * cyaw;
+      const d = Math.hypot(rx, ry);
+      const cl = d > range * 0.94 ? (range * 0.94) / d : 1;
+      return [cx + rx * cl * scale, cy + ry * cl * scale];
+    };
+    // Active domain ring
+    if (data.domain) {
+      const [dx, dy] = toRadar(data.domain.x - data.px, data.domain.z - data.pz);
+      g.strokeStyle = data.domain.style === 'solar' ? 'rgba(255, 200, 90, 0.72)' : data.domain.style === 'void' ? 'rgba(100, 210, 255, 0.72)' : 'rgba(255, 92, 128, 0.72)';
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(dx, dy, data.domain.r * scale, 0, Math.PI * 2); g.stroke();
+    }
+    // Pickups
+    if (data.pickups) {
+      for (const p of data.pickups) {
+        const [x, y] = toRadar(p.x - data.px, p.z - data.pz);
+        g.fillStyle = p.kind === 'health' ? '#5ef28f' : '#5bbcff';
+        g.fillRect(x - 2, y - 2, 4, 4);
+      }
+    }
+    // Enemies / Elites / Bosses
+    if (data.enemies) {
+      for (const e of data.enemies) {
+        const [x, y] = toRadar(e.x - data.px, e.z - data.pz);
+        g.fillStyle = e.boss ? '#ffd95e' : e.elite ? '#c47dff' : '#ff5a52';
+        const rad = e.boss ? 4.4 : e.elite ? 3.2 : 2.5;
+        g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
+      }
+    }
+    // Player arrow
+    g.fillStyle = '#fff5cf';
+    g.beginPath(); g.moveTo(cx, cy - 5.5); g.lineTo(cx + 4, cy + 4); g.lineTo(cx, cy + 1.8); g.lineTo(cx - 4, cy + 4); g.closePath(); g.fill();
+    g.restore();
+    // Outer brass rim
+    g.strokeStyle = 'rgba(217, 181, 106, 0.78)';
+    g.lineWidth = 1.8;
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
   }
 }

@@ -940,3 +940,248 @@ export function spawnCleave(ctx, origin, F, roll, remote) {
   };
   cutActors[slot] = actor; fx.add(actor);
 }
+
+// ============================== NEW WEAPONS ==============================
+// Heavy Crossbow (slot 5): scoped precision arbalest with high-velocity piercing bolts.
+// Frost Lance (slot 6): crystalline glaive that chills/slows foes and unleashes Glacial Spike Nova.
+
+function spawnBoltVolley(ctx) {
+  const fx = ctx.spellfx;
+  const list = ultTargets(ctx).slice(0, 5);
+  if (!list.length) list.push(...Array.from({ length: 3 }, () => null));
+  for (const e of list) {
+    const end = e ? e.center.clone() : pickUltTarget(ctx).point;
+    const start = end.clone().add(_w2.set(rand(-6, 6), 44, rand(-6, 6)));
+    ctx.effects.tracer(start, end, INK.GOLD, 0.08, 0.35);
+    fx.ring(_w.copy(end).setY(Math.max(0.25, end.y - 0.5)), 4.2, 0.3);
+    ctx.effects.strokeBurst(end, INK.GOLD, 16, 10, { life: 0.35, size: 0.045 });
+    for (const tg of ctx.enemies.enemies) {
+      if (!tg.alive || tg.center.distanceTo(end) > 4.2) continue;
+      ctx.enemies.damage(tg, 185, { point: tg.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'sniper', crit: false });
+    }
+  }
+}
+
+export class HeavyCrossbow extends ViewModel {
+  constructor(ctx) {
+    super(ctx);
+    this.name = 'Heavy Crossbow';
+    this.hint = 'Hold aim for scope · fires piercing bolts';
+    this.kind = 'crossbow';
+    this.isGun = true;
+    this.scope = true;
+    this.adsFov = 38;
+    this.isSpell = true;
+    this.maxMana = 100;
+    this.mana = 100;
+    this.regenRate = 24;
+    this.regenDelay = 0.7;
+    this.regenT = 0;
+    this.minCost = 20;
+    this.cd = 0;
+    this.basePos.set(0.22, -0.2, -0.4);
+    this.setSight(0, 0.095, -0.35, 0.25);
+    this.build();
+  }
+  get spreadPx() { return this.aimAmt > 0.6 ? 2 : 9; }
+  resetSpell() { this.mana = this.maxMana; this.regenT = 0; this.cd = 0; }
+  refill(frac) { this.mana = Math.min(this.maxMana, this.mana + this.maxMana * frac); }
+  regen(dt) { this.regenT -= dt; if (this.regenT <= 0) this.mana = Math.min(this.maxMana, this.mana + this.regenRate * dt); }
+  build() {
+    const g = this.root, wood = this.wood, steel = this.steel, gold = this.gold, dark = makeInkMaterial({ ink: INK.BLACK });
+    // stock and rail
+    bx(0.065, 0.09, 0.85, 0, -0.02, -0.1, wood, g);
+    bx(0.04, 0.022, 0.68, 0, 0.03, -0.24, steel, g);
+    // steel prod (bow arms)
+    for (const sx of [-1, 1]) {
+      const arm = bx(0.36, 0.04, 0.045, sx * 0.19, 0.02, -0.5, steel, g);
+      arm.rotation.y = sx * 0.34;
+      const tip = bx(0.055, 0.055, 0.06, sx * 0.34, 0.02, -0.44, gold, g);
+      tip.rotation.y = sx * 0.34;
+    }
+    this.stringG = new THREE.Group(); g.add(this.stringG);
+    for (const sx of [-1, 1]) {
+      const st = bx(0.008, 0.008, 0.42, sx * 0.17, 0.04, -0.32, dark, this.stringG);
+      st.rotation.y = sx * -0.95;
+    }
+    // brass windlass scope tube
+    cyl(0.032, 0.28, 0, 0.095, -0.18, dark, g, 'z', 10);
+    cyl(0.036, 0.025, 0, 0.095, -0.32, gold, g, 'z', 10);
+    cyl(0.036, 0.025, 0, 0.095, -0.04, gold, g, 'z', 10);
+    // loaded steel bolt
+    this.boltMesh = cyl(0.011, 0.56, 0, 0.048, -0.36, steel, g, 'z', 6);
+    const hd = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.09, 4), gold);
+    hd.rotation.x = -Math.PI / 2; hd.position.set(0, 0.048, -0.66); g.add(hd);
+    this.boltHead = hd;
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.048, -0.7); g.add(this.muzzle);
+    hand(this.glove, 0.03, -0.08, 0.18, g, [0.4, -0.6, 1]);
+    hand(this.glove, -0.03, -0.07, -0.25, g, [-0.35, -0.9, 0.9]);
+  }
+  update(dt, st) {
+    this.cd = Math.max(0, this.cd - dt);
+    const ult = ultOn(this.ctx);
+    const loaded = this.cd < 0.22;
+    this.boltMesh.visible = loaded;
+    this.boltHead.visible = loaded;
+    this.stringG.position.z = loaded ? 0 : -0.16;
+    if (!ult) this.regen(dt); else this.mana = this.maxMana;
+    if ((st.firePressed || (st.fire && ult)) && !st.blockFire && this.cd <= 0 && (ult || this.mana >= this.minCost)) {
+      this._fire(ult);
+    }
+  }
+  _fire(ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.cd = ult ? 0.34 : 0.68;
+    if (!ult) { this.mana = Math.max(0, this.mana - this.minCost); this.regenT = this.regenDelay; }
+    audio.crossbowFire(P.eye);
+    if (!ult) setTimeout(() => audio.boltLoad(), 90);
+    this.recoil.kick(0, 0.18, 2.2); this.recoilRot.kick(-7, rand(-1.2, 1.2), 1.5);
+    P.kickFov(3.5); P.recoil(0.035, rand(-0.008, 0.008));
+    ctx.input.haptic('crit');
+    const o = P.eye, d = P.forward.clone();
+    const hitW = ctx.world.raycast(o, d, 160, SEE_THROUGH);
+    const maxD = hitW ? hitW.dist : 160;
+    this.muzzle.getWorldPosition(_w);
+    const endPt = hitW ? hitW.point.clone() : o.clone().addScaledVector(d, maxD);
+    // Pierce through up to 2 enemies in line
+    let rem = maxD, start = o.clone(), ignore = null;
+    for (let k = 0; k < 2; k++) {
+      const he = ctx.enemies.raycast(start, d, rem, ignore);
+      if (!he) break;
+      const crit = he.part === 'head';
+      ctx.enemies.damage(he.enemy, crit ? 250 : 125, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'sniper', crit });
+      ctx.effects.strokeBurst(he.point, INK.GOLD, crit ? 18 : 10, 9, { life: 0.28, size: 0.04 });
+      endPt.copy(he.point);
+      ignore = he.enemy;
+      rem -= he.dist;
+      if (rem <= 0.5) break;
+      start.copy(he.point).addScaledVector(d, 0.25);
+    }
+    const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, maxD) : null;
+    if (hp) { const crit = hp.part === 'head'; ctx.hitPlayer(hp.player, crit ? 130 : 75, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'sniper', crit }); }
+    ctx.effects.tracer(_w, endPt, ult ? INK.GOLD : INK.STEEL, 0.032, 0.16);
+    if (hitW && !ignore) ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.GOLD);
+    if (ult) spawnBoltVolley(ctx);
+    if (ctx.onShot) ctx.onShot(endPt);
+  }
+}
+
+function spawnGlacialSpears(ctx) {
+  const fx = ctx.spellfx;
+  const tgs = ultTargets(ctx).slice(0, 6);
+  if (!tgs.length) tgs.push(null, null, null);
+  for (const e of tgs) {
+    const end = e ? e.center.clone() : pickUltTarget(ctx).point;
+    const start = end.clone().add(_w2.set(rand(-3, 3), 26, rand(-3, 3)));
+    ctx.effects.tracer(start, end, INK.BOLT, 0.12, 0.4);
+    fx.ring(_w.copy(end).setY(Math.max(0.25, end.y - 0.5)), 5.0, 0.4);
+    ctx.effects.strokeBurst(end, INK.BOLT, 20, 10, { life: 0.4, size: 0.05 });
+    for (const tg of ctx.enemies.enemies) {
+      if (!tg.alive || tg.center.distanceTo(end) > 5.0) continue;
+      ctx.enemies.damage(tg, 150, { point: tg.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'frost', crit: false });
+      ctx.enemies.chill(tg, 3.0);
+    }
+  }
+}
+
+export class FrostLance extends Spell {
+  constructor(ctx) {
+    super(ctx, {
+      name: 'Frost Lance',
+      hint: 'Hold to fire chilling shards · hold aim for Glacial Nova',
+      kind: 'frost',
+      isGun: true,
+      maxMana: 100,
+      regenRate: 22,
+      regenDelay: 0.55,
+      minCost: 9,
+    });
+    this.fireCd = 0;
+    this.novaCd = 0;
+    this.ultCd = 0;
+    this.basePos.set(0.24, -0.22, -0.38);
+    this.aimPos.set(0.18, -0.18, -0.32);
+    this.build();
+  }
+  get spreadPx() { return 6; }
+  build() {
+    const g = this.root, steel = this.steel, gold = this.gold;
+    const ice = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    const crystal = makeInkMaterial({ ink: INK.WATER });
+    cyl(0.025, 1.35, 0, 0, -0.2, steel, g, 'z', 8);
+    for (const z of [-0.3, -0.58]) cyl(0.036, 0.028, 0, 0, z, gold, g, 'z', 8);
+    const spear = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.44, 5), ice);
+    spear.rotation.x = -Math.PI / 2; spear.position.set(0, 0, -1.04); g.add(spear);
+    this.shards = [];
+    for (let i = 0; i < 3; i++) {
+      const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), i === 0 ? ice : crystal);
+      sh.position.set(Math.cos(i * TAU / 3) * 0.11, Math.sin(i * TAU / 3) * 0.11, -0.78);
+      g.add(sh); this.shards.push(sh);
+    }
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -1.2); g.add(this.muzzle);
+    hand(this.glove, 0.02, -0.05, 0.18, g, [0.45, -0.6, 1]);
+    hand(this.glove, -0.03, -0.04, -0.34, g, [-0.35, -0.9, 0.9]);
+  }
+  update(dt, st) {
+    const ctx = this.ctx, P = ctx.player, ult = ultOn(ctx);
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.novaCd = Math.max(0, this.novaCd - dt);
+    this.ultCd = Math.max(0, this.ultCd - dt);
+    const t = performance.now() * 0.002;
+    this.shards.forEach((sh, i) => {
+      const a = t * (st.fire ? 4.5 : 1.6) + i * TAU / 3;
+      sh.position.set(Math.cos(a) * 0.12, Math.sin(a) * 0.12, -0.78 + Math.sin(t * 2 + i) * 0.03);
+      sh.rotation.y += dt * 4;
+    });
+    if (st.aim && !st.blockFire && this.novaCd <= 0 && (ult || this.mana >= 28)) {
+      this._castNova(ult);
+    }
+    if (st.fire && !st.blockFire && this.fireCd <= 0 && (ult || this.mana >= this.minCost)) {
+      this._fireShard(ult);
+    } else if (!st.fire) {
+      if (ult) this.mana = this.maxMana; else this.regen(dt);
+    }
+  }
+  _fireShard(ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.fireCd = ult ? 0.14 : 0.19;
+    if (!ult) { this.mana = Math.max(0, this.mana - this.minCost); this.regenT = this.regenDelay; }
+    else this.mana = this.maxMana;
+    audio.frostShot(P.eye);
+    this.recoil.kick(0, 0.05, 0.8); this.recoilRot.kick(-2, rand(-0.6, 0.6), 0.5);
+    const o = P.eye, d = P.forward.clone();
+    const hitW = ctx.world.raycast(o, d, 75, SEE_THROUGH);
+    const wallD = hitW ? hitW.dist : 75;
+    const he = ctx.enemies.raycast(o, d, wallD);
+    const endPt = he ? he.point.clone() : (hitW ? hitW.point.clone() : o.clone().addScaledVector(d, 75));
+    this.muzzle.getWorldPosition(_w);
+    ctx.effects.tracer(_w, endPt, INK.BOLT, 0.045, 0.14);
+    ctx.effects.strokeBurst(endPt, INK.BOLT, 8, 6, { life: 0.28, size: 0.032 });
+    if (he) {
+      const crit = he.part === 'head';
+      ctx.enemies.damage(he.enemy, crit ? 76 : 44, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'frost', crit });
+      ctx.enemies.chill(he.enemy, 2.4);
+    }
+    const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, wallD) : null;
+    if (hp) ctx.hitPlayer(hp.player, 30, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'frost', crit: hp.part === 'head' });
+    if (ult && this.ultCd <= 0) { this.ultCd = 0.55; spawnGlacialSpears(ctx); }
+    if (ctx.onShot) ctx.onShot(endPt);
+  }
+  _castNova(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.novaCd = ult ? 1.8 : 4.5;
+    if (!ult) { this.mana = Math.max(0, this.mana - 28); this.regenT = this.regenDelay; }
+    audio.frostNova(P.center);
+    ctx.effects.shakeAmt += 0.4; ctx.input.haptic('parry');
+    const c = P.body.pos.clone().add(_w.set(0, 0.35, 0));
+    fx.ring(c, 12.5, 0.55);
+    fx.ring(P.center.clone(), 9.5, 0.4);
+    ctx.effects.strokeBurst(P.center, INK.BOLT, 34, 15, { life: 0.45, size: 0.045 });
+    for (const e of ctx.enemies.enemies) {
+      if (!e.alive || e.center.distanceTo(P.center) > 12) continue;
+      ctx.enemies.damage(e, 75, { point: e.center.clone(), dir: _w2.subVectors(e.center, P.center).normalize(), part: 'torso', source: 'frost', crit: false });
+      ctx.enemies.chill(e, 3.0);
+    }
+    ctx.hud.tip('<b>Glacial Spike Nova</b> · foes frozen!', 1.6);
+  }
+}

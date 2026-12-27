@@ -73,7 +73,7 @@ export function buildSoldier(T, id) {
   const A = soldierAsset;
   const model = skeletonClone(A.template);
   const mat = makeInkMaterial({ ink: INK.SKIN, albedo: A.albedo, normalMap: A.normal });
-  const sh = SHIRTS[(id * 7 + 3) % SHIRTS.length];
+  const sh = T && T.shirtHue != null ? [T.shirtHue, 1.55, 1.15] : SHIRTS[(id * 7 + 3) % SHIRTS.length];
   mat.uniforms.uShirt.value.set(sh[0], sh[1] * rand(0.9, 1.1), sh[2] * rand(0.9, 1.1));
   let mesh = null;
   model.traverse((o) => { if (o.isSkinnedMesh) { o.material = mat; o.frustumCulled = false; mesh = o; } });

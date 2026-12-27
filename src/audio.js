@@ -220,6 +220,18 @@ class Sfx {
   }
   // the windlass ratchets the string back and a bolt drops onto the rail
   boltLoad() { for (let i = 0; i < 7; i++) this.noise({ dur: 0.025, gain: 0.25, type: 'bandpass', freq: 2400 - i * 120, q: 3, delay: 0.2 + i * 0.16 }); this.noise({ dur: 0.07, gain: 0.35, type: 'lowpass', freq: 900, delay: 1.5 }); this.tone({ freq: 600, freqEnd: 420, dur: 0.06, gain: 0.12, type: 'triangle', delay: 1.75 }); }
+  // frost lance: crystalline chime + icy rush
+  frostShot(pos = null) {
+    const f = rand(1100, 1380);
+    this.tone({ freq: f * 2, freqEnd: f * 1.15, dur: 0.12, gain: 0.16, type: 'sine', pos });
+    this.tone({ freq: f * 3.1, freqEnd: f * 1.9, dur: 0.09, gain: 0.08, type: 'triangle', pos });
+    this.noise({ dur: 0.1, gain: 0.24, type: 'highpass', freq: 3800, pos });
+  }
+  frostNova(pos = null) {
+    this.noise({ dur: 0.5, gain: 0.65, type: 'bandpass', freq: 3200, freqEnd: 900, q: 1.4, pos });
+    this.tone({ freq: 180, freqEnd: 55, dur: 0.45, gain: 0.45, type: 'triangle', pos });
+    [1320, 1760, 2217, 2637].forEach((f, i) => this.tone({ freq: f, freqEnd: f * 0.92, dur: 0.32, gain: 0.08, type: 'sine', delay: i * 0.025, pos }));
+  }
   // another player's weapon, heard from where they stand: a bit hotter than a bot's so it cuts through
   remoteShot(kind, pos) {
     if (kind === 'shotgun') this.fireBlast(pos);

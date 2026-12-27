@@ -18,30 +18,30 @@ const V = (r, g, b) => new THREE.Vector3(r, g, b);
 const V4 = (r, g, b, a = 0) => new THREE.Vector4(r, g, b, a);
 // lit colour (rgb) + specular strength (a)
 const PAL_LIT = [
-  V4(0.86, 0.83, 0.76, 0.0),  // stone: warm limestone
-  V4(0.90, 0.27, 0.22, 0.0),  // red: roofs, banners, cloth
-  V4(0.30, 0.28, 0.36, 0.5),  // black: iron
-  V4(0.80, 0.60, 0.40, 0.0),  // wood
+  V4(0.86, 0.83, 0.76, 0.08), // stone: warm limestone with subtle matte sheen
+  V4(0.90, 0.27, 0.22, 0.08), // red: roofs, banners, cloth
+  V4(0.30, 0.28, 0.36, 0.58), // black: iron
+  V4(0.80, 0.60, 0.40, 0.12), // wood
   V4(0.50, 0.78, 0.30, 0.0),  // grass
-  V4(0.96, 0.52, 0.92, 0.3),  // magic
-  V4(1.00, 0.80, 0.64, 0.0),  // skin
+  V4(0.96, 0.52, 0.92, 0.38), // magic
+  V4(1.00, 0.80, 0.64, 0.06), // skin
   V4(1.00, 1.00, 1.00, 0.0),  // cloud
-  V4(0.34, 0.72, 0.92, 0.9),  // water
-  V4(0.56, 0.36, 0.22, 0.0),  // leather
-  V4(0.92, 0.72, 0.30, 0.8),  // gold
-  V4(0.80, 0.85, 0.92, 1.0),  // steel
-  V4(0.62, 0.78, 0.28, 0.0),  // goblin
-  V4(0.60, 0.66, 0.56, 0.0),  // ogre
+  V4(0.34, 0.72, 0.92, 0.92), // water / frost crystal
+  V4(0.56, 0.36, 0.22, 0.14), // leather
+  V4(0.95, 0.75, 0.32, 0.92), // gold
+  V4(0.82, 0.87, 0.94, 1.0),  // steel
+  V4(0.62, 0.78, 0.28, 0.05), // goblin
+  V4(0.60, 0.66, 0.56, 0.06), // ogre
   V4(0.66, 0.88, 0.36, 0.0),  // grass tufts
-  V4(0.34, 0.66, 0.30, 0.0),  // foliage
+  V4(0.34, 0.66, 0.30, 0.04), // foliage
   V4(0.62, 0.028, 0.045, 1.0), // blood: rich arterial crimson, wet and glossy
   V4(0.90, 0.42, 0.44, 0.35), // flesh
-  V4(0.97, 0.93, 0.82, 0.2),  // bone
+  V4(0.97, 0.93, 0.82, 0.24), // bone
   V4(0.28, 0.015, 0.032, 0.92), // gore: deep coagulated venous claret
   V4(0.50, 0.48, 0.52, 0.0),  // smoke
   V4(1.00, 0.85, 0.40, 0.0),  // fire (lit fallback; it is drawn as glow)
-  V4(0.62, 0.36, 0.95, 0.4),  // arcane violet
-  V4(0.75, 0.90, 1.00, 0.6),  // lightning
+  V4(0.62, 0.36, 0.95, 0.45), // arcane violet
+  V4(0.75, 0.92, 1.00, 0.88), // lightning / frost ice
 ];
 // shadow colour: hue-shifted toward blue/purple, the way painted shadows are
 const PAL_SHD = [
@@ -335,7 +335,8 @@ export async function loadMaterials(base = './assets/mat/', size = 1024) {
   set(INK.BLUE, 'bricks', 2.0, [0.92, 0.86, 0.8], 'flag'); set(INK.STEEL, 'granite', 3.0, [0.85, 0.85, 0.9]); set(INK.ORANGE, 'wood', 1.8, [1.25, 1.2, 1.15]); set(INK.LEATHER, 'dirt', 3.0);
   set(VINK.PATH, 'cobble', 2.4, [1.05, 1.02, 0.97]); set(VINK.PATH_EDGE, 'dirt', 2.6, [0.92, 0.88, 0.82]);
   matShared.uMoss.value = L('moss'); matShared.uRough.value = L('granite');
-  set(INK.RED, 'roof', 2.2); set(INK.GREEN, 'grass', 4.0, [0.82, 0.95, 0.78]);   // (the ground under the grass: a dark mossy forest floor) set(INK.FOLIAGE, 'leaves', 2.2); set(INK.BLACK, 'dirt', 2.5, [0.38, 0.34, 0.32]); set(INK.FIRE, 'granite', 2.0, [1.7, 0.75, 0.32]);
+  set(INK.RED, 'roof', 2.2); set(INK.GREEN, 'grass', 4.0, [0.82, 0.95, 0.78]);   // (the ground under the grass: a dark mossy forest floor)
+  set(INK.FOLIAGE, 'leaves', 2.2); set(INK.BLACK, 'dirt', 2.5, [0.38, 0.34, 0.32]); set(INK.FIRE, 'granite', 2.0, [1.7, 0.75, 0.32]);
   set(INK.GOLD, 'plaster', 2.5, [1.15, 0.95, 0.55]); set(INK.PINK, 'plaster', 2.5, [1.1, 0.75, 0.85]); set(INK.CLOUD, 'plaster', 2.5); set(INK.WATER, 'iron', 2.0, [0.5, 0.7, 1.0]);
   matShared.uMatOn.value = 1;
 }
@@ -380,7 +381,7 @@ uniform vec3 uSun;
 uniform vec3 uSunCol;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHor;
-uniform float uDom; uniform vec3 uDomC; uniform float uDomR; uniform float uDomFlash; uniform float uDomT;
+uniform float uDom; uniform vec3 uDomC; uniform float uDomR; uniform float uDomFlash; uniform float uDomT; uniform float uDomTheme; uniform float uAoOn;
 uniform vec4 uLit[24];
 uniform vec3 uShd[24];
 uniform vec3 uGlow[24];
@@ -492,26 +493,39 @@ float hexEdge(vec2 uv) {
 // eclipse with a blazing corona and rays, and golden sigil rings turning overhead. a = corona (god rays).
 vec4 domainSky(vec3 dir) {
   float el = asin(clamp(dir.y, -1.0, 1.0)), az = atan(dir.z, dir.x);
-  vec3 c = mix(vec3(0.015, 0.01, 0.04), vec3(0.09, 0.03, 0.17), pow(max(dir.y, 0.0), 0.5));
+  float isVoid = smoothstep(0.5, 1.0, uDomTheme) * (1.0 - smoothstep(1.0, 1.5, uDomTheme));
+  float isSolar = smoothstep(1.5, 2.0, uDomTheme);
+  vec3 skyBot = mix(vec3(0.025, 0.008, 0.025), vec3(0.008, 0.015, 0.048), isVoid);
+  skyBot = mix(skyBot, vec3(0.09, 0.04, 0.012), isSolar);
+  vec3 skyTop = mix(vec3(0.14, 0.025, 0.08), vec3(0.02, 0.055, 0.16), isVoid);
+  skyTop = mix(skyTop, vec3(0.28, 0.13, 0.03), isSolar);
+  vec3 c = mix(skyBot, skyTop, pow(max(dir.y, 0.0), 0.5));
   vec2 np = vec2(az * 1.4 + uDomT * 0.025 + el * 1.8, el * 2.6);
   float neb = fbm(np * 1.8), neb2 = fbm(np * 3.6 + 5.0);
-  c += vec3(0.38, 0.07, 0.6) * smoothstep(0.42, 0.85, neb) * 1.3 + vec3(0.08, 0.35, 0.6) * smoothstep(0.58, 0.95, neb2) * 0.9;
-  c += vec3(1.6, 0.7, 2.2) * (smoothstep(0.56, 0.6, neb) - smoothstep(0.6, 0.65, neb)) * 0.7;          // bright filaments
+  vec3 nebA = mix(vec3(0.52, 0.06, 0.24), vec3(0.10, 0.26, 0.72), isVoid); nebA = mix(nebA, vec3(0.85, 0.42, 0.08), isSolar);
+  vec3 nebB = mix(vec3(0.32, 0.08, 0.55), vec3(0.08, 0.62, 0.85), isVoid); nebB = mix(nebB, vec3(1.1, 0.75, 0.25), isSolar);
+  vec3 filC = mix(vec3(1.8, 0.45, 0.9), vec3(0.55, 1.45, 2.2), isVoid); filC = mix(filC, vec3(2.4, 1.65, 0.5), isSolar);
+  c += nebA * smoothstep(0.42, 0.85, neb) * 1.25 + nebB * smoothstep(0.58, 0.95, neb2) * 0.9;
+  c += filC * (smoothstep(0.56, 0.6, neb) - smoothstep(0.6, 0.65, neb)) * 0.7;
   vec3 sd = dir * 170.0; float h = hash3(floor(sd)); vec3 f = fract(sd) - 0.5;
-  c += vec3(1.6, 1.5, 2.0) * step(0.982, h) * smoothstep(0.28, 0.0, length(f)) * (0.55 + 0.45 * sin(uDomT * 3.0 + h * 50.0)) * 2.2;
+  vec3 starC = mix(vec3(1.8, 1.3, 1.5), vec3(1.4, 1.9, 2.4), isVoid); starC = mix(starC, vec3(2.3, 1.9, 1.2), isSolar);
+  c += starC * step(0.982, h) * smoothstep(0.28, 0.0, length(f)) * (0.55 + 0.45 * sin(uDomT * 3.0 + h * 50.0)) * 2.1;
   vec3 E = normalize(vec3(uSun.x * 0.4, 0.78, uSun.z * 0.4 - 0.4)); float ed = dot(dir, E); float ang = acos(clamp(ed, -1.0, 1.0));
   vec3 T1 = normalize(cross(E, vec3(0.0, 1.0, 0.001))), T2 = cross(E, T1); float ra = atan(dot(dir, T2), dot(dir, T1));
   float corona = exp(-pow((ang - 0.13) / 0.012, 2.0)), glow = exp(-ang * 7.0);
   float rays = pow(abs(sin(ra * 11.0 + uDomT * 0.25)), 30.0) * smoothstep(0.55, 0.14, ang) * step(0.13, ang);
-  c += vec3(3.2, 2.3, 1.2) * corona * 2.0 + vec3(1.3, 0.6, 1.8) * glow * 0.9 + vec3(2.4, 1.6, 0.9) * rays * 0.9;
-  c = mix(c, vec3(0.0), smoothstep(0.128, 0.122, ang));                                                  // the black disc
-  // golden rings of glyphs wheeling overhead
+  vec3 corC = mix(vec3(3.2, 1.4, 0.9), vec3(1.3, 2.5, 3.3), isVoid); corC = mix(corC, vec3(3.6, 2.7, 1.1), isSolar);
+  vec3 glwC = mix(vec3(1.4, 0.35, 0.7), vec3(0.45, 0.95, 1.9), isVoid); glwC = mix(glwC, vec3(2.2, 1.35, 0.45), isSolar);
+  c += corC * corona * 2.0 + glwC * glow * 0.9 + corC * 0.75 * rays * 0.9;
+  c = mix(c, mix(vec3(0.0), vec3(0.95, 0.72, 0.24), isSolar * 0.85), smoothstep(0.128, 0.122, ang));
+  // sigil rings wheeling overhead
   float gl = 0.0;
   for (int k = 0; k < 3; k++) { float er = k == 0 ? 0.62 : k == 1 ? 0.9 : 1.2; float sp = k == 1 ? -0.05 : 0.04;
     gl = max(gl, 1.0 - smoothstep(0.002, 0.006, abs(el - er)));
     gl = max(gl, step(0.9, abs(sin((az + uDomT * sp) * (k == 0 ? 48.0 : 30.0)))) * (1.0 - smoothstep(0.012, 0.03, abs(el - er - 0.025)))); }
-  c += vec3(2.2, 1.5, 0.5) * gl * 0.8;
-  c += vec3(0.7, 0.6, 1.2) * uDomFlash * 0.6;
+  vec3 glyphC = mix(vec3(2.2, 0.85, 0.55), vec3(0.9, 2.0, 2.6), isVoid); glyphC = mix(glyphC, vec3(2.6, 2.0, 0.75), isSolar);
+  c += glyphC * gl * 0.8;
+  c += glwC * uDomFlash * 0.5;
   return vec4(c, corona * 1.5 + rays * 0.5 + glow * 0.3);
 }
 // the dome seen from inside or out: a shimmering hexagonal lattice with waves running up it
@@ -527,7 +541,12 @@ vec3 domainShell(vec3 rd, float maxT) {
   float line = 1.0 - smoothstep(0.015, 0.06, e);
   float fres = pow(1.0 - abs(dot(rd, n)), 2.5);
   float wave = pow(0.5 + 0.5 * sin(el * 10.0 - uDomT * 2.4), 6.0);
-  return (vec3(0.8, 0.4, 1.5) * line * (0.1 + fres * 0.45 + wave * 0.55) + vec3(0.3, 0.1, 0.5) * fres * 0.2 + vec3(1.0, 0.8, 1.7) * uDomFlash * line * 0.6) * uDom;
+  float isVoid = smoothstep(0.5, 1.0, uDomTheme) * (1.0 - smoothstep(1.0, 1.5, uDomTheme));
+  float isSolar = smoothstep(1.5, 2.0, uDomTheme);
+  vec3 lineC = mix(vec3(1.1, 0.32, 0.72), vec3(0.32, 0.92, 1.65), isVoid); lineC = mix(lineC, vec3(1.7, 1.25, 0.35), isSolar);
+  vec3 rimC = mix(vec3(0.42, 0.08, 0.25), vec3(0.08, 0.25, 0.58), isVoid); rimC = mix(rimC, vec3(0.55, 0.35, 0.08), isSolar);
+  vec3 flC = mix(vec3(1.4, 0.65, 1.0), vec3(0.8, 1.45, 1.9), isVoid); flC = mix(flC, vec3(1.9, 1.55, 0.8), isSolar);
+  return (lineC * line * (0.1 + fres * 0.45 + wave * 0.55) + rimC * fres * 0.22 + flC * uDomFlash * line * 0.6) * uDom;
 }
 void main() {
   vec2 px = 1.0 / uRes; float sc = uRes.y / 900.0;
@@ -554,7 +573,7 @@ void main() {
   else {
     vec4 L = uLit[id]; vec3 lit = L.rgb, shd = uShd[id];
     // (textures are painted darker than the toon palette: lifted to sit in the same bright world)
-    if (albedo) { lit = albC; shd = albC * 0.5; L.a = 0.0; }
+    if (albedo) { lit = albC; shd = albC * 0.48; L.a = 0.22; }
     bool isView = s.r > 1.5;
     if (!isView) {
       // Surface detail, all fixed to the world. Each material gets a few layers at different sizes:
@@ -625,10 +644,10 @@ void main() {
     float wrapL = clamp((ndl + 0.2) / 1.2, 0.0, 1.0);
     float direct = wrapL * wrapL * (3.0 - 2.0 * wrapL) * sh;
     lightK = direct;
-    float ao = isView ? 1.0 : ssao(wp, wn, d);
+    float ao = (isView || uAoOn < 0.5) ? 1.0 : ssao(wp, wn, d);
     vec3 alb = albedo ? lit : lit * 0.86;
-    vec3 skyAmb = mix(vec3(0.52, 0.42, 0.32), vec3(0.42, 0.52, 0.8), wn.y * 0.5 + 0.5);
-    vec3 base = alb * (uSunCol * direct * 1.2 + skyAmb * 0.78 * ao);
+    vec3 skyAmb = mix(vec3(0.58, 0.46, 0.34), vec3(0.42, 0.54, 0.82), wn.y * 0.5 + 0.5);
+    vec3 base = alb * (uSunCol * direct * 1.24 + skyAmb * 0.78 * ao);
     base += alb * pointLights(wp, wn) * mix(1.0, ao, 0.5);
     base *= mix(1.0, ao, 0.35);
     // smoke scatters light: soft and mostly lit through, a little warmer on the sunny side
@@ -636,25 +655,32 @@ void main() {
     // a soft sheen from the sun, wider and brighter on metal, water and gore
     vec3 hv = normalize(uSun - dir); float nh = max(dot(wn, hv), 0.0);
     float gloss = L.a > 0.0 ? L.a : 0.12;
-    base += uSunCol * pow(nh, L.a > 0.0 ? 60.0 : 24.0) * gloss * 0.5 * sh;
-    // a faint cool rim where surfaces turn away
-    float fres = 1.0 - clamp(nV.z, 0.0, 1.0); rimK = smoothstep(0.55, 0.62, fres);
-    base += uSkyTop * pow(fres, 3.0) * 0.12 * ao;
+    base += uSunCol * pow(nh, L.a > 0.0 ? 58.0 : 24.0) * gloss * 0.54 * sh;
+    // crisp atmospheric rim light on upright silhouettes (makes characters & armor pop in shadow)
+    float fres = 1.0 - clamp(nV.z, 0.0, 1.0); rimK = smoothstep(0.52, 0.60, fres);
+    float upright = 1.0 - smoothstep(0.55, 0.9, abs(wn.y));
+    base += mix(uSkyTop, vec3(0.95, 0.92, 0.86), albedo ? 0.35 : 0.1) * pow(fres, 2.6) * (0.12 + upright * (albedo ? 0.22 : 0.08)) * ao;
     if (id == 16 || id == 19) base += vec3(0.5, 0.25, 0.3) * smoothstep(0.82, 0.86, dot(wn, normalize(vec3(0.0, 1.0, 0.0) - dir))) * 0.18;
     col = base;
   }
-  // ---- inside a domain the world is redrawn in ink: paper-white light, ink-black shadow, violet rims;
-  // fire, magic and blood keep their colour; a golden sigil covers the ground ----
+  // ---- inside a domain the world is redrawn in themed ink (Shrine crimson, Void indigo, Solar gold);
+  // fire, magic and blood keep their colour; a sigil covers the ground ----
   float domIn = 0.0;
+  float domVoid = smoothstep(0.5, 1.0, uDomTheme) * (1.0 - smoothstep(1.0, 1.5, uDomTheme));
+  float domSolar = smoothstep(1.5, 2.0, uDomTheme);
   if (uDom > 0.0) {
     float dd = length(wp - uDomC); domIn = (1.0 - smoothstep(uDomR - 1.5, uDomR, dd)) * uDom;
     if (domIn > 0.0) {
       bool keep = s.r < -0.5 || id == 16 || id == 17 || id == 19;
+      vec3 shInk = mix(vec3(0.06, 0.02, 0.04), vec3(0.03, 0.04, 0.10), domVoid); shInk = mix(shInk, vec3(0.11, 0.07, 0.03), domSolar);
+      vec3 hiInk = mix(vec3(0.82, 0.72, 0.70), vec3(0.76, 0.82, 0.90), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
+      vec3 rimDom = mix(vec3(0.95, 0.22, 0.42), vec3(0.28, 0.72, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.78, 0.28), domSolar);
+      vec3 sigilC = mix(vec3(2.3, 0.82, 0.62), vec3(0.85, 2.0, 2.55), domVoid); sigilC = mix(sigilC, vec3(2.55, 1.95, 0.65), domSolar);
       if (!keep) {
-        vec3 mono = mix(vec3(0.04, 0.03, 0.09), vec3(0.8, 0.77, 0.71), lightK);     // kept under the bloom threshold
+        vec3 mono = mix(shInk, hiInk, lightK);     // kept under the bloom threshold
         mono *= mix(vec3(1.0), uLit[id].rgb * 1.15 + 0.1, 0.16);
-        mono += vec3(0.55, 0.25, 1.0) * rimK * 0.9 * (1.0 - smoothstep(0.45, 0.8, abs(wn.y)));   // rims outline upright shapes, not floors seen edge-on
-        mono = min(mono, vec3(0.95));
+        mono += rimDom * rimK * 0.92 * (1.0 - smoothstep(0.45, 0.8, abs(wn.y)));
+        mono = min(mono, vec3(0.96));
         col = mix(col, mono, domIn);
       } else col = mix(col, col * 1.25, domIn);
       if (wn.y > 0.7 && wp.y < uDomC.y + 3.0) {
@@ -665,11 +691,12 @@ void main() {
         float ticks = step(0.86, abs(sin((a + rot) * 36.0))) * step(0.79, r) * step(r, 0.95);
         float ticks2 = step(0.93, abs(sin((a - rot * 1.7) * 18.0))) * step(0.53, r) * step(r, 0.77);
         float hexg = 0.0; for (int k = 0; k < 2; k++) { float off = float(k) * 1.0472 + rot * 2.0; float pr = 0.27 * 0.5 / cos(mod(a + off, 2.0944) - 1.0472); hexg = max(hexg, 1.0 - smoothstep(lw, lw * 2.5, abs(r - pr))); }
-        col += vec3(2.2, 1.55, 0.55) * max(max(lines, hexg), max(ticks, ticks2) * 0.8) * domIn;
+        col += sigilC * max(max(lines, hexg), max(ticks, ticks2) * 0.8) * domIn;
       }
-      col += vec3(0.5, 0.4, 0.9) * uDomFlash * domIn * 0.15;
+      col += rimDom * 0.65 * uDomFlash * domIn * 0.15;
     }
-    float bd = abs(length(wp - uDomC) - uDomR); col += vec3(2.2, 1.3, 3.0) * (1.0 - smoothstep(0.0, 0.6, bd)) * uDom;
+    vec3 bdC = mix(vec3(2.4, 0.8, 1.3), vec3(0.85, 1.9, 2.9), domVoid); bdC = mix(bdC, vec3(2.9, 2.1, 0.85), domSolar);
+    float bd = abs(length(wp - uDomC) - uDomR); col += bdC * (1.0 - smoothstep(0.0, 0.6, bd)) * uDom;
   }
   // aerial perspective: distant things fade into the sky colour of their direction
   // aerial haze: starts gently a few metres out, thins with height, warm toward the sun and cool away
@@ -677,7 +704,8 @@ void main() {
   fog *= 1.0 - 0.6 * smoothstep(10.0, 90.0, wp.y);
   vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.4, dir.z)));
   fogC = mix(fogC * vec3(0.9, 0.96, 1.06), fogC * vec3(1.2, 1.0, 0.78), pow(max(dot(dir, uSun), 0.0), 3.0) * 0.9);
-  fog *= 1.0 - domIn * 0.75; fogC = mix(fogC, vec3(0.12, 0.06, 0.2), domIn);
+  vec3 dfog = mix(vec3(0.16, 0.05, 0.10), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
+  fog *= 1.0 - domIn * 0.75; fogC = mix(fogC, dfog, domIn);
   col = mix(col, fogC, clamp(fog, 0.0, 0.92));
 
   // outlines: silhouettes from inverse-depth curvature (scale invariant), creases from normals.
@@ -793,7 +821,7 @@ vec3 flare(vec2 uv, vec2 sun, float vis) {
 }
 void main() {
   vec3 col = texture2D(tColor, vUv).rgb;
-  col += texture2D(tBloom1, vUv).rgb * 0.32 + texture2D(tBloom2, vUv).rgb * 0.45;
+  col += texture2D(tBloom1, vUv).rgb * 0.27 + texture2D(tBloom2, vUv).rgb * 0.36;
   col += texture2D(tRays, vUv).rgb * vec3(1.0, 0.86, 0.62) * 0.35;
   float vis = texture2D(tVis, vec2(0.5)).r * uSunOn;
   if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.5;
@@ -842,7 +870,8 @@ export class InkRenderer {
     this.shadowCamD = new THREE.OrthographicCamera(-DR, DR, DR, -DR, 10, 560); this.shadowMatrixD = new THREE.Matrix4(); this._dmTexel = (2 * DR) / DM;
     this._ddt = ddt; this._DM = DM;
     // adaptive resolution: drops the render scale when frames run long, creeps back when there is room
-    this.quality = 1; this._ema = 1 / 60; this._slowT = 0; this._fastT = 0;
+    this.quality = 1; this.qualityPreset = 'balanced'; this.qualityMin = 0.6; this.qualityMax = 1.0; this.fps = 60;
+    this._ema = 1 / 60; this._slowT = 0; this._fastT = 0;
     // depth-only, but it erases chasms too, so walls that were cut away stop casting shadows
     this.shadowMat = new THREE.ShaderMaterial({
       uniforms: { ...CUT_UNIFORMS() }, side: THREE.DoubleSide, colorWrite: false,
@@ -870,7 +899,7 @@ export class InkRenderer {
       uCamPos: { value: new THREE.Vector3() }, uSun: { value: LIGHT_WORLD.clone() }, uSunCol: { value: V(1.18, 0.9, 0.62) },
       uSkyTop: { value: V(0.16, 0.4, 0.88) }, uSkyHor: { value: V(0.86, 0.82, 0.74) },
       uLit: { value: PAL_LIT }, uShd: { value: PAL_SHD }, uGlow: { value: PAL_GLOW },
-      uDom: { value: 0 }, uDomC: { value: new THREE.Vector3() }, uDomR: { value: 0 }, uDomFlash: { value: 0 }, uDomT: { value: 0 },
+      uDom: { value: 0 }, uDomC: { value: new THREE.Vector3() }, uDomR: { value: 0 }, uDomFlash: { value: 0 }, uDomT: { value: 0 }, uDomTheme: { value: 0 }, uAoOn: { value: 1 },
     });
     this.bright = quad(brightFrag, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.blur = quad(blurFrag, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
@@ -888,6 +917,16 @@ export class InkRenderer {
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
+  setQualityPreset(preset = 'balanced') {
+    const p = preset === 'low' || preset === 'high' ? preset : 'balanced';
+    this.qualityPreset = p;
+    this.comp.m.uniforms.uAoOn.value = p === 'low' ? 0 : 1;
+    const dpr = window.devicePixelRatio || 1;
+    if (p === 'low') { this.pixelRatio = Math.min(dpr, 0.85); this.qualityMin = 0.55; this.qualityMax = 0.78; this.quality = 0.72; }
+    else if (p === 'high') { this.pixelRatio = Math.min(dpr, 1.5); this.qualityMin = 0.8; this.qualityMax = 1.0; this.quality = 1.0; }
+    else { this.pixelRatio = Math.min(dpr, 1.15); this.qualityMin = 0.6; this.qualityMax = 1.0; this.quality = 0.95; }
+    this.resize();
+  }
   resize() {
     const w = Math.max(2, window.innerWidth), h = Math.max(2, window.innerHeight);
     const pr = this.pixelRatio * this.quality;
@@ -899,8 +938,8 @@ export class InkRenderer {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.comp.m.uniforms.uRes.value.set(rw, rh); this.fin.m.uniforms.uAspect.value = w / h; this.vis.m.uniforms.uAspect.value = w / h;
   }
-  // the domain: strength k (0..1), centre, radius, a flash that lights the dome, and its age
-  setDomain(k, c, r, flash = 0, t = 0) { const u = this.comp.m.uniforms; u.uDom.value = k; if (c) u.uDomC.value.copy(c); u.uDomR.value = r; u.uDomFlash.value = flash; u.uDomT.value = t; }
+  // the domain: strength k (0..1), centre, radius, a flash that lights the dome, age, and theme (0=shrine, 1=void, 2=solar)
+  setDomain(k, c, r, flash = 0, t = 0, theme = 0) { const u = this.comp.m.uniforms; u.uDom.value = k; if (c) u.uDomC.value.copy(c); u.uDomR.value = r; u.uDomFlash.value = flash; u.uDomT.value = t; u.uDomTheme.value = theme; }
   // build the shaders an object will need (G-buffer and shadow) without drawing it, in the background
   // where the browser allows, so the first time one appears (the first foot soldier) does not stall
   async warm(obj) {
@@ -936,12 +975,13 @@ export class InkRenderer {
     });
     u.uPLn.value = list.length;
   }
-  // feed the real frame time; holds 60 fps by trading resolution (never below 60%)
+  // feed the real frame time; holds 60 fps by trading resolution within active quality preset bounds
   autoScale(dt) {
     this._ema += (dt - this._ema) * 0.08;
-    if (this._ema > 1 / 50) { this._slowT += dt; this._fastT = 0; } else if (this._ema < 1 / 57) { this._fastT += dt; this._slowT = 0; } else { this._slowT = 0; this._fastT = 0; }
-    if (this._slowT > 0.8 && this.quality > 0.6) { this.quality = Math.max(0.6, this.quality - 0.1); this._slowT = 0; this.resize(); }
-    else if (this._fastT > 4 && this.quality < 1) { this.quality = Math.min(1, this.quality + 0.1); this._fastT = 0; this.resize(); }
+    this.fps = Math.round(1 / Math.max(0.004, this._ema));
+    if (this._ema > 1 / 48) { this._slowT += dt; this._fastT = 0; } else if (this._ema < 1 / 57) { this._fastT += dt; this._slowT = 0; } else { this._slowT = 0; this._fastT = 0; }
+    if (this._slowT > 1.2 && this.quality > this.qualityMin) { this.quality = Math.max(this.qualityMin, +(this.quality - 0.1).toFixed(2)); this._slowT = 0; this.resize(); }
+    else if (this._fastT > 5.0 && this.quality < this.qualityMax) { this.quality = Math.min(this.qualityMax, +(this.quality + 0.1).toFixed(2)); this._fastT = 0; this.resize(); }
   }
   clearCut() { for (let i = 0; i < 3; i++) { shared.uCutW.value[i] = 0; shared.uCutMelt.value[i] = 0; } }
   _pass(p, target) { this.renderer.setRenderTarget(target); this.renderer.render(p.s, this.postCam); }
@@ -1000,13 +1040,14 @@ export class InkRenderer {
     this._uploadLights(u, cam);
     u.uInvProj.value.copy(cam.projectionMatrixInverse); u.uInvView.value.copy(cam.matrixWorld); u.uViewM.value.copy(cam.matrixWorldInverse); u.uProjM.value.copy(cam.projectionMatrix); u.uCamPos.value.setFromMatrixPosition(cam.matrixWorld);
     this._pass(this.comp, this.rtColor);
-    // 4. bloom, two levels
+    // 4. bloom, two levels (reduced blur passes on Low quality)
+    const lowQ = this.qualityPreset === 'low';
     const bu = this.bright.m.uniforms; bu.tSrc.value = this.rtColor.texture; bu.uTexel.value.set(1 / this.rtColor.width, 1 / this.rtColor.height);
     // each blur goes src -> tmp (horizontal) -> src (vertical), so no pass reads what it writes
-    this._pass(this.bright, this.rtB1a); this._blur(this.rtB1a, this.rtB1b, this.rtB1a); this._blur(this.rtB1a, this.rtB1b, this.rtB1a);
-    this.copy.m.uniforms.tSrc.value = this.rtB1a.texture; this._pass(this.copy, this.rtB2a); this._blur(this.rtB2a, this.rtB2b, this.rtB2a); this._blur(this.rtB2a, this.rtB2b, this.rtB2a);
+    this._pass(this.bright, this.rtB1a); this._blur(this.rtB1a, this.rtB1b, this.rtB1a); if (!lowQ) this._blur(this.rtB1a, this.rtB1b, this.rtB1a);
+    this.copy.m.uniforms.tSrc.value = this.rtB1a.texture; this._pass(this.copy, this.rtB2a); this._blur(this.rtB2a, this.rtB2b, this.rtB2a); if (!lowQ) this._blur(this.rtB2a, this.rtB2b, this.rtB2a);
     // 5. god rays and the sun's visibility
-    const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = front ? Math.min(1, onScreen * 2.2) : 0; this._pass(this.rays, this.rtRays);
+    const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = (!lowQ && front) ? Math.min(1, onScreen * 2.2) : 0; this._pass(this.rays, this.rtRays);
     this.vis.m.uniforms.uSunUv.value.set(su, sv); this._pass(this.vis, this.rtVis);
     // 6. final
     const f = this.fin.m.uniforms; f.uSunUv.value.set(su, sv); f.uSunOn.value = Math.min(1, onScreen * 1.8); f.uTime.value = time;
