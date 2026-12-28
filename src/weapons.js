@@ -895,13 +895,15 @@ export class Runeblade extends Longsword {
     if (Math.random() < dt * k * 14) { _w2.copy(P.body.pos).add(_w3.set(rand(-14, 14), 0, rand(-14, 14))); _w2.y = 0.2; ctx.spellfx.smoke.spawn(_w2, { size: rand(0.2, 0.35), rise: 0.6, life: 1.4, vel: _w3.set(0, rand(1, 3), 0), spread: 0.8 }); ctx.effects.strokeBurst(_w2, INK.LEATHER, 3, 4, { life: 0.6, size: 0.04, gravity: 14 }); }
     if (k > 0.45 && ctx.destroy && ctx.level.vox && Math.random() < dt * (k - 0.4) * 6) {
       const vw = ctx.level.vox; _w2.copy(P.body.pos).add(_w3.set(rand(-25, 25), 0, rand(-25, 25))); _w2.y = rand(3, 16);
-      if (vw.solidAtWorld(_w2.x, _w2.y, _w2.z)) ctx.destroy(_w2.clone(), rand(0.5, 0.9), { push: 1, debris: 0.8, quiet: true });
+      // Keep falling charge rubble well clear of the player's own position
+      if (Math.hypot(_w2.x - P.body.pos.x, _w2.z - P.body.pos.z) > 6.5 && vw.solidAtWorld(_w2.x, _w2.y, _w2.z)) ctx.destroy(_w2.clone(), rand(0.5, 0.9), { push: 1, debris: 0.8, quiet: true });
     }
     audio.voidChargeLevel(k);
-    this.tipT -= dt; if (this.tipT <= 0) { this.tipT = 0.25; ctx.hud.tip(k < 1 ? `<b>Void Slash</b> charging ${Math.floor(k * 100)}%` : '<b>Void Slash</b>', 0.4); }
+    this.tipT -= dt; if (this.tipT <= 0) { this.tipT = 0.25; ctx.hud.tip(k < 1 ? `<b>Void Slash</b> charging ${Math.floor(k * 100)}% · SHIELDED` : '<b>Void Slash</b> · UNLEASH', 0.4); }
     if (this.chargeT >= need) {
       this._endCharge(); this.needRelease = true; this.holdT = 0;
-      P.iframeT = Math.max(P.iframeT || 0, 0.85);
+      P.iframeT = Math.max(P.iframeT || 0, 2.5);
+      P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 7.0);
       if (P.alive) P.hp = Math.min(P.maxHp, P.hp + 25);
       const F = _w.copy(P.forward); F.y = 0; if (F.lengthSq() < 1e-4) F.set(0, 0, -1); F.normalize();
       const roll = rand(-0.12, 0.12);

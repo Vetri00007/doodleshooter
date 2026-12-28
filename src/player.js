@@ -19,7 +19,7 @@ export class Player {
     this.body = makeBody(ctx.level.playerStart, 0.55, STAND_H, 0.55);
     this.yaw = 0; this.pitch = 0; this.maxHp = 120; this.hp = 120; this.alive = true; this.regenDelay = 4.5; this.regenRate = 11; this.nadeCharge = 0; this._nadeHeld = false; this.grapStam = 1; this.blockHeld = 0; this.stamPause = 0;
     this.eye = new THREE.Vector3(); this.center = new THREE.Vector3(); this.forward = new THREE.Vector3(0, 0, -1); this.right = new THREE.Vector3(1, 0, 0);
-    this.speed = 0; this.hurtFx = 0; this.flashFx = 0; this.lastDamageT = 10; this.chillT = 0; this.grappleStrikeT = 0; this.iframeT = 0; this._didFly = false; this._didHook = false;
+    this.speed = 0; this.hurtFx = 0; this.flashFx = 0; this.lastDamageT = 10; this.chillT = 0; this.grappleStrikeT = 0; this.iframeT = 0; this.cleaveSafeT = 0; this._didFly = false; this._didHook = false;
     this.rig = new THREE.Group(); this.camera.add(this.rig); ctx.scene.add(this.camera);
     this.allWeapons = WEAPON_REGISTRY.map((def) => {
       const w = def.build(ctx);
@@ -70,7 +70,7 @@ export class Player {
   reset(pos) {
     this.nadeCharge = 0; this._nadeHeld = false; if (this._arc) this.updateNadeArc(-1); this.grapStam = 1; this.blockHeld = 0;
     const b = this.body; b.pos.copy(pos); b.vel.set(0, 0, 0); b.onGround = false; b.height = STAND_H;
-    this.hp = this.maxHp; this.alive = true; this.yaw = 0; this.pitch = 0; this.roll = 0; this.hurtFx = 0; this.flashFx = 0; this.chillT = 0; this.grappleStrikeT = 0; this.iframeT = 0; this.crouching = false; this.sliding = false; this.deathT = 0; this.lastDamageT = 10; this.dashCd = 0; this.airJumps = 1; this.gravityScale = 1; this.dashLock = false;
+    this.hp = this.maxHp; this.alive = true; this.yaw = 0; this.pitch = 0; this.roll = 0; this.hurtFx = 0; this.flashFx = 0; this.chillT = 0; this.grappleStrikeT = 0; this.iframeT = 0; this.cleaveSafeT = 0; this.crouching = false; this.sliding = false; this.deathT = 0; this.lastDamageT = 10; this.dashCd = 0; this.airJumps = 1; this.gravityScale = 1; this.dashLock = false;
     this.detachGrapple(false);
     for (const w of this.allWeapons) if (w.isSpell || w.isMag) w.resetSpell();
     this.weapons = DEFAULT_QUICKBAR_IDS.map((id) => this.byWeaponId.get(id)).filter(Boolean);
@@ -103,9 +103,14 @@ export class Player {
     if (!this.alive) return;
     if (this.inDomainGodMode) { this.hp = this.maxHp; this.hurtFx = 0; return; }
     if (this.iframeT > 0) return;
-    // Runeblade / Mighty Blade armor: drastically reduces damage while charging, blocking, or swinging
+    // Runeblade / Mighty Blade Void-Charge Shield: full immunity while charging Void Slash,
+    // 75% DR during windup hold, 85% DR blocking, 45% DR swinging/surging.
     if (this.weapon && this.weapon.kind === 'katana') {
-      if (this.weapon.charging) amount *= 0.25;
+      if (this.weapon.charging) {
+        if (this.ctx.effects) this.ctx.effects.strokeBurst(this.eye.clone().addScaledVector(this.forward, 0.9), INK.ARCANE, 4, 5, { life: 0.16, size: 0.025 });
+        return;
+      }
+      else if (this.weapon.holdT > 0.15) amount *= 0.25;
       else if (this.isBlocking) amount *= 0.15;
       else if (this.weapon.slashT > 0 || this.weapon.ignitedT > 0) amount *= 0.55;
     }
@@ -159,6 +164,7 @@ export class Player {
     const ctx = this.ctx, inp = ctx.input, b = this.body;
     this.lastDamageT += dt;
     if (this.iframeT > 0) this.iframeT = Math.max(0, this.iframeT - dt);
+    if (this.cleaveSafeT > 0) this.cleaveSafeT = Math.max(0, this.cleaveSafeT - dt);
     if (this.alive && this.inDomainGodMode) { this.hp = this.maxHp; this.lastDamageT = 10; this.hurtFx = 0; }
     if (!this.alive) {
       this.flying = false; this.deathT += dt; this.eyeH = damp(this.eyeH, 0.35, 3, dt); this.roll = damp(this.roll, 0.9, 3, dt); this.pitch = damp(this.pitch, -0.35, 3, dt);

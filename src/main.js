@@ -91,7 +91,8 @@ function wireVoxels() {
     input.rumble(0.4 + big * 0.6, 0.6, 150 + big * 300);
     const rx = half.x + 1.2, rz = half.z + 1.2;
     for (const e of enemies.enemies) { if (!e.alive) continue; if (Math.abs(e.body.pos.x - p.x) < rx && Math.abs(e.body.pos.z - p.z) < rz && e.body.pos.y < p.y + half.y) enemies.damage(e, 60 + n * 0.4, { point: e.center.clone(), dir: new THREE.Vector3(0, -1, 0), part: 'torso', source: 'blast', crit: false }); }
-    if (player.alive && Math.abs(player.body.pos.x - p.x) < rx && Math.abs(player.body.pos.z - p.z) < rz && player.body.pos.y < p.y + half.y && !online()) player.takeDamage(Math.min(80, 15 + n * 0.05), p);
+    const safeFromRubble = (player.cleaveSafeT || 0) > 0 || (player.weapon && player.weapon.kind === 'katana' && player.weapon.charging);
+    if (!safeFromRubble && player.alive && Math.abs(player.body.pos.x - p.x) < rx && Math.abs(player.body.pos.z - p.z) < rz && player.body.pos.y >= p.y - half.y - 1.5 && player.body.pos.y < p.y + half.y && !online()) player.takeDamage(Math.min(80, 15 + n * 0.05), p);
   };
 }
 const input = new Input(canvas);
@@ -1525,7 +1526,8 @@ function step(now) {
     if (grassFireT <= 0 && grass.burning.size) {
       grassFireT = 0.25;
       for (const e of enemies.enemies) if (e.alive && !e.T.flying && e.body.pos.y < 1 && grass.burningAt(e.body.pos)) enemies.ignite(e, 3, 14);
-      if (player.alive && player.body.pos.y < 1 && grass.burningAt(player.body.pos)) { player.takeDamage(4, null); }
+      const safeFire = (player.cleaveSafeT || 0) > 0 || (player.weapon && player.weapon.kind === 'katana' && player.weapon.charging);
+      if (!safeFire && player.alive && player.body.pos.y < 1 && grass.burningAt(player.body.pos)) { player.takeDamage(4, null); }
     }
   }
   // once the castle has been quiet for a moment, re-plan the enemies' routes in the background, a few
