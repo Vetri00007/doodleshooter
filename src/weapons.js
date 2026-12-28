@@ -185,8 +185,8 @@ function spawnBladeRain(ctx) {
           ctx.effects._spawn('drop', m.position, _w2.set(rand(-0.5, 0.5), rand(0, 1), rand(-0.5, 0.5)), { size: rand(0.03, 0.06), life: 0.25, ink: Math.random() < 0.5 ? INK.ARCANE : INK.BOLT, fill: true, gravity: 0, drag: 2, collide: null });
           if (dist < step + 0.4) {
             phase = 2; m.position.copy(goal);
-            if (tg.e && tg.e.alive) ctx.enemies.damage(tg.e, 230, { point: goal.clone(), dir: _w.clone(), part: choose(['torso', 'armL', 'armR', 'legL', 'legR']), source: 'katana', crit: false });
-            ctx.effects.strokeBurst(goal, INK.ARCANE, 14, 10, { life: 0.35, size: 0.04 }); fx.ring(_w2.copy(goal).setY(Math.max(0.2, goal.y - 0.8)), 2.4, 0.25); _hurtNear(ctx, goal, 1.5, 90, 'katana');
+            if (tg.e && tg.e.alive) ctx.enemies.damage(tg.e, 520, { point: goal.clone(), dir: _w.clone(), part: choose(['torso', 'armL', 'armR', 'legL', 'legR']), source: 'katana', crit: true });
+            ctx.effects.strokeBurst(goal, INK.RED, 28, 15, { life: 0.42, size: 0.055 }); fx.ring(_w2.copy(goal).setY(Math.max(0.2, goal.y - 0.8)), 4.8, 0.34); _hurtNear(ctx, goal, 2.8, 240, 'katana');
           }
         } else { stuck += dt; if (stuck > 1.0) m.scale.setScalar(Math.max(0.001, 1 - (stuck - 1.0) / 0.3)); if (stuck > 1.3) return false; }
         return true;
@@ -643,12 +643,18 @@ export function spawnWave(ctx, side, remote = false, origin = null, dir = null) 
         if (cut > 0 && (m.userData.cuts = (m.userData.cuts || 0) + 1) <= 3) { m.position.addScaledVector(d, step); return t < LIFE; }
         ctx.effects.decal(wall.point, wall.normal, INK.BLACK, 0.5, 'splat', null, 2.5); return false;
       }
-      m.position.addScaledVector(d, step); const s = 1 + t * 1.6; m.scale.setScalar(s); mat.uniforms.uAge.value = Math.pow(t / LIFE, 1.5);
+      const ultWave = !remote && ultOn(ctx);
+      m.position.addScaledVector(d, step); const s = (ultWave ? 1.6 : 1) + t * (ultWave ? 2.6 : 1.6); m.scale.setScalar(s); mat.uniforms.uAge.value = Math.pow(t / LIFE, 1.5);
       if (Math.random() < 0.6) ctx.effects._spawn('drop', m.position, _w2.set(rand(-1, 1), rand(-0.5, 1), rand(-1, 1)), { size: rand(0.02, 0.04), life: 0.3, ink: Math.random() < 0.5 ? INK.ARCANE : INK.BOLT, fill: true, gravity: 0, drag: 2, collide: null });
       if (!remote) {
         for (const e of ctx.enemies.enemies) {
           if (!e.alive || hit.has(e)) continue; _w.subVectors(e.center, m.position);
-          if (Math.abs(_w.dot(d)) < 0.9 && _w.length() < 1.15 * s + 0.35 * e.T.scale) { hit.add(e); ctx.enemies.damage(e, 90, { point: e.center.clone(), dir: d.clone(), part: 'torso', source: 'katana', crit: false }); ctx.game.hitstop(0.03, 0.3); }
+          if (Math.abs(_w.dot(d)) < 0.9 && _w.length() < 1.15 * s + 0.35 * e.T.scale) {
+            hit.add(e);
+            ctx.enemies.damage(e, ultWave ? 220 : 90, { point: e.center.clone(), dir: d.clone(), part: 'torso', source: 'katana', crit: ultWave });
+            if (P && P.alive) P.hp = Math.min(P.maxHp, P.hp + 4);
+            ctx.game.hitstop(0.03, 0.3);
+          }
         }
         if (ctx.targets) for (const tg of ctx.targets()) { if (tg.isLocal || !tg.alive || hit.has(tg) || !(ctx.canHurt && ctx.canHurt(tg))) continue; if (tg.center.distanceTo(m.position) < 1.1 * s) { hit.add(tg); ctx.hitPlayer(tg, 50, { point: tg.center.clone(), dir: d.clone(), part: 'torso', source: 'katana', crit: false }); } }
         if (ctx.level.breakables) for (const br of ctx.level.breakables) if (br.alive && br.pos.distanceTo(m.position) < 1.1 * s) ctx.breakHit(br, 40, br.pos.clone(), d.clone());
@@ -769,16 +775,26 @@ export class Longsword extends ViewModel {
   doHit(st, s) {
     const ctx = this.ctx, P = ctx.player;
     const isHeavy = this.combo === 3;
-    const dmg = Math.round(this.damage * (isHeavy ? 1.35 : 1) * (this.ignitedT > 0 ? 1.25 : 1));
+    const inUlt = ultOn(ctx);
+    const dmg = Math.round(this.damage * (isHeavy ? 1.35 : 1) * (this.ignitedT > 0 ? 1.25 : 1) * (inUlt ? 1.6 : 1));
     const hits = ctx.enemies.inArc(P.eye, P.forward, isHeavy ? 3.5 : 3.0, Math.cos(isHeavy ? 1.05 : 0.95));
     _v2.copy(P.forward); _v.set(-P.forward.z, 0, P.forward.x).multiplyScalar(s * 0.7); _v2.add(_v).y -= 0.35; _v2.normalize();
-    let any = false;
-    for (const h of hits) { any = true; const point = h.enemy.center.clone(); point.y += rand(-0.2, 0.4); ctx.enemies.damage(h.enemy, dmg, { point, dir: _v2.clone(), part: 'torso', source: 'katana', crit: isHeavy, slashDir: s }); }
+    let any = false, heal = 0;
+    for (const h of hits) {
+      any = true;
+      const point = h.enemy.center.clone(); point.y += rand(-0.2, 0.4);
+      ctx.enemies.damage(h.enemy, dmg, { point, dir: _v2.clone(), part: 'torso', source: 'katana', crit: isHeavy || inUlt, slashDir: s });
+      heal += (isHeavy || this.ignitedT > 0) ? 12 : 6;
+    }
     if (ctx.playersInArc) for (const t of ctx.playersInArc(P.eye, P.forward, 3.0, Math.cos(0.95))) { any = true; ctx.hitPlayer(t, 55, { point: t.center.clone(), dir: _v2.clone(), part: 'torso', source: 'katana', crit: false }); }
     if (ctx.cutRopes && ctx.cutRopes(P.eye, P.forward, 3.4)) any = true;
     if (ctx.breakablesInArc) for (const br of ctx.breakablesInArc(P.eye, P.forward, 3.2, Math.cos(1.0))) { any = true; ctx.breakHit(br, dmg, br.pos.clone(), _v2.clone()); }
     // a swing only cuts; bullets are turned aside by the raised guard, never by a slash
-    if (any) { if (this.addRuneCharge) this.addRuneCharge(0.28); audio.katanaHit(); ctx.game.hitstop(isHeavy ? 0.085 : 0.07, 0.12); ctx.effects.shakeAmt += isHeavy ? 0.18 : 0.12; ctx.input.rumble(0.7, 0.4, 90); this.recoil.kick(0, 0, 1.5); }
+    if (any) {
+      if (heal > 0 && P.alive) P.hp = Math.min(P.maxHp, P.hp + Math.min(28, heal));
+      if (this.addRuneCharge) this.addRuneCharge(0.28);
+      audio.katanaHit(); ctx.game.hitstop(isHeavy ? 0.085 : 0.07, 0.12); ctx.effects.shakeAmt += isHeavy ? 0.18 : 0.12; ctx.input.rumble(0.7, 0.4, 90); this.recoil.kick(0, 0, 1.5);
+    }
   }
   onDeflect(perfect) {
     this.parrySwing = 1; this.parryDir = -this.parryDir;
@@ -802,10 +818,10 @@ export class Longsword extends ViewModel {
 // RUNEBLADE: the longsword with glowing runes down the fuller and light along both edges. It still
 // blocks, parries and dashes, and every slash throws a crescent of rune light that cuts what it passes.
 // Hold the attack for five seconds and it draws in the void for a Void Slash (spawnCleave).
-const CLEAVE_CHARGE = 5;
+const CLEAVE_CHARGE = 2.8;
 export class Runeblade extends Longsword {
   constructor(ctx) {
-    super(ctx); this.name = 'Runeblade'; this.hint = '3-hit combo · fills Runeblade surge · hold 5s for Void Slash'; this.waveCd = 0;
+    super(ctx); this.name = 'Runeblade'; this.hint = 'Heals on hit · armored while charging · hold 2.8s for Void Slash'; this.waveCd = 0;
     this.holdT = 0; this.charging = false; this.chargeT = 0; this.needRelease = false; this.tipT = 0;
     this.runeCharge = 0; this.ignitedT = 0;
     this.runeMat = makeInkMaterial({ ink: INK.ARCANE, fill: true }); const edge = makeInkMaterial({ ink: INK.BOLT, fill: true }); const g = this.root;
@@ -854,7 +870,7 @@ export class Runeblade extends Longsword {
       if (this.ignitedT > 0) { this.aura.scale.set(1.25, 1.25, 1); this.runeMat.uniforms.uInk.value = INK.BOLT; }
       else this.runeMat.uniforms.uInk.value = INK.ARCANE;
     }
-    const ctx = this.ctx, P = ctx.player; const need = ultOn(ctx) ? 1.5 : CLEAVE_CHARGE;
+    const ctx = this.ctx, P = ctx.player; const need = ultOn(ctx) ? 1.0 : CLEAVE_CHARGE;
     const holding = st.fire && !st.blockFire && !st.aim;
     if (!st.fire) this.needRelease = false;
     if (holding && !this.needRelease) this.holdT += dt; else { this.holdT = 0; if (this.charging) this._endCharge(); }
@@ -885,6 +901,8 @@ export class Runeblade extends Longsword {
     this.tipT -= dt; if (this.tipT <= 0) { this.tipT = 0.25; ctx.hud.tip(k < 1 ? `<b>Void Slash</b> charging ${Math.floor(k * 100)}%` : '<b>Void Slash</b>', 0.4); }
     if (this.chargeT >= need) {
       this._endCharge(); this.needRelease = true; this.holdT = 0;
+      P.iframeT = Math.max(P.iframeT || 0, 0.85);
+      if (P.alive) P.hp = Math.min(P.maxHp, P.hp + 25);
       const F = _w.copy(P.forward); F.y = 0; if (F.lengthSq() < 1e-4) F.set(0, 0, -1); F.normalize();
       const roll = rand(-0.12, 0.12);
       spawnCleave(ctx, P.body.pos.clone(), F.clone(), roll, false);

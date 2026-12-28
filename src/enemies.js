@@ -552,7 +552,12 @@ export class EnemyManager {
     }
     amount *= this.mods.damage;
     const D = this.ctx.domain, P = this.ctx.player;
-    if (info.crit && D && D.active && D.critMul && D.inside(e.center)) amount *= D.critMul;
+    const inDom = !!(D && D.active && !D.remote && D.inside(e.center));
+    if (inDom) {
+      // Massive Domain Empowerment: 2.5x attack damage + amplified impact VFX!
+      amount *= 2.5;
+      if (info.crit && D.critMul) amount *= D.critMul;
+    }
     // Grapple aerial melee strike bonus (+50%)
     const isMelee = info.source === 'katana' || info.source === 'quake' || info.source === 'reaper';
     if (isMelee && P && P.grappleStrikeT > 0) { amount *= 1.5; P.grappleStrikeT = 0; if (this.ctx.hud) this.ctx.hud.kill('Grapple Strike', 60); }
@@ -617,6 +622,10 @@ export class EnemyManager {
     e.hp -= amount; e.flinch = 1; e.flashT = 0.07; if (!e.flashOn) { setFill(e.mat, true); e.flashOn = true; }
     const dir = info.dir || _d.set(0, 1, 0); const amt = clamp(0.5 + amount / 70, 0.5, 2.2) * (e.T.boss ? 1.6 : 1);
     this.ctx.effects.blood(info.point || e.center, dir, amt, { ink: this._bloodInk(e) });
+    if (inDom) {
+      this.ctx.effects.strokeBurst(info.point || e.center, D.meta.moteInk || INK.RED, amount >= 250 ? 18 : 10, 12, { life: 0.28, size: 0.048 });
+      if (amount >= 250 && this.ctx.spellfx) this.ctx.spellfx.ring(e.center.clone(), 3.8, 0.3);
+    }
     if (info.crit) audio.headshot(e.center); else audio.hitEnemy(e.center);
     this.ctx.hud.hitmarker(e.hp <= 0, info.crit);
     if (this.ctx.hud && this.ctx.hud.spawnDmgPop && info.source !== 'deflect' && this.ctx.camera) {

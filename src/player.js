@@ -19,7 +19,7 @@ export class Player {
     this.body = makeBody(ctx.level.playerStart, 0.55, STAND_H, 0.55);
     this.yaw = 0; this.pitch = 0; this.maxHp = 120; this.hp = 120; this.alive = true; this.regenDelay = 4.5; this.regenRate = 11; this.nadeCharge = 0; this._nadeHeld = false; this.grapStam = 1; this.blockHeld = 0; this.stamPause = 0;
     this.eye = new THREE.Vector3(); this.center = new THREE.Vector3(); this.forward = new THREE.Vector3(0, 0, -1); this.right = new THREE.Vector3(1, 0, 0);
-    this.speed = 0; this.hurtFx = 0; this.flashFx = 0; this.lastDamageT = 10; this.chillT = 0; this.grappleStrikeT = 0; this._didFly = false; this._didHook = false;
+    this.speed = 0; this.hurtFx = 0; this.flashFx = 0; this.lastDamageT = 10; this.chillT = 0; this.grappleStrikeT = 0; this.iframeT = 0; this._didFly = false; this._didHook = false;
     this.rig = new THREE.Group(); this.camera.add(this.rig); ctx.scene.add(this.camera);
     this.allWeapons = WEAPON_REGISTRY.map((def) => {
       const w = def.build(ctx);
@@ -70,7 +70,7 @@ export class Player {
   reset(pos) {
     this.nadeCharge = 0; this._nadeHeld = false; if (this._arc) this.updateNadeArc(-1); this.grapStam = 1; this.blockHeld = 0;
     const b = this.body; b.pos.copy(pos); b.vel.set(0, 0, 0); b.onGround = false; b.height = STAND_H;
-    this.hp = this.maxHp; this.alive = true; this.yaw = 0; this.pitch = 0; this.roll = 0; this.hurtFx = 0; this.flashFx = 0; this.chillT = 0; this.grappleStrikeT = 0; this.crouching = false; this.sliding = false; this.deathT = 0; this.lastDamageT = 10; this.dashCd = 0; this.airJumps = 1; this.gravityScale = 1; this.dashLock = false;
+    this.hp = this.maxHp; this.alive = true; this.yaw = 0; this.pitch = 0; this.roll = 0; this.hurtFx = 0; this.flashFx = 0; this.chillT = 0; this.grappleStrikeT = 0; this.iframeT = 0; this.crouching = false; this.sliding = false; this.deathT = 0; this.lastDamageT = 10; this.dashCd = 0; this.airJumps = 1; this.gravityScale = 1; this.dashLock = false;
     this.detachGrapple(false);
     for (const w of this.allWeapons) if (w.isSpell || w.isMag) w.resetSpell();
     this.weapons = DEFAULT_QUICKBAR_IDS.map((id) => this.byWeaponId.get(id)).filter(Boolean);
@@ -95,8 +95,20 @@ export class Player {
     this.ctx.hud.setWeapon(this.weapon.name, this.weapon.hint); this.ctx.hud.setCrosshairMode(this.weapon.kind === 'katana' ? 'katana' : '');
   }
   addAmmoAll(frac = 0.5) { for (const w of this.allWeapons) if (w.isSpell || w.isMag) w.refill(frac); }
+  get inDomainGodMode() {
+    const D = this.ctx.domain;
+    return !!(D && !D.remote && (D.active || D.cutscene || D.state === 'closing'));
+  }
   takeDamage(amount, fromPos) {
     if (!this.alive) return;
+    if (this.inDomainGodMode) { this.hp = this.maxHp; this.hurtFx = 0; return; }
+    if (this.iframeT > 0) return;
+    // Runeblade / Mighty Blade armor: drastically reduces damage while charging, blocking, or swinging
+    if (this.weapon && this.weapon.kind === 'katana') {
+      if (this.weapon.charging) amount *= 0.25;
+      else if (this.isBlocking) amount *= 0.15;
+      else if (this.weapon.slashT > 0 || this.weapon.ignitedT > 0) amount *= 0.55;
+    }
     this.hp -= amount; this.lastDamageT = 0; this.hurtFx = Math.min(1, this.hurtFx + amount / 40);
     this.ctx.effects.shakeAmt += 0.2 + amount / 80; audio.hurt(); this.ctx.input.rumble(0.8, 0.5, 160);
     if (fromPos) { _v.subVectors(fromPos, this.eye); const x = _v.dot(this.right), f = _v.dot(this.forward); this.ctx.hud.damageFrom(Math.atan2(x, f)); }
@@ -123,6 +135,7 @@ export class Player {
     if (perfect) ctx.input.haptic('parry'); else ctx.input.rumble(0.4, 0.6, 70, 4);
     ctx.game.hitstop(perfect ? 0.07 : 0.025, 0.18);
     ctx.effects.shakeAmt += 0.06; this.flashFx = perfect ? 0.35 : 0.1;
+    if (perfect) this.hp = Math.min(this.maxHp, this.hp + 15);
     ctx.game.addScore(perfect ? 60 : 15, perfect ? 'Perfect parry' : 'Blocked');
     return { perfect, ret };
   }
@@ -131,6 +144,7 @@ export class Player {
     if (!this.alive || !this.parryWindow || this.blockCd > 0) return false;
     _v.subVectors(e.center, this.eye).normalize(); if (_v.dot(this.forward) < 0.35) return false;
     this.weapon.onDeflect(true); audio.parry(); this.ctx.game.hitstop(0.06, 0.15);
+    this.hp = Math.min(this.maxHp, this.hp + 12);
     this.ctx.effects.sparks(_v2.copy(this.eye).addScaledVector(this.forward, 0.8), this.forward.clone().negate(), INK.ORANGE, 12, 8);
     this.ctx.game.addScore(40, 'Blocked'); this.ctx.input.rumble(0.6, 0.6, 100); return true;
   }
@@ -144,6 +158,8 @@ export class Player {
   update(dt) {
     const ctx = this.ctx, inp = ctx.input, b = this.body;
     this.lastDamageT += dt;
+    if (this.iframeT > 0) this.iframeT = Math.max(0, this.iframeT - dt);
+    if (this.alive && this.inDomainGodMode) { this.hp = this.maxHp; this.lastDamageT = 10; this.hurtFx = 0; }
     if (!this.alive) {
       this.flying = false; this.deathT += dt; this.eyeH = damp(this.eyeH, 0.35, 3, dt); this.roll = damp(this.roll, 0.9, 3, dt); this.pitch = damp(this.pitch, -0.35, 3, dt);
       b.vel.x = damp(b.vel.x, 0, 4, dt); b.vel.z = damp(b.vel.z, 0, 4, dt); b.vel.y -= G * dt; ctx.world.moveBody(b, dt);

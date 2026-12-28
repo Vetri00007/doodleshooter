@@ -167,9 +167,9 @@ export class Domain {
   }
 
   _initSlashPool(count) {
-    // Dual-layer razor crescent arcs: blazing crimson core + dark-cursed black outline (native InkRenderer!)
-    const coreGeo = crescentGeo(4.4, 0.24);
-    const outGeo = crescentGeo(4.9, 0.44);
+    // Dual-layer MASSIVE razor crescent arcs: blazing crimson core + dark-cursed black outline (native InkRenderer!)
+    const coreGeo = crescentGeo(6.8, 0.44);
+    const outGeo = crescentGeo(7.6, 0.72);
     const coreMat = makeInkMaterial({ ink: INK.RED, fill: true, side: THREE.DoubleSide });
     const outMat = makeInkMaterial({ ink: INK.BLACK, fill: true, side: THREE.DoubleSide });
 
@@ -206,23 +206,23 @@ export class Domain {
         for (let tries = 0; tries < 4; tries++) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.sqrt(Math.random()) * rad;
-          s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 6.0, cz + Math.sin(a) * d);
-          if (s.pos.distanceToSquared(camP) >= 5.5) break;
+          s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 7.5, cz + Math.sin(a) * d);
+          if (s.pos.distanceToSquared(camP) >= 9.0) break;
         }
         s.rot.set((Math.random() - 0.5) * Math.PI, Math.random() * Math.PI * 2, (Math.random() - 0.5) * Math.PI);
-        s.scale = 0.72 + Math.random() * 1.45;
-        s.life = 0.08 + Math.random() * 0.09;
+        s.scale = 0.95 + Math.random() * 1.15;
+        s.life = 0.09 + Math.random() * 0.1;
       } else {
         s.life -= dt;
       }
-      const nearCam = s.pos.distanceToSquared(camP) < 3.6;
+      const nearCam = s.pos.distanceToSquared(camP) < 5.5;
       _dummy.position.copy(s.pos);
       _dummy.rotation.copy(s.rot);
       const sc = (s.life > 0 && !nearCam) ? s.scale : 0;
       _dummy.scale.set(sc, sc, 1);
       _dummy.updateMatrix();
       this.slashMesh.setMatrixAt(i, _dummy.matrix);
-      _dummy.scale.set(sc * 1.04, sc * 1.08, 1);
+      _dummy.scale.set(sc * 1.05, sc * 1.1, 1);
       _dummy.updateMatrix();
       this.slashOutlineMesh.setMatrixAt(i, _dummy.matrix);
     }
@@ -260,25 +260,27 @@ export class Domain {
   collapse() {
     if (!this.canCollapse) return false;
     const ctx = this.ctx, fx = ctx.spellfx;
-    this.state = 'closing'; this.t = 0;
-    this.pulse(1.6);
+    this.pulse(2.2);
     audio.domainBlast(); audio.voidDetonate();
-    ctx.effects.shakeAmt += 1.6;
+    ctx.effects.shakeAmt += 2.4;
     if (ctx.input && ctx.input.haptic) ctx.input.haptic('kill');
-    if (ctx.game && ctx.game.hitstop) ctx.game.hitstop(0.12, 0.2);
-    fx.ring(this.center.clone().add(_v.set(0, 0.4, 0)), DOMAIN_R * 1.15, 0.8);
-    fx.ring(this.center.clone().add(_v.set(0, 2.5, 0)), DOMAIN_R * 0.75, 0.65);
-    ctx.effects.strokeBurst(this.center.clone().add(_v.set(0, 1.5, 0)), this.meta.moteInk, 48, 28, { life: 0.65, size: 0.06 });
+    if (ctx.game && ctx.game.hitstop) ctx.game.hitstop(0.14, 0.18);
+    fx.ring(this.center.clone().add(_v.set(0, 0.4, 0)), DOMAIN_R * 1.25, 0.9);
+    fx.ring(this.center.clone().add(_v.set(0, 2.5, 0)), DOMAIN_R * 0.85, 0.72);
+    fx.ring(this.center.clone().add(_v.set(0, 5.2, 0)), DOMAIN_R * 0.48, 0.55);
+    ctx.effects.strokeBurst(this.center.clone().add(_v.set(0, 1.5, 0)), this.meta.moteInk, 72, 36, { life: 0.75, size: 0.075 });
+    // Deal massive Collapse finisher damage while state is still 'active' so inside() & 2.5x Domain buff apply!
     if (ctx.enemies) {
       for (const e of ctx.enemies.enemies) {
         if (!e.alive || !this.inside(e.center)) continue;
         const d = Math.max(0.1, e.center.distanceTo(this.center));
-        const dmg = Math.round(220 * (1 - 0.35 * clamp(d / DOMAIN_R, 0, 1)));
-        ctx.enemies.damage(e, dmg, { point: e.center.clone(), dir: _v.subVectors(e.center, this.center).normalize(), part: 'torso', source: 'cleave', crit: false });
-        if (!e.T.boss) e.body.vel.addScaledVector(_v, 14);
+        const dmg = Math.round(950 * (1 - 0.25 * clamp(d / DOMAIN_R, 0, 1)));
+        ctx.enemies.damage(e, dmg, { point: e.center.clone(), dir: _v.subVectors(e.center, this.center).normalize(), part: 'torso', source: 'cleave', crit: true });
+        if (!e.T.boss) e.body.vel.addScaledVector(_v, 26);
       }
     }
-    if (ctx.destroy) ctx.destroy(this.center.clone().add(_v.set(0, 1.5, 0)), 3.2, { push: 14, quiet: true });
+    this.state = 'closing'; this.t = 0;
+    if (ctx.destroy) ctx.destroy(this.center.clone().add(_v.set(0, 1.5, 0)), 4.6, { push: 18, quiet: true });
     if (ctx.hud) ctx.hud.title('Domain Collapse', this.meta.name + ' · Finisher', 1.8);
     return true;
   }
@@ -352,60 +354,70 @@ export class Domain {
     const ctx = this.ctx, fx = ctx.spellfx, P = ctx.player;
     this._perkT -= rdt;
     if (this.style === 'solar') {
-      if (P && P.alive && P.hp < P.maxHp) P.hp = Math.min(P.maxHp, P.hp + 5 * rdt);
+      if (P && P.alive) P.hp = P.maxHp;
       this._repairT -= rdt;
       if (this._repairT <= 0 && ctx.level && ctx.level.vox && ctx.level.vox.repairNow) {
         this._repairT = 1.0;
         ctx.level.vox.repairNow(this.center, DOMAIN_R, 0.08);
       }
       if (this._perkT <= 0) {
-        this._perkT = 1.6;
+        this._perkT = 1.3;
         const tgs = ctx.enemies ? ctx.enemies.enemies.filter((e) => e.alive && this.inside(e.center)) : [];
         if (tgs.length) {
           const e = tgs[Math.floor(Math.random() * tgs.length)];
-          ctx.effects.tracer(e.center.clone().add(_v.set(0, 32, 0)), e.center.clone(), INK.GOLD, 0.22, 0.4);
-          fx.ring(e.body.pos.clone().add(_v.set(0, 0.2, 0)), 4.0, 0.35);
-          ctx.enemies.damage(e, 95, { point: e.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'flame', crit: false });
-          this.pulse(0.35);
+          ctx.effects.tracer(e.center.clone().add(_v.set(0, 34, 0)), e.center.clone(), INK.GOLD, 0.62, 0.45);
+          fx.ring(e.body.pos.clone().add(_v.set(0, 0.2, 0)), 8.5, 0.48);
+          ctx.effects.strokeBurst(e.center, INK.GOLD, 28, 16, { life: 0.42, size: 0.055 });
+          ctx.enemies.damage(e, 420, { point: e.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'flame', crit: true });
+          ctx.effects.shakeAmt += 0.22;
+          this.pulse(0.45);
         }
       }
     } else if (this.style === 'shrine') {
-      // Exact Cleave & Dismantle Storm: every 0.15s, slice every enemy within 35m!
+      // MASSIVE Cleave & Dismantle Storm: every 0.15s, obliterate every enemy within 35m!
       if (this._perkT <= 0) {
         this._perkT = 0.15;
         const rSq = DOMAIN_R * DOMAIN_R;
-        let hitAny = false;
+        let hitAny = false, ringCount = 0;
         if (ctx.enemies) {
           for (const e of ctx.enemies.enemies) {
             if (!e.alive || e.center.distanceToSquared(this.center) > rSq) continue;
             hitAny = true;
             const isTough = e.maxHp > 150 || !!e.T.boss;
-            const dmg = isTough ? Math.max(32, Math.round(e.maxHp * 0.09)) : 28;
+            const dmg = isTough ? Math.max(140, Math.round(e.maxHp * 0.20)) : 95;
             const a = rand(0, Math.PI * 2);
-            _v.set(e.center.x + Math.cos(a) * 1.9, e.center.y + rand(-0.6, 0.8), e.center.z + Math.sin(a) * 1.9);
-            _v2.set(e.center.x - Math.cos(a) * 1.9, e.center.y + rand(-0.6, 0.8), e.center.z - Math.sin(a) * 1.9);
-            ctx.effects.tracer(_v, _v2, INK.RED, 0.045, 0.12);
-            ctx.effects.strokeBurst(e.center, INK.RED, 4, 7, { life: 0.16, size: 0.03 });
+            _v.set(e.center.x + Math.cos(a) * 3.4, e.center.y + rand(-0.9, 1.1), e.center.z + Math.sin(a) * 3.4);
+            _v2.set(e.center.x - Math.cos(a) * 3.4, e.center.y + rand(-0.9, 1.1), e.center.z - Math.sin(a) * 3.4);
+            ctx.effects.tracer(_v, _v2, INK.RED, 0.14, 0.16);
+            // Cross-slash gold edge for dramatic anime Cleave impact
+            _v.set(e.center.x - Math.sin(a) * 2.8, e.center.y + rand(-0.8, 0.8), e.center.z + Math.cos(a) * 2.8);
+            _v2.set(e.center.x + Math.sin(a) * 2.8, e.center.y + rand(-0.8, 0.8), e.center.z - Math.cos(a) * 2.8);
+            ctx.effects.tracer(_v, _v2, INK.GOLD, 0.09, 0.14);
+            ctx.effects.strokeBurst(e.center, INK.RED, 12, 12, { life: 0.24, size: 0.048 });
+            if (fx && ringCount < 4 && (isTough || Math.random() < 0.35)) {
+              ringCount++;
+              fx.ring(e.center.clone(), isTough ? 4.4 : 2.8, 0.26);
+            }
             ctx.enemies.damage(e, dmg, { point: e.center.clone(), dir: _v2.sub(_v).normalize(), part: 'torso', source: 'katana', crit: isTough });
           }
         }
         // Shred nearby destructible crates/barrels and crack the ground into blackened scars
         this._scarT -= 0.15;
         if (this._scarT <= 0) {
-          this._scarT = 0.45;
+          this._scarT = 0.35;
           const a = rand(0, Math.PI * 2), d = Math.sqrt(Math.random()) * (DOMAIN_R * 0.82);
           _v.set(this.center.x + Math.cos(a) * d, this.center.y + 0.06, this.center.z + Math.sin(a) * d);
-          ctx.effects.decal(_v, _up, INK.BLACK, rand(0.8, 1.5), 'splat');
+          ctx.effects.decal(_v, _up, INK.BLACK, rand(1.1, 2.0), 'splat');
           if (ctx.level && ctx.level.breakables && ctx.breakHit) {
             for (const br of ctx.level.breakables) {
-              if (br.alive && br.pos.distanceToSquared(this.center) <= rSq && Math.random() < 0.25) {
+              if (br.alive && br.pos.distanceToSquared(this.center) <= rSq && Math.random() < 0.35) {
                 ctx.breakHit(br, 99999, br.pos.clone(), _up.clone());
                 break;
               }
             }
           }
         }
-        if (hitAny) this.pulse(0.18);
+        if (hitAny) { this.pulse(0.32); ctx.effects.shakeAmt = Math.min(0.6, ctx.effects.shakeAmt + 0.12); }
       }
     }
   }

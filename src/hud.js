@@ -116,12 +116,16 @@ export class HUD {
     const key = slots.map((s) => `${s.name}|${s.active ? 1 : 0}|${s.ammo}`).join(';'); if (key === this._lastSlots) return; this._lastSlots = key;
     this.el.slots.innerHTML = slots.map((s, i) => `<div class="slot${s.active ? ' active' : ''}${s.empty ? ' empty' : ''}"><span class="num">${i + 1}</span>${s.name}<span class="sammo">${s.ammo}</span></div>`).join('');
   }
-  setHealth(hp, max) {
-    const f = Math.max(0, hp / max), w = f * 100, ws = w.toFixed(1);
+  setHealth(hp, max, infinite = false) {
+    const f = infinite ? 1 : Math.max(0, hp / max), w = f * 100, ws = w.toFixed(1);
     this._hpTarget = w;
     if (w > this._hpTrail) { this._hpTrail = w; this.el.hptrail.style.width = ws + '%'; }
-    if (ws === this._hpW) return; this._hpW = ws;
-    this.el.hpfill.style.width = ws + '%'; this._text('hpnum', `${Math.ceil(Math.max(0, hp))}/${max}`); this.root.classList.toggle('low', f < 0.3);
+    const key = infinite ? 'INF' : ws;
+    if (key === this._hpW) return; this._hpW = key;
+    this.el.hpfill.style.width = ws + '%';
+    this.el.hpfill.style.background = infinite ? 'linear-gradient(90deg, #ffd36b, #ff5d7a)' : '';
+    this._text('hpnum', infinite ? '∞ / UNLIMITED' : `${Math.ceil(Math.max(0, hp))}/${max}`);
+    this.root.classList.toggle('low', !infinite && f < 0.3);
   }
   // writes text only when it changed: the HUD is refreshed every frame and a write costs a style pass
   _text(id, v) { v = String(v); const c = this._txt || (this._txt = {}); if (c[id] === v) return; c[id] = v; this.el[id].textContent = v; }

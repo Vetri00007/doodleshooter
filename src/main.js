@@ -127,7 +127,7 @@ let best = Number(localStorage.getItem('doodle_best') || 0);
 let musicWanted = localStorage.getItem('doodle_music') !== '0';
 let checkpoint = Number(localStorage.getItem('doodle_checkpoint') || 0);
 let myName = (localStorage.getItem('doodle_name') || '').slice(0, 14) || 'Knight' + Math.floor(Math.random() * 90 + 10);
-const CLEAVE_CHARGE_SEC = 5;
+const CLEAVE_CHARGE_SEC = 2.8;
 function loadTouchSettings() {
   const num = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : Number(v); };
   const str = (k, d) => localStorage.getItem(k) || d;
@@ -1564,7 +1564,7 @@ function step(now) {
   }
   const noMana = !!w.isSpell && !w.isMag && w.mana < w.minCost;
   hud.setCrosshairState(aimTarget, noMana);
-  hud.setGrenades(player.grenades); hud.setGrappleStamina(player.grapStam); hud.setHealth(player.hp, player.maxHp); hud.setSpread(w.spreadPx); hud.update(dt);
+  hud.setGrenades(player.grenades); hud.setGrappleStamina(player.grapStam); hud.setHealth(player.hp, player.maxHp, !!player.inDomainGodMode); hud.setSpread(w.spreadPx); hud.update(dt);
   if (mobile) {
     const grClass = hud.el.gret.classList;
     const grappleTarget = grClass.contains('attached') ? 2 : grClass.contains('on') ? 1 : 0;
@@ -1575,7 +1575,7 @@ function step(now) {
         : w.kind === 'laser'
           ? (w.lanceActive ? clamp(w.lanceT / 1.5, 0, 1) : clamp(w.lanceCharge || 0, 0, 1))
           : w.kind === 'katana'
-            ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
+            ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.0 : CLEAVE_CHARGE_SEC)) : 0)
             : 0;
     let autoFireFire = false;
     if (settings.autoFire && mobile.enabled && st === 'play' && !game.menu && !game.wheelOpen && w.kind !== 'katana' && w.kind !== 'quake' && w.kind !== 'reaper' && !ctx.domain.cutscene && (!w.isSpell || w.isMag || w.mana >= w.minCost) && aimTarget) {
