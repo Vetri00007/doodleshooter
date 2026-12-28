@@ -68,6 +68,7 @@ export class Effects {
   clear() {
     this.particles.length = 0; this.growing.length = 0;
     for (const d of this.debrisList) this.scene.remove(d.mesh); this.debrisList.length = 0;
+    if (this._lights) { for (const fl of this._lights) if (fl.l) fl.l.dead = true; this._lights.length = 0; }
     for (const p of [this.drops, this.strokes, this.holes, this.blobs, ...this.splats]) { p.next = 0; p.used = 0; p.mesh.count = 0; }
   }
 
@@ -258,12 +259,26 @@ export class Effects {
       _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(3, 10) * k);
       this._spawn('drop', pos, _v, { size: rand(0.06, 0.14), life: rand(0.8, 1.6), ink: INK.BLACK, collide: 'decal', gravity: 16, decalSize: rand(3, 7) * k });
     }
-    // a rising column of soft smoke puffs
-    for (let i = 0; i < 18; i++) {
-      _v.set(rand(-1, 1), rand(0.8, 2.0), rand(-1, 1)).multiplyScalar(rand(1.2, 3.4));
-      this._spawn('drop', pos, _v, { size: rand(0.35, 0.7) * k, life: rand(1.1, 2.0), ink: INK.BLACK, fill: false, gravity: -2.2, drag: 2.4, collide: null, grow: 3.6, shrink: true });
+    // a rising column of billowing dark soot smoke puffs
+    for (let i = 0; i < 20; i++) {
+      _v.set(rand(-1, 1), rand(0.8, 2.2), rand(-1, 1)).multiplyScalar(rand(1.2, 3.6));
+      this._spawn('drop', pos, _v, { size: rand(0.38, 0.78) * k, life: rand(1.25, 2.3), ink: i % 3 === 0 ? INK.SMOKE : INK.BLACK, fill: false, gravity: -2.4, drag: 2.2, collide: null, grow: 3.8, shrink: true });
     }
-    this.bloodPool(pos, radius * 0.8, INK.BLACK); this.shakeAmt = Math.min(1.6, this.shakeAmt + 0.75);
+    // hot flying shrapnel/rock embers bouncing off ground
+    for (let i = 0; i < 12; i++) {
+      _v.set(rand(-1, 1), rand(0.45, 1.35), rand(-1, 1)).normalize().multiplyScalar(rand(8, 20) * k);
+      this._spawn('stroke', pos, _v, { size: rand(0.05, 0.11) * k, life: rand(0.7, 1.4), ink: i % 2 ? INK.FIRE : INK.BLACK, collide: 'decal', gravity: 24, stretch: 0.055, drag: 0.65, decalSize: rand(1.6, 3.2) * k });
+    }
+    this.flashLight(pos, [1.0, 0.56, 0.18], 18 * k, 5.2 * Math.min(1.8, k), 0.34);
+    this.bloodPool(pos, radius * 0.85, INK.BLACK); this.shakeAmt = Math.min(1.8, this.shakeAmt + 0.78);
+  }
+  setRenderer(R) { this.R = R; }
+  flashLight(pos, color, radius, intensity, dur = 0.25) {
+    if (!this.R || !this.R.addLight) return;
+    if (!this._lights) this._lights = [];
+    if (this._lights.length >= 6) { const old = this._lights.shift(); if (old.l) old.l.dead = true; }
+    const l = this.R.addLight({ pos: pos.clone().add(_v2.set(0, 0.6, 0)), color, radius, intensity, flicker: true });
+    if (l) this._lights.push({ l, t: dur, max: dur, i0: intensity });
   }
   // a lighter blast for chains of many: the fireball, a ring of strokes and a little smoke
   blast(pos, radius = 4) {
@@ -401,6 +416,13 @@ export class Effects {
       d.life -= dt;
       if (d.life < 0.65) m.scale.copy(d.baseScale).multiplyScalar(Math.max(0.001, smoothstep01(d.life / 0.65)));
       if (d.life <= 0) { this.scene.remove(m); if (d.blood) this.gibsAlive--; ds.splice(i, 1); }
+    }
+    if (this._lights && this._lights.length) {
+      for (let i = this._lights.length - 1; i >= 0; i--) {
+        const fl = this._lights[i]; fl.t -= dt;
+        if (fl.t <= 0 || !fl.l || fl.l.dead) { if (fl.l) fl.l.dead = true; this._lights.splice(i, 1); }
+        else fl.l.intensity = fl.i0 * Math.pow(fl.t / fl.max, 1.8);
+      }
     }
     this._flush();
   }

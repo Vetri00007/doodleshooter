@@ -116,15 +116,16 @@ export class HUD {
     const key = slots.map((s) => `${s.name}|${s.active ? 1 : 0}|${s.ammo}`).join(';'); if (key === this._lastSlots) return; this._lastSlots = key;
     this.el.slots.innerHTML = slots.map((s, i) => `<div class="slot${s.active ? ' active' : ''}${s.empty ? ' empty' : ''}"><span class="num">${i + 1}</span>${s.name}<span class="sammo">${s.ammo}</span></div>`).join('');
   }
-  setHealth(hp, max, infinite = false) {
+  setHealth(hp, max, infinite = false, shield = 0) {
     const f = infinite ? 1 : Math.max(0, hp / max), w = f * 100, ws = w.toFixed(1);
     this._hpTarget = w;
     if (w > this._hpTrail) { this._hpTrail = w; this.el.hptrail.style.width = ws + '%'; }
-    const key = infinite ? 'INF' : ws;
+    const sh = Math.round(Math.max(0, shield || 0));
+    const key = (infinite ? 'INF' : ws) + '|' + sh;
     if (key === this._hpW) return; this._hpW = key;
     this.el.hpfill.style.width = ws + '%';
     this.el.hpfill.style.background = infinite ? 'linear-gradient(90deg, #ffd36b, #ff5d7a)' : '';
-    this._text('hpnum', infinite ? '∞ / UNLIMITED' : `${Math.ceil(Math.max(0, hp))}/${max}`);
+    this._text('hpnum', infinite ? '∞ / UNLIMITED' : `${Math.ceil(Math.max(0, hp))}/${max}${sh > 0 ? ' · +' + sh + ' SHD' : ''}`);
     this.root.classList.toggle('low', !infinite && f < 0.3);
   }
   // writes text only when it changed: the HUD is refreshed every frame and a write costs a style pass

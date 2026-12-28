@@ -726,10 +726,10 @@ html #hud.nogame.editing-hud .mobile-ui,
 #hud.touch .mob-wslot .wammo,
 #hud.touch .mob-flight-hud b { font-variant-numeric: tabular-nums; }
 
-/* Fit all 6 weapon slots cleanly between bottom-left health and bottom-right action cluster */
-#hud.touch .mob-weapons { left: 44%; gap: 3px; }
-#hud.touch .mob-wslot { min-width: 44px; padding: 3px 5px; }
-#hud.touch .mob-wslot .wname { font-size: 9px; letter-spacing: .3px; }
+/* Fit all 7 weapon slots (including 7 JERICHO) cleanly between bottom-left health and bottom-right action cluster */
+#hud.touch .mob-weapons { left: 45%; gap: 2.5px; }
+#hud.touch .mob-wslot { min-width: 39px; padding: 3px 3.5px; }
+#hud.touch .mob-wslot .wname { font-size: 8px; letter-spacing: .2px; }
 
 @media (max-height: 400px), (max-width: 720px) and (orientation: landscape) {
   #hud.touch .mob-fps { height: 32px; font-size: 10px; padding: 0 7px; }
@@ -737,10 +737,11 @@ html #hud.nogame.editing-hud .mobile-ui,
   #hud.touch .hud-tl { left: calc(max(10px, env(safe-area-inset-left)) + 78px); top: calc(max(6px, env(safe-area-inset-top)) + 2px); font-size: 13px; }
   #hud.touch .mob-fire-l { top: calc(max(6px, env(safe-area-inset-top)) + 82px); left: calc(max(10px, env(safe-area-inset-left)) + 12px); width: 44px; height: 44px; }
   #hud.touch .focus-meter { left: calc(max(10px, env(safe-area-inset-left)) + 64px); top: calc(max(6px, env(safe-area-inset-top)) + 80px); }
-  #hud.touch .mob-weapons { left: 45%; bottom: max(6px, env(safe-area-inset-bottom)); gap: 2.5px; }
-  #hud.touch .mob-wslot { min-width: 38px; padding: 2px 3.5px; border-radius: 7px; }
-  #hud.touch .mob-wslot .wn { font-size: 8px; }
-  #hud.touch .mob-wslot .wname { font-size: 8.2px; letter-spacing: .1px; }
+  #hud.touch .mob-weapons { left: 50%; bottom: max(6px, env(safe-area-inset-bottom)); gap: 1.5px; }
+  #hud.touch .mob-wslot { min-width: 32px; padding: 2px 2px; border-radius: 6px; }
+  #hud.touch .mob-wslot .wn { font-size: 7px; }
+  #hud.touch .mob-wslot .wname { font-size: 7px; letter-spacing: 0px; }
+  #hud.touch .hud-bl .bar { width: 88px; }
 }
 
 @media (orientation: portrait) {
@@ -841,10 +842,10 @@ html #hud.nogame.editing-hud .mobile-ui,
 .mob-arsenal .mob-ico { width: 16px; height: 16px; background: #8be6ff; }
 #hud.incinema .mob-arsenal,
 #hud.touch:has(.screen.show) .mob-arsenal { display: none !important; }
-#hud.touch .mob-weapons { left: 42%; gap: 3px; }
-#hud.touch .focus-meter { left: 42%; }
+#hud.touch .mob-weapons { left: 46%; gap: 2.5px; }
+#hud.touch .focus-meter { left: 46%; }
 
-/* Radial Weapon Wheel (11 Weapons, 0.25x tactical slow-mo!) */
+/* Radial Weapon Wheel (12 Weapons, 0.25x tactical slow-mo!) */
 .weapon-wheel {
   position: fixed; inset: 0; z-index: 48; pointer-events: auto;
   display: flex; align-items: center; justify-content: center;
@@ -877,11 +878,11 @@ html #hud.nogame.editing-hud .mobile-ui,
 
 @media (max-height: 400px), (max-width: 720px) and (orientation: landscape) {
   #hud.touch .mob-arsenal { left: calc(max(10px, env(safe-area-inset-left)) + 64px); top: calc(max(6px, env(safe-area-inset-top)) + 84px); min-width: 44px; height: 38px; }
-  #hud.touch .mob-weapons { left: 45%; }
-  #hud.touch .focus-meter { left: 45%; bottom: calc(max(6px, env(safe-area-inset-bottom)) + 44px); width: 146px; padding: 3px 8px; }
+  #hud.touch .mob-weapons { left: 52%; gap: 1.5px; }
+  #hud.touch .focus-meter { left: 52%; bottom: calc(max(6px, env(safe-area-inset-bottom)) + 44px); width: 146px; padding: 3px 8px; }
   #hud.touch .mob-actions { bottom: max(10px, env(safe-area-inset-bottom)); }
   #hud.touch .mob-fire { width: 68px; height: 68px; }
-  #hud.touch .mob-wslot { min-width: 34px; padding: 2px 3px; }
+  #hud.touch .mob-wslot { min-width: 31px; padding: 2px 2px; }
   #hud.touch .nades { display: none; }
   #hud.touch .tip { max-width: 52vw; left: 43%; transform: translateX(-50%); font-size: 11px; }
   .ww-ring { width: 300px; height: 300px; }

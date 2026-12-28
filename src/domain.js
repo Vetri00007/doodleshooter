@@ -5,6 +5,7 @@
 // Also preserves Infinite Void and Solar Citadel aspects, Kill-to-Extend (+2s), and early Collapse blast.
 import * as THREE from 'three';
 import { makeInkMaterial, makeFlameMaterial, INK } from './render.js';
+import { getTextures } from './textures.js';
 import { buildHumanoid } from './enemies.js';
 import { rand, clamp } from './util.js';
 import { audio } from './audio.js';
@@ -17,7 +18,7 @@ export const DOMAIN_STYLES = {
 };
 const CUT = 2.6;                        // fast cinematic Enmaten seal + Shrine rise sequence
 const OPEN_AT = 0.8, OPEN_DUR = 1.0;    // Stage 1 (0-0.8s) seal -> Stage 2 (0.8-1.8s) Shrine rises & 35m expands
-const SLASH_COUNT = 160;
+const SLASH_COUNT = 180;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _dummy = new THREE.Object3D();
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -28,6 +29,21 @@ function crescentGeo(w, h) {
   s.quadraticCurveTo(0, h * 0.9, w * 0.5, 0);
   s.quadraticCurveTo(0, -h * 0.35, -w * 0.5, 0);
   return new THREE.ShapeGeometry(s, 8);
+}
+
+// Curved swept Japanese pagoda roof tier (concave sweeping eaves, NOT a flat cone)
+function curvedRoofGeo(bottomR, topR, h) {
+  const pts = [];
+  for (let i = 0; i <= 7; i++) {
+    const t = i / 7;
+    const r = bottomR + (topR - bottomR) * Math.pow(t, 0.58);
+    const y = Math.pow(t, 1.35) * h + Math.pow(1 - t, 3.0) * 0.58;
+    pts.push(new THREE.Vector2(r, y));
+  }
+  const g = new THREE.LatheGeometry(pts, 4);
+  g.rotateY(Math.PI / 4);
+  g.computeVertexNormals();
+  return g;
 }
 
 export class Domain {
@@ -54,14 +70,51 @@ export class Domain {
   pulse(f = 1) { this.flash = Math.max(this.flash, f); }
   canOpen() { return this.state === 'idle' && this.cd <= 0; }
 
+  _addMaw(parent, bone, mawDark, mawGlow, ember, gumMat, rotY, zOff) {
+    const m = new THREE.Group();
+    m.rotation.y = rotY;
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(3.55, 2.7, 0.95), gumMat);
+    arch.position.set(0, 3.15, -zOff); m.add(arch);
+    const cavern = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.1, 0.9), mawDark);
+    cavern.position.set(0, 3.05, -zOff - 0.36); m.add(cavern);
+    const innerMaw = new THREE.Mesh(new THREE.SphereGeometry(0.66, 12, 10), mawGlow);
+    innerMaw.position.set(0, 3.0, -zOff - 0.45); m.add(innerMaw);
+    const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), ember);
+    emberCore.position.set(0, 2.95, -zOff - 0.68); m.add(emberCore);
+    // Razor upper & lower jagged teeth + outer curved boar-like tusks
+    const fangGeo = new THREE.ConeGeometry(0.135, 0.78, 5);
+    for (let i = 0; i < 7; i++) {
+      const fx = -1.14 + i * 0.38;
+      const topF = new THREE.Mesh(fangGeo, bone);
+      topF.position.set(fx, 3.74, -zOff - 0.78);
+      topF.rotation.x = Math.PI; topF.rotation.z = (i - 3) * 0.08;
+      m.add(topF);
+      const botF = new THREE.Mesh(fangGeo, bone);
+      botF.position.set(fx, 2.34, -zOff - 0.78);
+      botF.rotation.z = (i - 3) * -0.08;
+      m.add(botF);
+    }
+    for (const sx of [-1, 1]) {
+      const tusk = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.085, 6, 10, Math.PI * 0.72), bone);
+      tusk.position.set(sx * 1.48, 2.45, -zOff - 0.62);
+      tusk.rotation.set(0.18, sx * 0.55, sx < 0 ? Math.PI * 0.2 : Math.PI * 0.8);
+      m.add(tusk);
+    }
+    parent.add(m);
+  }
+
   _buildShrine() {
-    const stone = makeInkMaterial({ ink: INK.BLACK });
-    const darkTrim = makeInkMaterial({ ink: INK.BLUE });
-    const roof = makeInkMaterial({ ink: INK.RED });
-    const bone = makeInkMaterial({ ink: INK.BONE });
+    const T = getTextures();
+    const stone = makeInkMaterial({ ink: INK.BLACK, ...(T ? { albedo: T.charredTimber.albedo, normalMap: T.charredTimber.normal } : {}) });
+    const darkTrim = makeInkMaterial({ ink: INK.BLACK });
+    const roof = makeInkMaterial({ ink: INK.RED, ...(T ? { albedo: T.crimsonLacquer.albedo, normalMap: T.crimsonLacquer.normal } : {}), side: THREE.DoubleSide });
+    const gumMat = makeInkMaterial({ ink: INK.GORE });
+    const bone = makeInkMaterial({ ink: INK.BONE, ...(T ? { albedo: T.demonBone.albedo, normalMap: T.demonBone.normal } : {}) });
     const gold = makeInkMaterial({ ink: INK.GOLD });
+    const mawDark = makeInkMaterial({ ink: INK.BLACK, fill: true });
     const mawGlow = makeInkMaterial({ ink: INK.RED, fill: true });
     const ember = makeInkMaterial({ ink: INK.FIRE, fill: true });
+    const whiteGlow = makeInkMaterial({ ink: INK.CLOUD, fill: true });
     const ringMat = makeInkMaterial({ ink: INK.RED, fill: true, side: THREE.DoubleSide });
 
     this.root = new THREE.Group();
@@ -69,96 +122,121 @@ export class Domain {
     this.root.userData.noShadow = true;
 
     const shrine = this.shrine = new THREE.Group();
-    // 1. Weathered dark stone foundation & steep ritual stairs facing the player (-Z in local space)
-    const base = new THREE.Mesh(new THREE.BoxGeometry(7.4, 1.8, 6.2), stone);
-    base.position.y = 0.9; shrine.add(base);
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.45, 7.0), darkTrim);
-    plinth.position.y = 0.22; shrine.add(plinth);
-    for (let i = 0; i < 4; i++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.36, 0.65), stone);
-      step.position.set(0, 0.18 + i * 0.36, -3.55 - (3 - i) * 0.55);
+    // 1. Dark weathered foundation, obsidian plinth & massive mound of bleached skulls
+    const base = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.9, 6.6), stone);
+    base.position.y = 0.95; shrine.add(base);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.52, 8.0), darkTrim);
+    plinth.position.y = 0.26; shrine.add(plinth);
+    // Bleached skull pile encircling the base plinth like the anime shrine mound
+    const miniSkullGeo = new THREE.SphereGeometry(0.32, 7, 6);
+    const miniSockGeo = new THREE.SphereGeometry(0.08, 5, 4);
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 + Math.sin(i * 7.3) * 0.14;
+      const rad = 4.6 + (i % 3) * 0.65 + Math.cos(i * 4.1) * 0.35;
+      const sx = Math.cos(a) * rad, sz = Math.sin(a) * rad * 0.9;
+      if (Math.abs(sx) < 1.9 && sz < -3.6) continue; // Keep front stairs clear
+      const sk = new THREE.Mesh(miniSkullGeo, bone);
+      const sc = 0.78 + (i % 4) * 0.16;
+      sk.scale.set(sc, sc * 0.92, sc * 1.05);
+      sk.position.set(sx, 0.22 + (i % 3) * 0.28, sz);
+      sk.rotation.set((i % 5) * 0.15 - 0.3, a + Math.PI * 0.5, (i % 3) * 0.12 - 0.12);
+      shrine.add(sk);
+      const s1 = new THREE.Mesh(miniSockGeo, mawDark);
+      s1.position.set(sx + Math.sin(a + Math.PI * 0.5) * 0.24 * sc, sk.position.y + 0.04, sz + Math.cos(a + Math.PI * 0.5) * 0.24 * sc);
+      shrine.add(s1);
+    }
+    // Steep twin ritual stone staircases + crimson-lit tōrō stone lanterns flanking the front
+    for (let i = 0; i < 5; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.34, 0.62), stone);
+      step.position.set(0, 0.17 + i * 0.34, -3.75 - (4 - i) * 0.5);
       shrine.add(step);
     }
-
-    // 2. Central monstrous fanged maw core (faces player at -Z)
-    const mawDark = makeInkMaterial({ ink: INK.BLACK, fill: true });
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.25, 3.8, 8), stone);
-    core.position.y = 3.5; shrine.add(core);
-    const arch = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.0, 1.1), stone);
-    arch.position.set(0, 3.2, -1.65); shrine.add(arch);
-    // Deep pitch-black roaring cavern mouth + inner crimson throat ember
-    const cavern = new THREE.Mesh(new THREE.BoxGeometry(2.65, 2.15, 0.95), mawDark);
-    cavern.position.set(0, 3.05, -2.05); shrine.add(cavern);
-    const innerMaw = new THREE.Mesh(new THREE.SphereGeometry(0.68, 12, 10), mawGlow);
-    innerMaw.position.set(0, 3.0, -2.18); shrine.add(innerMaw);
-    const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), ember);
-    emberCore.position.set(0, 2.95, -2.42); shrine.add(emberCore);
-    // Curved upper & lower rows of razor bone fangs biting inward
-    const fangGeo = new THREE.ConeGeometry(0.15, 0.88, 5);
-    for (let i = 0; i < 6; i++) {
-      const fx = -1.05 + i * 0.42;
-      const topF = new THREE.Mesh(fangGeo, bone);
-      topF.position.set(fx, 3.72, -2.55);
-      topF.rotation.x = Math.PI;
-      topF.rotation.z = (i - 2.5) * 0.08;
-      shrine.add(topF);
-      const botF = new THREE.Mesh(fangGeo, bone);
-      botF.position.set(fx, 2.34, -2.55);
-      botF.rotation.z = (i - 2.5) * -0.08;
-      shrine.add(botF);
+    for (const sx of [-1, 1]) {
+      const lx = sx * 3.85, lz = -5.4;
+      const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.1, 0.42), stone); lPost.position.set(lx, 1.05, lz); shrine.add(lPost);
+      const lBox = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.54, 0.56), mawGlow); lBox.position.set(lx, 2.35, lz); shrine.add(lBox);
+      const lCap = new THREE.Mesh(curvedRoofGeo(0.85, 0.14, 0.42), roof); lCap.position.set(lx, 2.6, lz); shrine.add(lCap);
     }
 
-    // 3. Four obsidian pillars + horned bull skulls with dark eye sockets + hanging bone talismans
-    const pillarGeo = new THREE.CylinderGeometry(0.38, 0.48, 4.4, 8);
-    const skullGeo = new THREE.BoxGeometry(0.88, 0.74, 0.78);
-    const snoutGeo = new THREE.BoxGeometry(0.52, 0.44, 0.48);
-    const eyeGeo = new THREE.SphereGeometry(0.13, 6, 6);
-    const hornGeo = new THREE.ConeGeometry(0.14, 1.3, 6);
-    const talGeo = new THREE.BoxGeometry(0.18, 0.92, 0.06);
-    const corners = [[-2.95, -2.35], [2.95, -2.35], [-2.95, 2.35], [2.95, 2.35]];
+    // 2. Central monstrous shrine core + roaring fanged demon maws on FRONT and BOTH SIDES
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.4, 4.1, 8), stone);
+    core.position.y = 3.7; shrine.add(core);
+    this._addMaw(shrine, bone, mawDark, mawGlow, ember, gumMat, 0, 1.88);
+    this._addMaw(shrine, bone, mawDark, mawGlow, ember, gumMat, Math.PI * 0.5, 1.92);
+    this._addMaw(shrine, bone, mawDark, mawGlow, ember, gumMat, -Math.PI * 0.5, 1.92);
+
+    // 3. Four thick twisted obsidian pillars + horned bovine/ox skulls + prayer beads (juzu) + shide talismans
+    const pillarGeo = new THREE.CylinderGeometry(0.44, 0.54, 4.6, 8);
+    const skullGeo = new THREE.BoxGeometry(0.96, 0.82, 0.86);
+    const snoutGeo = new THREE.BoxGeometry(0.58, 0.46, 0.56);
+    const eyeGeo = new THREE.SphereGeometry(0.14, 6, 6);
+    const talGeo = new THREE.BoxGeometry(0.19, 0.96, 0.05);
+    const beadGeo = new THREE.SphereGeometry(0.14, 6, 5);
+    const corners = [[-3.25, -2.65], [3.25, -2.65], [-3.25, 2.65], [3.25, 2.65]];
     for (const [cx, cz] of corners) {
       const pillar = new THREE.Mesh(pillarGeo, stone);
-      pillar.position.set(cx, 3.8, cz); shrine.add(pillar);
+      pillar.position.set(cx, 3.9, cz); shrine.add(pillar);
+      const pRing = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.08, 6, 12), gold);
+      pRing.position.set(cx, 1.95, cz); pRing.rotation.x = Math.PI / 2; shrine.add(pRing);
+
+      // Sculpted horned bull/demon skull with glowing red ember eyes & sweeping curved horns
       const skG = new THREE.Group();
-      skG.position.set(cx * 1.08, 4.7, cz * 1.08);
+      skG.position.set(cx * 1.12, 4.88, cz * 1.12);
       if (cz < 0) skG.rotation.y = Math.PI;
       skG.add(new THREE.Mesh(skullGeo, bone));
-      const snout = new THREE.Mesh(snoutGeo, bone); snout.position.set(0, -0.22, 0.42); skG.add(snout);
+      const snout = new THREE.Mesh(snoutGeo, bone); snout.position.set(0, -0.24, 0.46); skG.add(snout);
       for (const side of [-1, 1]) {
-        const sock = new THREE.Mesh(eyeGeo, mawDark); sock.position.set(side * 0.24, 0.08, 0.36); skG.add(sock);
-        const horn = new THREE.Mesh(hornGeo, bone);
-        horn.position.set(side * 0.72, 0.36, 0.04);
-        horn.rotation.z = -side * 0.95;
+        const sock = new THREE.Mesh(eyeGeo, mawDark); sock.position.set(side * 0.27, 0.09, 0.39); skG.add(sock);
+        const glint = new THREE.Mesh(new THREE.SphereGeometry(0.06, 5, 4), mawGlow); glint.position.set(side * 0.27, 0.09, 0.46); skG.add(glint);
+        const horn = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.11, 6, 12, Math.PI * 0.85), bone);
+        horn.position.set(side * 0.86, 0.44, 0.02);
+        horn.rotation.set(0.22, side * 0.35, side < 0 ? Math.PI * 0.18 : Math.PI * 0.82);
         skG.add(horn);
       }
       shrine.add(skG);
-      const tal = new THREE.Mesh(talGeo, bone);
-      tal.position.set(cx * 0.96, 3.45, cz * 1.08);
+      // Hanging bone/crimson prayer bead necklace (juzu) + white shide paper talismans
+      for (let b = 0; b < 5; b++) {
+        const bead = new THREE.Mesh(beadGeo, b % 2 === 0 ? bone : gumMat);
+        bead.position.set(cx * 0.94 + Math.sin(b * 0.65) * 0.16, 4.15 - b * 0.32, cz * 1.12);
+        shrine.add(bead);
+      }
+      const tal = new THREE.Mesh(talGeo, whiteGlow);
+      tal.position.set(cx * 1.02, 3.65, cz * 1.14);
       shrine.add(tal);
     }
 
-    // 4. Multi-tiered upturned pagoda / torii-style crimson eaves trimmed in gold & bone
-    const lowerRoof = new THREE.Mesh(new THREE.ConeGeometry(6.8, 2.5, 4), roof);
-    lowerRoof.position.y = 6.35; lowerRoof.rotation.y = Math.PI / 4; shrine.add(lowerRoof);
-    const lowerTrim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.24, 9.6), gold);
-    lowerTrim.position.y = 5.22; shrine.add(lowerTrim);
-    const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(4.5, 2.0, 4), roof);
-    upperRoof.position.y = 8.2; upperRoof.rotation.y = Math.PI / 4; shrine.add(upperRoof);
-    const upperTrim = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.2, 6.4), gold);
-    upperTrim.position.y = 7.3; shrine.add(upperTrim);
-    const ridge = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.36, 0.44), gold);
-    ridge.position.y = 9.15; shrine.add(ridge);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const eave = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.45, 4), gold);
-      eave.position.set(sx * 4.85, 5.65, sz * 4.85); eave.rotation.set(sz * 0.48, 0, -sx * 0.48);
-      shrine.add(eave);
+    // 4. Swept upturned multi-tiered crimson lacquer pagoda roofs + shibi horn finials + rafters
+    const lowerRoof = new THREE.Mesh(curvedRoofGeo(7.6, 2.25, 2.55), roof);
+    lowerRoof.position.y = 5.45; shrine.add(lowerRoof);
+    const lowerTrim = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.26, 10.8), gold);
+    lowerTrim.position.y = 5.48; shrine.add(lowerTrim);
+    const upperNeck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.15, 4.2), stone);
+    upperNeck.position.y = 7.8; shrine.add(upperNeck);
+    const upperRoof = new THREE.Mesh(curvedRoofGeo(5.6, 1.25, 2.45), roof);
+    upperRoof.position.y = 8.15; shrine.add(upperRoof);
+    const upperTrim = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.22, 7.8), gold);
+    upperTrim.position.y = 8.18; shrine.add(upperTrim);
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.42, 0.56), gold);
+    ridge.position.y = 10.6; shrine.add(ridge);
+    // Upturned gilded shibi devil-horn finials at ridge ends & all 4 upturned eaves
+    for (const sx of [-1, 1]) {
+      const shibi = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.12, 6, 10, Math.PI * 0.9), gold);
+      shibi.position.set(sx * 2.8, 11.0, 0); shibi.rotation.z = sx * -0.45; shrine.add(shibi);
     }
-    this.shrineBaseY = -9.6;
-    shrine.position.set(0, this.shrineBaseY, 8.5);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const eave = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.65, 4), gold);
+      eave.position.set(sx * 5.6, 6.25, sz * 5.6); eave.rotation.set(sz * 0.58, 0, -sx * 0.58);
+      shrine.add(eave);
+      const eaveTop = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.25, 4), gold);
+      eaveTop.position.set(sx * 4.05, 8.85, sz * 4.05); eaveTop.rotation.set(sz * 0.58, 0, -sx * 0.58);
+      shrine.add(eaveTop);
+    }
+    this.shrineBaseY = -11.4;
+    shrine.position.set(0, this.shrineBaseY, 9.2);
     this.root.add(shrine);
 
     // 5. Open-barrier crimson boundary ring on the ground at exact 35m radius
-    const ring = new THREE.Mesh(new THREE.RingGeometry(DOMAIN_R - 0.45, DOMAIN_R, 72), ringMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(DOMAIN_R - 0.5, DOMAIN_R, 72), ringMat);
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
     this.boundaryRing = ring;
     this.root.add(ring);
@@ -167,24 +245,26 @@ export class Domain {
   }
 
   _initSlashPool(count) {
-    // Dual-layer MASSIVE razor crescent arcs: blazing crimson core + dark-cursed black outline (native InkRenderer!)
-    const coreGeo = crescentGeo(6.8, 0.44);
-    const outGeo = crescentGeo(7.6, 0.72);
+    // Exact anime 3-layer razor-thin Cleave & Dismantle ribbons: blazing white-hot core + vivid crimson edge + crisp black outline
+    const whiteGeo = crescentGeo(6.8, 0.09);
+    const coreGeo = crescentGeo(7.3, 0.21);
+    const outGeo = crescentGeo(7.9, 0.36);
+    const whiteMat = makeInkMaterial({ ink: INK.BOLT, fill: true, side: THREE.DoubleSide });
     const coreMat = makeInkMaterial({ ink: INK.RED, fill: true, side: THREE.DoubleSide });
     const outMat = makeInkMaterial({ ink: INK.BLACK, fill: true, side: THREE.DoubleSide });
 
+    this.slashWhiteMesh = new THREE.InstancedMesh(whiteGeo, whiteMat, count);
     this.slashMesh = new THREE.InstancedMesh(coreGeo, coreMat, count);
     this.slashOutlineMesh = new THREE.InstancedMesh(outGeo, outMat, count);
-    this.slashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.slashOutlineMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.slashMesh.frustumCulled = false;
-    this.slashOutlineMesh.frustumCulled = false;
-    this.slashMesh.visible = false;
-    this.slashOutlineMesh.visible = false;
-    this.slashMesh.userData.noShadow = true;
-    this.slashOutlineMesh.userData.noShadow = true;
+    for (const m of [this.slashWhiteMesh, this.slashMesh, this.slashOutlineMesh]) {
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.visible = false;
+      m.userData.noShadow = true;
+    }
     this.ctx.scene.add(this.slashOutlineMesh);
     this.ctx.scene.add(this.slashMesh);
+    this.ctx.scene.add(this.slashWhiteMesh);
 
     this.slashes = Array.from({ length: count }, () => ({
       pos: new THREE.Vector3(),
@@ -197,36 +277,40 @@ export class Domain {
   _updateSlashes(dt, visible) {
     this.slashMesh.visible = visible;
     this.slashOutlineMesh.visible = visible;
+    this.slashWhiteMesh.visible = visible;
     if (!visible) return;
     const cx = this.center.x, cy = this.center.y, cz = this.center.z, rad = Math.max(4, this.r);
     const camP = this.ctx.camera ? this.ctx.camera.position : this.center;
     for (let i = 0; i < this.slashes.length; i++) {
       const s = this.slashes[i];
       if (s.life <= 0) {
-        for (let tries = 0; tries < 4; tries++) {
+        for (let tries = 0; tries < 6; tries++) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.sqrt(Math.random()) * rad;
-          s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 7.5, cz + Math.sin(a) * d);
-          if (s.pos.distanceToSquared(camP) >= 9.0) break;
+          s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 9.0, cz + Math.sin(a) * d);
+          if (s.pos.distanceToSquared(camP) >= 50.0) break;
         }
-        s.rot.set((Math.random() - 0.5) * Math.PI, Math.random() * Math.PI * 2, (Math.random() - 0.5) * Math.PI);
-        s.scale = 0.95 + Math.random() * 1.15;
-        s.life = 0.09 + Math.random() * 0.1;
+        // Tight anime diagonal/horizontal/vertical crisscross slashes
+        const snap = Math.random() < 0.5;
+        s.rot.set(snap ? 0 : (Math.random() - 0.5) * Math.PI, Math.random() * Math.PI * 2, snap ? (Math.floor(Math.random() * 4) * Math.PI) / 4 : (Math.random() - 0.5) * Math.PI);
+        s.scale = 0.85 + Math.random() * 1.15;
+        s.life = 0.08 + Math.random() * 0.09;
       } else {
         s.life -= dt;
       }
-      const nearCam = s.pos.distanceToSquared(camP) < 5.5;
+      const nearCam = s.pos.distanceToSquared(camP) < 46.0;
       _dummy.position.copy(s.pos);
       _dummy.rotation.copy(s.rot);
       const sc = (s.life > 0 && !nearCam) ? s.scale : 0;
-      _dummy.scale.set(sc, sc, 1);
-      _dummy.updateMatrix();
+      _dummy.scale.set(sc, sc, 1); _dummy.updateMatrix();
       this.slashMesh.setMatrixAt(i, _dummy.matrix);
-      _dummy.scale.set(sc * 1.05, sc * 1.1, 1);
-      _dummy.updateMatrix();
+      _dummy.scale.set(sc * 0.98, sc * 0.92, 1); _dummy.updateMatrix();
+      this.slashWhiteMesh.setMatrixAt(i, _dummy.matrix);
+      _dummy.scale.set(sc * 1.05, sc * 1.08, 1); _dummy.updateMatrix();
       this.slashOutlineMesh.setMatrixAt(i, _dummy.matrix);
     }
     this.slashMesh.instanceMatrix.needsUpdate = true;
+    this.slashWhiteMesh.instanceMatrix.needsUpdate = true;
     this.slashOutlineMesh.instanceMatrix.needsUpdate = true;
   }
 
@@ -234,7 +318,7 @@ export class Domain {
     this.center.copy(pos);
     this.root.position.copy(pos);
     this.root.rotation.set(0, yaw, 0);
-    this.shrine.position.set(0, this.shrineBaseY, 8.5);
+    this.shrine.position.set(0, this.shrineBaseY, 9.2);
     const isShrine = this.style === 'shrine';
     this.root.visible = isShrine;
     if (isShrine && this.ctx.renderer && this.ctx.renderer.addLight) {
@@ -268,6 +352,13 @@ export class Domain {
     fx.ring(this.center.clone().add(_v.set(0, 0.4, 0)), DOMAIN_R * 1.25, 0.9);
     fx.ring(this.center.clone().add(_v.set(0, 2.5, 0)), DOMAIN_R * 0.85, 0.72);
     fx.ring(this.center.clone().add(_v.set(0, 5.2, 0)), DOMAIN_R * 0.48, 0.55);
+    if (this.style === 'shrine') {
+      // Fuga (Divine Flame) soaring thermobaric pillar of gold-crimson fire & billowing ash
+      ctx.effects.tracer(this.center.clone().add(_v.set(0, 0.5, 0)), this.center.clone().add(_v.set(0, 38, 0)), INK.FIRE, 2.8, 1.05);
+      ctx.effects.tracer(this.center.clone().add(_v.set(0, 0.5, 0)), this.center.clone().add(_v.set(0, 38, 0)), INK.RED, 4.4, 0.85);
+      fx.smoke.burst(this.center.clone().add(_v.set(0, 1.8, 0)), 18, { hot: 0.85, size: 1.15, rise: 7.5, life: 2.2, radius: 5.5 });
+      if (ctx.effects.flashLight) ctx.effects.flashLight(this.center, [1.0, 0.52, 0.14], 42, 7.5, 0.65);
+    }
     ctx.effects.strokeBurst(this.center.clone().add(_v.set(0, 1.5, 0)), this.meta.moteInk, 72, 36, { life: 0.75, size: 0.075 });
     // Deal massive Collapse finisher damage while state is still 'active' so inside() & 2.5x Domain buff apply!
     if (ctx.enemies) {
@@ -523,6 +614,7 @@ export class Domain {
     this.root.visible = false;
     this.slashMesh.visible = false;
     this.slashOutlineMesh.visible = false;
+    if (this.slashWhiteMesh) this.slashWhiteMesh.visible = false;
     if (this._shrineLight) { this._shrineLight.dead = true; this._shrineLight = null; }
     this.ctx.renderer.setDomain(0, null, 0, 0, 0, this.meta.theme);
     this.ctx.hud.cinema(false); this.ctx.hud.setDomain(null);

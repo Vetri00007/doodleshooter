@@ -458,7 +458,7 @@ const _sm = new THREE.Vector3(), _se = new THREE.Vector3();
 
 // ---------------- pickups ----------------
 const pickups = []; let pickupId = 1;
-const pmat = { ammo: makeInkMaterial({ ink: INK.BLUE }), health: makeInkMaterial({ ink: INK.GREEN }), cap: makeInkMaterial({ ink: INK.BLACK }), shell: makeInkMaterial({ ink: INK.ORANGE }), heal: makeInkMaterial({ ink: INK.RED, fill: true }), mana: makeInkMaterial({ ink: INK.BLUE, fill: true }), glass: makeInkMaterial({ ink: INK.BLACK }), cork: makeInkMaterial({ ink: INK.ORANGE }) };
+const pmat = { ammo: makeInkMaterial({ ink: INK.BLUE }), health: makeInkMaterial({ ink: INK.GREEN }), cap: makeInkMaterial({ ink: INK.BLACK }), shell: makeInkMaterial({ ink: INK.ORANGE }), heal: makeInkMaterial({ ink: INK.RED, fill: true }), mana: makeInkMaterial({ ink: INK.BLUE, fill: true }), glass: makeInkMaterial({ ink: INK.BLACK }), cork: makeInkMaterial({ ink: INK.ORANGE }), shield: makeInkMaterial({ ink: INK.BOLT, fill: true }), gold: makeInkMaterial({ ink: INK.GOLD, fill: true }), steel: makeInkMaterial({ ink: INK.STEEL }), cursed: makeInkMaterial({ ink: INK.RED, fill: true }), core: makeInkMaterial({ ink: INK.FIRE, fill: true }) };
 // a round potion flask: blue is mana (ammo and a fireball), red is healing
 function potion(g, liquid) {
   g.add(new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), liquid)); const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.26, 8), pmat.glass); neck.position.y = 0.36; g.add(neck);
@@ -466,7 +466,27 @@ function potion(g, liquid) {
 }
 function makePickup(kind) {
   const g = new THREE.Group();
-  if (level.key === 'castle') potion(g, kind === 'ammo' ? pmat.mana : pmat.heal);
+  if (kind === 'shield') {
+    // Aegis Armor Plate: glowing cyan-steel floating hex shield emblem
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.12, 6), pmat.steel); plate.rotation.x = Math.PI / 2; g.add(plate);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.055, 6, 6), pmat.shield); g.add(ring);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), pmat.shield); core.position.z = 0.07; g.add(core);
+  } else if (kind === 'domain') {
+    // Cursed Relic (Domain Charge): dark obsidian talisman wrapped in crimson rings
+    const relic = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.62, 8), pmat.glass); relic.rotation.z = 0.42; g.add(relic);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.036, 6, 18), pmat.cursed); g.add(ring);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), pmat.cursed); core.position.y = 0.22; g.add(core);
+  } else if (kind === 'overcharge') {
+    // Arcane Overcharge Core: spinning golden octahedron with fire halo
+    g.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), pmat.gold));
+    const h1 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 6, 20), pmat.core); h1.rotation.x = Math.PI / 3; g.add(h1);
+    const h2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 6, 20), pmat.gold); h2.rotation.y = Math.PI / 2.2; g.add(h2);
+  } else if (kind === 'supply') {
+    // Jericho Munition Crate: steel tactical box with gold chevron lid & missile nose tip
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.36, 0.42), pmat.steel));
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.09, 0.46), pmat.gold); band.position.y = 0.08; g.add(band);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 6), pmat.core); tip.position.y = 0.3; g.add(tip);
+  } else if (level.key === 'castle') potion(g, kind === 'ammo' ? pmat.mana : pmat.heal);
   else if (kind === 'ammo') { g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.5, 10), pmat.ammo)); const c = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 8), pmat.cap); c.position.y = 0.33; g.add(c); const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.02), pmat.cap); l.position.set(0, 0, 0.24); g.add(l); }
   else if (level.key === 'mexico') { const sh = new THREE.CylinderGeometry(0.42, 0.42, 0.22, 12, 1, false, 0, Math.PI); sh.rotateZ(Math.PI / 2); sh.rotateX(-Math.PI / 2); g.add(new THREE.Mesh(sh, pmat.shell)); const f = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.2), pmat.health); f.position.y = 0.02; g.add(f); const m = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.14), pmat.cap); m.position.y = 0.1; g.add(m); }
   else { g.add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.2, 0.2), pmat.health), new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.6, 0.2), pmat.health)); }
@@ -480,8 +500,34 @@ function spawnPickup(kind, pos, id = null) {
 }
 function removePickup(p) { R.scene.remove(p.mesh); const i = pickups.indexOf(p); if (i >= 0) pickups.splice(i, 1); }
 function collectPickup(p) {
-  if (p.kind === 'ammo') { player.addAmmoAll(0.4); player.grenades = Math.min(player.maxGrenades, player.grenades + 1); hud.kill(level.key === 'castle' ? 'Mana potion · +mana · +fireball' : '+ammo · +grenade', 0); } else { player.hp = Math.min(player.maxHp, player.hp + 35); hud.kill(level.key === 'mexico' ? 'Taco · +35 health' : level.key === 'castle' ? 'Healing potion · +35 health' : '+35 health', 0); }
-  audio.pickup(); effects.strokeBurst(p.mesh.position, p.kind === 'ammo' ? INK.BLUE : INK.GREEN, 12, 4, { life: 0.3 });
+  let burstInk = p.kind === 'ammo' ? INK.BLUE : INK.GREEN;
+  if (p.kind === 'shield') {
+    player.shield = Math.min(player.maxShield, (player.shield || 0) + 60);
+    burstInk = INK.BOLT;
+    hud.kill('Aegis Plate · +60 Shield', 0);
+    hud.spawnDmgPop('+60 SHIELD', 'combo');
+  } else if (p.kind === 'domain') {
+    if (ctx.domain && ctx.domain.cd > 0) ctx.domain.cd = Math.max(0, ctx.domain.cd - 16);
+    burstInk = INK.RED;
+    hud.kill('Cursed Relic · +40% Domain', 0);
+    hud.spawnDmgPop('+40% DOMAIN', 'combo');
+  } else if (p.kind === 'overcharge') {
+    player.overchargeT = Math.max(player.overchargeT || 0, 8.0);
+    for (const wp of player.weapons) if (wp.isSpell && wp.maxMana) wp.mana = wp.maxMana;
+    burstInk = INK.GOLD;
+    hud.kill('Arcane Core · 8s Overcharge (+50% DMG)', 0);
+    hud.spawnDmgPop('OVERCHARGE 8s!', 'combo');
+  } else if (p.kind === 'supply') {
+    player.addAmmoAll(1.0);
+    player.grenades = Math.min(player.maxGrenades, player.grenades + 2);
+    player.shield = Math.min(player.maxShield, (player.shield || 0) + 25);
+    burstInk = INK.GOLD;
+    hud.kill('Jericho Supply · Full MP · +2 Fireballs · +25 SHD', 0);
+    hud.spawnDmgPop('SUPPLY RESUPPLY!', 'combo');
+  } else if (p.kind === 'ammo') { player.addAmmoAll(0.4); player.grenades = Math.min(player.maxGrenades, player.grenades + 1); hud.kill(level.key === 'castle' ? 'Mana potion · +mana · +fireball' : '+ammo · +grenade', 0); }
+  else { player.hp = Math.min(player.maxHp, player.hp + 35); hud.kill(level.key === 'mexico' ? 'Taco · +35 health' : level.key === 'castle' ? 'Healing potion · +35 health' : '+35 health', 0); }
+  audio.pickup(); effects.strokeBurst(p.mesh.position, burstInk, 16, 5, { life: 0.34 });
+  if (effects.flashLight) effects.flashLight(p.mesh.position, burstInk === INK.RED ? [1, 0.15, 0.2] : [1, 0.85, 0.35], 8, 2.8, 0.22);
 }
 function updatePickups(dt) {
   for (let i = pickups.length - 1; i >= 0; i--) {
@@ -541,7 +587,8 @@ function startWave(n) {
   audio.wave();
   if (n <= tips().length && !(n === 1 && player._didHook)) hud.tip(tips()[n - 1], 4.2);
   player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
-  for (let i = 0; i < 7; i++) spawnPickup(i < 5 ? 'ammo' : 'health', choose(level.pickups));
+  const startItems = ['ammo', 'ammo', 'health', 'shield', 'domain', 'overcharge', 'supply'];
+  for (let i = 0; i < startItems.length; i++) spawnPickup(startItems[i], choose(level.pickups));
   if (n >= 5 && n % 5 === 0 && n > checkpoint) { checkpoint = n; localStorage.setItem('doodle_checkpoint', String(n)); hud.kill('Campfire · wave ' + n, 0); }
 }
 function pickSpawn(type) {
@@ -573,14 +620,17 @@ function updateWaves(dt) {
     }
   }
   if (!game.queue.length && enemies.alive === 0) {
-    game.intermission = 8; hud.message('Wave ' + game.wave + ' repelled', 'Catch your breath · castle repairing · +' + 200 * game.wave, 2.5);
-    if (level.vox && settings.repairMode !== 'off' && level.vox.repairNow) level.vox.repairNow(null, Infinity, 0.1);
+    game.intermission = 8; hud.message('Wave ' + game.wave + ' repelled', 'Supply drop incoming · castle repairing · +' + 200 * game.wave, 2.8);
+    if (level.vox && settings.repairMode !== 'off' && level.vox.repairNow) level.vox.repairNow(null, Infinity, 0.12);
     game.addScore(200 * game.wave, null); audio.waveClear(); player.hp = Math.min(player.maxHp, player.hp + 40);
+    spawnPickup('supply', player.body.pos.clone().add(new THREE.Vector3(2.2, 0, -2.0)));
+    spawnPickup('shield', player.body.pos.clone().add(new THREE.Vector3(-2.2, 0, -2.0)));
+    effects.strokeBurst(player.eye.clone().add(new THREE.Vector3(0, 4, 0)), INK.GOLD, 32, 14, { life: 1.2, size: 0.055 });
   }
   hud.setWave(game.wave, enemies.alive + game.queue.length);
 }
 enemies.onKill = (e, info, over) => {
-  game.kills++; game.combo++; game.comboT = 3.5;
+  game.kills++; game.combo++; game.comboT = 3.5; game.maxCombo = Math.max(game.maxCombo || 0, game.combo);
   if (ctx.domain) ctx.domain.onKillInside(e.center);
   let label = e.T.name, pts = e.T.score;
   if (info.crit) { label = 'Headshot'; pts += 60; }
@@ -612,7 +662,13 @@ enemies.onKill = (e, info, over) => {
     audio.waveClear();
   }
   game.addScore(pts, label); audio.kill(!!info.crit || e.T.boss || e.type === 'flyer');
-  const r = Math.random(); if (r < 0.5) spawnPickup('ammo', e.body.pos); else if (r < 0.62) spawnPickup('health', e.body.pos);
+  const r = Math.random();
+  if (r < 0.30) spawnPickup('ammo', e.body.pos);
+  else if (r < 0.42) spawnPickup('health', e.body.pos);
+  else if (r < 0.52) spawnPickup('shield', e.body.pos);
+  else if (r < 0.59) spawnPickup('domain', e.body.pos);
+  else if (r < 0.64) spawnPickup('overcharge', e.body.pos);
+  else if (r < 0.68) spawnPickup('supply', e.body.pos);
 };
 enemies.onBoss = (e) => { if (!e.alive) { hud.setBoss(null, null); game.boss = null; } else { game.boss = e; hud.setBoss(e.T.name, e.hp / e.maxHp); } };
 player.onThrow = (d) => { if (net.active) net.broadcast('nade', d); };
@@ -1327,9 +1383,12 @@ function showPause() {
 }
 function showClickToPlay() { hud.showScreen(`<h1>Match on</h1><h2>Free for all · first to ${FFA_TARGET} kills</h2><div class="go">${resumePrompt('fight')}</div>`); }
 function showDead() {
-  hud.setGameplayVisible(false); const nb = game.score > best; if (nb) { best = game.score; localStorage.setItem('doodle_best', String(best)); }
+  hud.setGameplayVisible(false); hud.cinema(true); const nb = game.score > best; if (nb) { best = game.score; localStorage.setItem('doodle_best', String(best)); }
+  const dmg = level.vox ? (level.vox.damagedCount || 0) : 0;
+  const integrity = Math.round(clamp(100 - (dmg / 24000) * 100, 0, 100));
   const title = game.castleFallen ? 'The Castle Has Fallen' : 'You Have Fallen';
-  hud.showScreen(`<h1>${title}</h1><div class="stats">You held <b>${game.wave}</b> waves · <b>${game.kills}</b> kills · score <b>${game.score}</b>${nb ? ' · <b>new best</b>' : ` · best ${best}`}</div>${checkpointHTML()}${menuBtnHTML()}<div class="go">${resumePrompt('fight again')}</div>`);
+  const sub = game.castleFallen ? 'Dawn fades over the broken keep.' : 'Ashes drift across the silent courtyard.';
+  hud.showScreen(`<h1>${title}</h1><p style="opacity:.8;margin:-6px 0 12px;font-style:italic">${sub}</p><div class="stats">Waves Held <b>${game.wave}</b> · Kills <b>${game.kills}</b> · Max Combo <b>x${Math.max(1, game.maxCombo || 1)}</b><br>Score <b>${game.score}</b>${nb ? ' · <b>NEW BEST</b>' : ` · Best <b>${best}</b>`} · Castle <b>${integrity}%</b></div>${checkpointHTML()}${menuBtnHTML()}<div class="go">${resumePrompt('fight again')}</div>`);
   wireCheckpoints((w) => beginAtWave(w)); wireMenuBtn();
 }
 function menuBtnHTML() { return '<div class="online menubtn"><div class="row"><button type="button" class="alt" id="menuBtn">Main menu</button></div></div>'; }
@@ -1342,10 +1401,10 @@ function resetGame() {
   // a new run gets a fresh castle if the last one was knocked about
   if (level.breakables.some((b) => !b.alive) || (level.vox && level.vox.everChanged)) setLevel(loadedKey, arenaLoaded, true);
   closeWeaponWheel();
-  enemies.clear(); effects.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
+  enemies.clear(); effects.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); hud.cinema(false); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
   player.maxHp = online() ? 110 : 120; player.regenDelay = online() ? 4 : 4.5; player.regenRate = online() ? 14 : 11;
   player.reset(level.playerStart); player.name = myName; player.lastHitBy = null; player.lastHit = null; enemies.mods.speed = 1; enemies.mods.damage = 1; hud.setModifier(''); hud.setBoss(null, null); game.boss = null; endFocus(); game.katanaStreak = 0; game.castleFallen = false; hud.setCastleIntegrity(100);
-  game.score = 0; game.kills = 0; game.combo = 0; game.wave = 0; game.intermission = 0; game.queue = []; game.time = 0; game.over = null; game.matchT = 0; hud.setScore(0, 0); hud.setTimer(''); hud.setPvpScore(null); hud.setWave(1, 0); hud.setBoard(null);
+  game.score = 0; game.kills = 0; game.combo = 0; game.maxCombo = 0; game.wave = 0; game.intermission = 0; game.queue = []; game.time = 0; game.over = null; game.matchT = 0; hud.setScore(0, 0); hud.setTimer(''); hud.setPvpScore(null); hud.setWave(1, 0); hud.setBoard(null);
 }
 // ---- keeping the browser's own shortcuts out of the way ----
 // Ctrl+W, Ctrl+Q, Ctrl+T and friends belong to the browser and a normal page cannot block them. A page
@@ -1468,6 +1527,10 @@ function step(now) {
   if (st === 'play' && !online() && !game.wheelOpen) updateFocus(dt); else if (game.wheelOpen) {} else endFocus();
   if (playing) {
     game.time += sdt; if (player.shieldT > 0) player.shieldT -= dt;
+    if (player.overchargeT > 0) {
+      player.overchargeT = Math.max(0, player.overchargeT - dt);
+      for (const wp of player.weapons) if (wp.isSpell && wp.maxMana) wp.mana = wp.maxMana;
+    }
     musicHealT -= dt; if (musicHealT <= 0) { musicHealT = 2; if (musicWanted && st === 'play' && !audio.musicPlaying && audio.ctx) audio.musicOn(true); if (input.anyInput) audio.resume(); }
     { const B = level.bounds, bp = player.body.pos; if (bp.x < B.minX - 8 || bp.x > B.maxX + 8 || bp.z < B.minZ - 8 || bp.z > B.maxZ + 8 || bp.y > 150) bp.y = -100; }
     // Domain Expansion: G key, both Alt keys together, or both sticks clicked on a pad
@@ -1536,15 +1599,15 @@ function step(now) {
   if (navNext && navNext.buildSliced(3)) { nav = ctx.nav = navNext; navNext = null; if (window.__game) window.__game.nav = nav; for (const e of enemies.enemies) e.path = null; }
   for (const a of level.animated) a.update(game.time);
   audio.setListener(player.eye, player.right);
-  if (st === 'play' && !game.menu && settings.quality !== 'low') {
+  if ((st === 'play' || st === 'dead') && !game.menu && settings.quality !== 'low') {
     dustT -= dt;
     if (dustT <= 0) {
-      dustT = settings.quality === 'high' ? 0.11 : 0.14;
-      const epos = player.eye;
-      const isEmber = Math.random() < (settings.quality === 'high' ? 0.34 : 0.24);
+      dustT = st === 'dead' ? 0.08 : (settings.quality === 'high' ? 0.11 : 0.14);
+      const epos = st === 'dead' ? R.camera.position : player.eye;
+      const isEmber = Math.random() < (st === 'dead' ? 0.52 : (settings.quality === 'high' ? 0.34 : 0.24));
       _dustPos.set(epos.x + (Math.random() - 0.5) * 22, Math.max(0.6, epos.y + (Math.random() - 0.45) * 6.5), epos.z + (Math.random() - 0.5) * 22);
       _dustVel.set((Math.random() - 0.5) * (isEmber ? 0.85 : 0.45), (isEmber ? 0.35 : 0.14) + Math.random() * 0.28, (Math.random() - 0.5) * (isEmber ? 0.85 : 0.45));
-      effects._spawn('drop', _dustPos, _dustVel, { size: isEmber ? 0.02 + Math.random() * 0.018 : 0.025 + Math.random() * 0.02, life: isEmber ? 1.8 + Math.random() * 1.2 : 2.6 + Math.random() * 1.4, ink: isEmber ? INK.FIRE : INK.GOLD, gravity: isEmber ? -0.14 : -0.04, drag: 0.32, collide: null, grow: 1.0, shrink: true });
+      effects._spawn('drop', _dustPos, _dustVel, { size: isEmber ? 0.024 + Math.random() * 0.02 : 0.025 + Math.random() * 0.02, life: isEmber ? 2.2 + Math.random() * 1.4 : 2.6 + Math.random() * 1.4, ink: isEmber ? (st === 'dead' ? INK.RED : INK.FIRE) : INK.GOLD, gravity: isEmber ? -0.14 : -0.04, drag: 0.32, collide: null, grow: 1.0, shrink: true });
     }
   }
   const w = player.weapon;
@@ -1567,7 +1630,7 @@ function step(now) {
   }
   const noMana = !!w.isSpell && !w.isMag && w.mana < w.minCost;
   hud.setCrosshairState(aimTarget, noMana);
-  hud.setGrenades(player.grenades); hud.setGrappleStamina(player.grapStam); hud.setHealth(player.hp, player.maxHp, !!player.inDomainGodMode); hud.setSpread(w.spreadPx); hud.update(dt);
+  hud.setGrenades(player.grenades); hud.setGrappleStamina(player.grapStam); hud.setHealth(player.hp, player.maxHp, !!player.inDomainGodMode, player.shield); hud.setSpread(w.spreadPx); hud.update(dt);
   if (mobile) {
     const grClass = hud.el.gret.classList;
     const grappleTarget = grClass.contains('attached') ? 2 : grClass.contains('on') ? 1 : 0;

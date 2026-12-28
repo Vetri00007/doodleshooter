@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeInkMaterial, setFill, setInk, INK } from './render.js';
+import { getTextures } from './textures.js';
 import { makeBody, SEE_THROUGH } from './physics.js';
 import { rand, randInt, clamp, damp, wrapAngle, angleLerp, choose, alignYAxis, TAU, uploadRange } from './util.js';
 import { audio } from './audio.js';
@@ -194,14 +195,18 @@ export function mergeParts(root) {
     for (const c of node.children) if (c.isMesh && !c.isInstancedMesh && c.children.length === 0 && !c.userData.keep) { const k = c.material.uuid; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
     for (const list of groups.values()) {
       if (list.length < 2) continue;
-      const geos = list.map((m) => { m.updateMatrix(); const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrix); for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a); return g; });
+      const keepUv = list.every((m) => !!m.geometry.attributes.uv);
+      const geos = list.map((m) => { m.updateMatrix(); const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrix); for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal' && !(keepUv && a === 'uv')) g.deleteAttribute(a); return g; });
       const merged = mergeGeometries(geos, false); if (!merged) continue;
       const mm = new THREE.Mesh(merged, list[0].material); for (const m of list) node.remove(m); node.add(mm);
     }
   });
   return root;
 }
+let _eTex = null;
+function enemyTex() { return _eTex || (_eTex = getTextures()); }
 export function buildHumanoid(mat, solid, T) {
+  const TEX = enemyTex();
   const root = new THREE.Group(); const parts = {}, J = {};
   const build = T.build || {};
   const bodyW = build.bodyW ?? 1, headS = build.headS ?? 1, limbR = build.limbR ?? 0.032;
@@ -217,27 +222,33 @@ export function buildHumanoid(mat, solid, T) {
   parts.head = new THREE.Object3D(); parts.head.position.y = 0.26; headG.add(parts.head);
   const faceG = new THREE.Group(); faceG.position.y = 0.26; faceG.scale.setScalar(headS); headG.add(faceG);
   const fc = doodleFace(faceG, solid, { ez: 0.2 * headS + 0.06, smile: T.weapon === 'blade' });
-  // helmets, hoods and weapons can be drawn in their own material (steel, leather, gold)
-  const gear = T.gear != null ? makeInkMaterial({ ink: T.gear }) : mat;
+  // helmets, hoods, pauldrons and weapons use forged steel / leather procedural albedo + normal textures
+  const gTex = TEX && T.gear === INK.STEEL ? TEX.forgedSteel : (TEX && T.gear === INK.LEATHER ? TEX.tacticalLeather : null);
+  const gear = T.gear != null ? makeInkMaterial({ ink: T.gear, ...(gTex ? { albedo: gTex.albedo, normalMap: gTex.normal } : {}) }) : mat;
   const hatG = new THREE.Group(); hatG.position.y = 0.26; hatG.scale.setScalar(headS); headG.add(hatG); buildHat(hatG, gear, solid, T);
   const shY = 0.46, shX = 0.26 * bodyW;
-  const leather = makeInkMaterial({ ink: INK.LEATHER, shadeScale: 0, shadeBias: 1 });
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.285 * bodyW, 0.295 * bodyW, 0.1, 10), leather); belt.scale.set(1, 1, 0.68); belt.position.y = 0.08; torso.add(belt);
-  bx(0.11, 0.09, 0.06, 0, 0.08, 0.195 * bodyW, gear, torso);
+  const leather = makeInkMaterial({ ink: INK.LEATHER, ...(TEX ? { albedo: TEX.tacticalLeather.albedo, normalMap: TEX.tacticalLeather.normal } : {}), shadeScale: 0, shadeBias: 1 });
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.285 * bodyW, 0.295 * bodyW, 0.11, 10), leather); belt.scale.set(1, 1, 0.68); belt.position.y = 0.08; torso.add(belt);
+  // cross-body stitched leather baldric strap + brass buckle + layered chest plate
+  const strap = bx(0.065, 0.56, 0.04, 0, 0.3, 0.165 * bodyW, leather, torso); strap.rotation.z = 0.52;
+  bx(0.12, 0.095, 0.065, 0, 0.08, 0.195 * bodyW, gear, torso);
+  bx(0.32 * bodyW, 0.22, 0.055, 0, 0.36, 0.168 * bodyW, gear, torso);
   if (T.weapon !== 'bomb') {
     for (const sx of [-1, 1]) {
-      const pdr = new THREE.Mesh(new THREE.SphereGeometry(0.125 * bodyW + 0.02, 8, 6, 0, TAU, 0, Math.PI * 0.62), gear);
+      const pdr = new THREE.Mesh(new THREE.SphereGeometry(0.13 * bodyW + 0.02, 8, 6, 0, TAU, 0, Math.PI * 0.64), gear);
       pdr.position.set(sx * (shX + 0.02), shY + 0.04, 0); pdr.rotation.z = sx * -0.45; torso.add(pdr);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.115 * bodyW + 0.02, 0.016, 4, 12), leather);
+      rim.position.set(sx * (shX + 0.03), shY + 0.01, 0); rim.rotation.set(Math.PI / 2, sx * 0.42, 0); torso.add(rim);
     }
   }
   const armL = noodle(0.3, limbR, mat, torso, -shX, shY, 0), armR = noodle(0.3, limbR, mat, torso, shX, shY, 0);
   const foreL = noodle(0.28, limbR * 0.92, mat, armL, 0, -0.3, 0), foreR = noodle(0.28, limbR * 0.92, mat, armR, 0, -0.3, 0);
-  for (const fr of [foreL, foreR]) { const br = new THREE.Mesh(new THREE.CylinderGeometry(limbR * 1.45, limbR * 1.35, 0.11, 7), gear); br.position.y = -0.18; fr.add(br); }
-  mitten(limbR * 2.3, mat, foreL, -0.3); mitten(limbR * 2.3, mat, foreR, -0.3);
+  for (const fr of [foreL, foreR]) { const br = new THREE.Mesh(new THREE.CylinderGeometry(limbR * 1.48, limbR * 1.38, 0.12, 7), gear); br.position.y = -0.18; fr.add(br); }
+  mitten(limbR * 2.3, leather, foreL, -0.3); mitten(limbR * 2.3, leather, foreR, -0.3);
   const legL = noodle(0.42, limbR * 1.15, mat, hips, -0.13 * bodyW, -0.02, 0), legR = noodle(0.42, limbR * 1.15, mat, hips, 0.13 * bodyW, -0.02, 0);
   const shinL = noodle(0.42, limbR * 1.05, mat, legL, 0, -0.42, 0), shinR = noodle(0.42, limbR * 1.05, mat, legR, 0, -0.42, 0);
-  for (const shn of [shinL, shinR]) { const gr = new THREE.Mesh(new THREE.CylinderGeometry(limbR * 1.5, limbR * 1.35, 0.18, 7), gear); gr.position.y = -0.22; shn.add(gr); }
-  shoe(mat, shinL, -0.42, bodyW); shoe(mat, shinR, -0.42, bodyW);
+  for (const shn of [shinL, shinR]) { const gr = new THREE.Mesh(new THREE.CylinderGeometry(limbR * 1.52, limbR * 1.38, 0.19, 7), gear); gr.position.y = -0.22; shn.add(gr); }
+  shoe(leather, shinL, -0.42, bodyW); shoe(leather, shinR, -0.42, bodyW);
   for (const [k, g] of [['armL', armL], ['armR', armR], ['foreL', foreL], ['foreR', foreR], ['legL', legL], ['legR', legR], ['shinL', shinL], ['shinR', shinR]]) parts[k] = g.userData.mid;
   const gun = new THREE.Group(); gun.position.set(0, -0.29, 0.07); foreR.add(gun); buildWeaponProp(gun, gear, solid, T);
   if (T.weapon === 'daggers') { const off = new THREE.Group(); off.position.set(0, -0.29, 0.07); foreL.add(off); buildWeaponProp(off, gear, solid, T); }
@@ -245,17 +256,20 @@ export function buildHumanoid(mat, solid, T) {
   let cape = null;
   if (T.cape) {
     cape = new THREE.Group(); cape.position.set(0, 0.5, -0.18 * bodyW - 0.04); torso.add(cape);
-    const cpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56 * Math.min(bodyW, 1.35), 1.08, 0.025), makeInkMaterial({ ink: T.capeInk ?? INK.RED, shadeScale: 0, shadeBias: 1, side: THREE.DoubleSide }));
-    cpMesh.position.set(0, -0.52, -0.02); cpMesh.userData.keep = true; cape.add(cpMesh);
-    const clasp = bx(0.62 * Math.min(bodyW, 1.3), 0.06, 0.06, 0, 0.0, 0.0, gear, cape); clasp.userData.keep = true;
+    const capeMat = makeInkMaterial({ ink: T.capeInk ?? INK.RED, ...(TEX && (T.capeInk == null || T.capeInk === INK.RED) ? { albedo: TEX.characterCloth.albedo, normalMap: TEX.characterCloth.normal } : {}), shadeScale: 0, shadeBias: 1, side: THREE.DoubleSide });
+    const cpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.58 * Math.min(bodyW, 1.35), 1.12, 0.028), capeMat);
+    cpMesh.position.set(0, -0.54, -0.02); cpMesh.userData.keep = true; cape.add(cpMesh);
+    const clasp = bx(0.64 * Math.min(bodyW, 1.3), 0.07, 0.07, 0, 0.0, 0.0, gear, cape); clasp.userData.keep = true;
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.16 * Math.min(bodyW, 1.2), 0.042, 5, 12, Math.PI * 1.3), capeMat);
+    collar.position.set(0, 0.04, 0.14 * bodyW); collar.rotation.set(Math.PI / 2, 0, Math.PI * 0.85); collar.userData.keep = true; cape.add(collar);
   }
   let shieldG = null;
   if (T.shield) {
     shieldG = new THREE.Group(); shieldG.position.set(-0.17, 0.34, 0.46); torso.add(shieldG);
-    const plate = bx(0.92, 1.3, 0.07, 0, 0, 0, mat, shieldG);
+    const plate = bx(0.92, 1.3, 0.07, 0, 0, 0, gear, shieldG);
     bx(0.62, 0.06, 0.09, 0, 0.26, 0.04, solid, shieldG); bx(0.06, 0.62, 0.09, 0, 0.26, 0.04, solid, shieldG);
     // a heater shield: the point at the bottom, a rim and a boss
-    const pt = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.0, 0.5, 4, 1), mat); pt.rotation.y = Math.PI / 4; pt.scale.set(1, 1, 0.11); pt.position.y = -0.9; shieldG.add(pt);
+    const pt = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.0, 0.5, 4, 1), gear); pt.rotation.y = Math.PI / 4; pt.scale.set(1, 1, 0.11); pt.position.y = -0.9; shieldG.add(pt);
     sph(0.09, 0, 0.0, 0.05, solid, shieldG, 6);
     parts.shield = new THREE.Object3D(); shieldG.add(parts.shield);
   }
@@ -552,6 +566,7 @@ export class EnemyManager {
     }
     amount *= this.mods.damage;
     const D = this.ctx.domain, P = this.ctx.player;
+    if (P && P.overchargeT > 0) amount *= 1.5;
     const inDom = !!(D && D.active && !D.remote && D.inside(e.center));
     if (inDom) {
       // Massive Domain Empowerment: 2.5x attack damage + amplified impact VFX!

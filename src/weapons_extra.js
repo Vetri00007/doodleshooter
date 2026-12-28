@@ -4,6 +4,7 @@
 // Built strictly with native InkRenderer materials so shading, outlines, and bloom match the world.
 import * as THREE from 'three';
 import { makeInkMaterial, INK } from './render.js';
+import { getTextures } from './textures.js';
 import { SEE_THROUGH } from './physics.js';
 import { rand, clamp, damp, Spring3, TAU } from './util.js';
 import { audio } from './audio.js';
@@ -48,10 +49,11 @@ class ExtraBase {
     this.bobT = 0;
     this.equipped = false;
     this.equipAmt = 0;
-    this.wood = makeInkMaterial({ ink: INK.LEATHER });
-    this.steel = makeInkMaterial({ ink: INK.BLUE });
-    this.gold = makeInkMaterial({ ink: INK.GOLD });
-    this.glove = makeInkMaterial({ ink: INK.LEATHER });
+    const T = getTextures();
+    this.wood = makeInkMaterial({ ink: INK.LEATHER, view: true, ...(T ? { albedo: T.tacticalLeather.albedo, normalMap: T.tacticalLeather.normal } : {}) });
+    this.steel = makeInkMaterial({ ink: INK.STEEL, view: true, ...(T ? { albedo: T.forgedSteel.albedo, normalMap: T.forgedSteel.normal } : {}) });
+    this.gold = makeInkMaterial({ ink: INK.GOLD, view: true });
+    this.glove = makeInkMaterial({ ink: INK.LEATHER, view: true, ...(T ? { albedo: T.tacticalLeather.albedo, normalMap: T.tacticalLeather.normal } : {}) });
   }
   get spreadPx() { return 1; }
   equip() { this.equipped = true; this.root.visible = true; this.equipAmt = 0; }
@@ -433,7 +435,7 @@ export class ArcaneMortar extends ExtraBase {
     this.build();
   }
   build() {
-    const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK }), green = makeInkMaterial({ ink: INK.LIME, fill: true });
+    const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK }), green = makeInkMaterial({ ink: INK.GREEN, fill: true });
     cyl(0.088, 0.62, 0, 0, -0.3, dark, g, 'z', 10);
     cyl(0.098, 0.055, 0, 0, -0.58, this.gold, g, 'z', 10);
     cyl(0.098, 0.055, 0, 0, -0.1, this.gold, g, 'z', 10);
@@ -441,7 +443,7 @@ export class ArcaneMortar extends ExtraBase {
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.64); g.add(this.muzzle);
     hand(this.glove, 0.03, -0.09, 0.14, g, [0.45, -0.6, 1]);
     // Dotted ballistic preview pool
-    const dm = makeInkMaterial({ ink: INK.LIME, fill: true });
+    const dm = makeInkMaterial({ ink: INK.GREEN, fill: true });
     const dg = new THREE.SphereGeometry(0.08, 6, 6);
     for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(dg, dm); m.visible = false; this.ctx.scene.add(m); this.dots.push(m);
@@ -465,12 +467,12 @@ export class ArcaneMortar extends ExtraBase {
     if (!ult) { this.mana = Math.max(0, this.mana - (cluster ? 32 : 22)); this.regenT = this.regenDelay; }
     audio.mortarLob ? audio.mortarLob(P.eye) : audio.explosion(P.eye);
     this.muzzle.getWorldPosition(_w);
-    const m = new THREE.Mesh(new THREE.SphereGeometry(cluster ? 0.22 : 0.16, 10, 8), makeInkMaterial({ ink: cluster ? INK.ORANGE : INK.LIME, fill: true }));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(cluster ? 0.22 : 0.16, 10, 8), makeInkMaterial({ ink: cluster ? INK.ORANGE : INK.GREEN, fill: true }));
     m.position.copy(_w); ctx.scene.add(m);
     const v = P.forward.clone().multiplyScalar(21).add(_w2.set(0, 5.5, 0));
     let t = 0, split = false;
     const explode = (pos, dmg = 165, r = 5.6) => {
-      ctx.effects.explosion(pos, r * 0.6, cluster ? INK.ORANGE : INK.LIME);
+      ctx.effects.explosion(pos, r * 0.6, cluster ? INK.ORANGE : INK.GREEN);
       fx.ring(pos.clone(), r * 1.1, 0.35);
       audio.explosion(pos);
       ctx.enemies.blastEnemies(pos, r, dmg, null);
@@ -491,7 +493,7 @@ export class ArcaneMortar extends ExtraBase {
         if (cluster && !split && t >= 0.42) {
           split = true;
           for (let i = 0; i < 5; i++) {
-            const bm = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), makeInkMaterial({ ink: [INK.FIRE, INK.BOLT, INK.ARCANE, INK.LIME, INK.ORANGE][i], fill: true }));
+            const bm = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), makeInkMaterial({ ink: [INK.FIRE, INK.BOLT, INK.ARCANE, INK.GREEN, INK.ORANGE][i], fill: true }));
             bm.position.copy(m.position); ctx.scene.add(bm);
             const bv = v.clone().multiplyScalar(0.6).add(new THREE.Vector3(rand(-7, 7), rand(2, 6), rand(-7, 7)));
             let bt = 0;
@@ -554,38 +556,61 @@ export class JerichoMissile extends ExtraBase {
   }
   build() {
     const g = this.root;
-    const dark = makeInkMaterial({ ink: INK.BLACK });
-    const glow = makeInkMaterial({ ink: INK.FIRE, fill: true });
-    const tip = makeInkMaterial({ ink: INK.GOLD, fill: true });
-    // Sleek Stark-inspired shoulder/wrist tactical missile pod with launch bay & amber laser designator
-    bx(0.14, 0.13, 0.56, 0, 0.0, -0.18, this.steel, g);
-    bx(0.155, 0.025, 0.42, 0, 0.072, -0.2, this.gold, g);
-    bx(0.155, 0.025, 0.42, 0, -0.072, -0.2, dark, g);
-    // Visible triple micro-warhead tips waiting in the launch bay
-    for (const [ox, oy] of [[-0.036, 0.022], [0.036, 0.022], [0, -0.025]]) {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.1, 6), tip);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(ox, oy, -0.48);
-      g.add(m);
+    const T = getTextures();
+    const podMat = makeInkMaterial({ ink: INK.STEEL, view: true, ...(T ? { albedo: T.titaniumPod.albedo, normalMap: T.titaniumPod.normal } : {}) });
+    const dark = makeInkMaterial({ ink: INK.BLACK, view: true, ...(T ? { albedo: T.forgedSteel.albedo, normalMap: T.forgedSteel.normal } : {}) });
+    const glow = makeInkMaterial({ ink: INK.FIRE, fill: true, view: true });
+    const tip = makeInkMaterial({ ink: INK.GOLD, view: true });
+    const glass = makeInkMaterial({ ink: INK.BOLT, fill: true, view: true });
+
+    // 1. Main brushed-titanium missile housing with beveled gold top rail & dark undercarriage
+    bx(0.16, 0.145, 0.58, 0, 0.0, -0.18, podMat, g);
+    bx(0.175, 0.024, 0.48, 0, 0.078, -0.19, this.gold, g);
+    bx(0.172, 0.028, 0.46, 0, -0.078, -0.18, dark, g);
+    // Hinged angled launch-bay doors splayed slightly open at muzzle
+    for (const sx of [-1, 1]) {
+      const door = bx(0.016, 0.125, 0.22, sx * 0.094, 0.01, -0.37, podMat, g);
+      door.rotation.y = sx * -0.28;
+      // Twin side cylindrical thruster/battery tubes with riveted dark clamp collars
+      cyl(0.032, 0.36, sx * 0.102, -0.026, -0.12, dark, g, 'z', 10);
+      for (const cz of [-0.24, -0.02]) cyl(0.038, 0.026, sx * 0.102, -0.026, cz, this.gold, g, 'z', 10);
+      // Cooling louvre fins along side chassis
+      for (let k = 0; k < 4; k++) bx(0.014, 0.048, 0.024, sx * 0.088, 0.038, -0.06 - k * 0.042, dark, g);
     }
-    // Side exhaust vents & amber target-designator lens
-    for (const sx of [-1, 1]) bx(0.016, 0.055, 0.24, sx * 0.078, 0, -0.12, dark, g);
-    sph(0.018, 0.055, 0.088, -0.38, glow, g, 6);
+    // 2. Three detailed finned micro-warheads nested in the launch bay
+    for (const [ox, oy] of [[-0.042, 0.026], [0.042, 0.026], [0, -0.028]]) {
+      cyl(0.022, 0.16, ox, oy, -0.45, podMat, g, 'z', 8);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.023, 0.09, 8), tip);
+      cone.rotation.x = -Math.PI / 2; cone.position.set(ox, oy, -0.57); g.add(cone);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), glow);
+      core.position.set(ox, oy, -0.605); g.add(core);
+    }
+    // 3. Recessed black muzzle blast collar + top amber target-designator optic scope
+    cyl(0.092, 0.045, 0, 0, -0.47, dark, g, 'z', 12);
+    bx(0.048, 0.056, 0.19, 0.046, 0.112, -0.26, dark, g);
+    cyl(0.026, 0.08, 0.046, 0.116, -0.35, this.gold, g, 'z', 10);
+    sph(0.018, 0.046, 0.116, -0.39, glass, g, 8);
+    // Side laser rangefinder lens
+    sph(0.016, 0.088, 0.068, -0.36, glow, g, 8);
+    // Ergonomic trigger grip & stitched-leather gloved hands
+    bx(0.046, 0.14, 0.075, -0.01, -0.13, 0.06, dark, g).rotation.x = 0.25;
     this.muzzle = new THREE.Object3D();
-    this.muzzle.position.set(0, 0.0, -0.56);
+    this.muzzle.position.set(0, 0.0, -0.62);
     g.add(this.muzzle);
-    hand(this.glove, -0.02, -0.1, 0.14, g, [0.35, -0.6, 1]);
-    hand(this.glove, 0.04, -0.08, -0.2, g, [-0.25, -0.8, 0.9]);
+    hand(this.glove, -0.02, -0.11, 0.14, g, [0.35, -0.6, 1]);
+    hand(this.glove, 0.045, -0.09, -0.2, g, [-0.25, -0.8, 0.9]);
   }
   _detonateSub(pos, dmg, rad, heavy) {
     const ctx = this.ctx, fx = ctx.spellfx;
-    ctx.effects.explosion(pos, rad * 0.55, INK.FIRE);
+    if (heavy && ctx.effects.boom) ctx.effects.boom(pos, rad * 0.92);
+    else ctx.effects.explosion(pos, rad * 0.62, INK.FIRE);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(pos, [1.0, 0.58, 0.16], heavy ? 22 : 12, heavy ? 6.5 : 3.6, heavy ? 0.36 : 0.22);
     if (fx) {
-      fx.ring(pos.clone(), rad * 1.15, heavy ? 0.65 : 0.36);
-      fx.smoke.burst(pos, heavy ? 8 : 3, { hot: 0.72, size: heavy ? 0.42 : 0.26, rise: 3.6, life: heavy ? 1.8 : 1.0, radius: rad * 0.25 });
+      fx.ring(pos.clone(), rad * 1.18, heavy ? 0.68 : 0.38);
+      fx.smoke.burst(pos, heavy ? 10 : 4, { hot: 0.78, size: heavy ? 0.48 : 0.28, rise: 4.0, life: heavy ? 2.1 : 1.1, radius: rad * 0.28 });
     }
     if (ctx.destroy && ctx.level && ctx.level.vox && (heavy || Math.random() < 0.45)) {
-      ctx.destroy(pos.clone(), heavy ? 2.4 : 1.35, { push: heavy ? 18 : 11, debris: 0.4, maxDebris: heavy ? 42 : 16, chunky: heavy, hot: 0.65, quiet: true });
+      ctx.destroy(pos.clone(), heavy ? 2.5 : 1.35, { push: heavy ? 20 : 12, debris: 0.45, maxDebris: heavy ? 46 : 18, chunky: heavy, hot: 0.72, quiet: true });
     }
     if (ctx.level && ctx.level.breakables && ctx.breakHit) {
       for (const br of ctx.level.breakables) {
@@ -597,28 +622,51 @@ export class JerichoMissile extends ExtraBase {
       if (!e.alive) continue;
       const d = e.center.distanceTo(pos);
       if (d <= rad) {
-        ctx.enemies.ignite(e, 3.5, 22);
+        ctx.enemies.ignite(e, 3.8, 24);
         if (!e.T.boss) {
           _w2.subVectors(e.center, pos).normalize();
-          e.body.vel.addScaledVector(_w2, 12 * (1 - d / (rad + 1)));
-          e.body.vel.y = Math.max(e.body.vel.y, 6.5);
+          e.body.vel.addScaledVector(_w2, 14 * (1 - d / (rad + 1)));
+          e.body.vel.y = Math.max(e.body.vel.y, 7.2);
           e.body.onGround = false;
         }
       }
     }
   }
+  _buildMissileMesh(geo, tipGeo, finGeo, flameGeo, bodyMat, goldMat, glowMat, scale = 1) {
+    const grp = new THREE.Group();
+    grp.add(new THREE.Mesh(geo, bodyMat));
+    const tip = new THREE.Mesh(tipGeo, goldMat);
+    tip.position.z = -0.46 * scale; grp.add(tip);
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(finGeo, goldMat);
+      f.position.z = 0.28 * scale;
+      f.rotation.z = (i * Math.PI) / 2;
+      grp.add(f);
+    }
+    const ex = new THREE.Mesh(flameGeo, glowMat);
+    ex.position.z = 0.44 * scale;
+    grp.add(ex);
+    grp.userData.noShadow = true;
+    grp.userData.exhaust = ex;
+    return grp;
+  }
   _spawnJericho(salvo, ult, yawOffset = 0, pitchBoost = 0) {
     const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
     if (P) P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 7.0); // Never crushed by own Jericho debris
-    const mGeo = new THREE.CylinderGeometry(0.055, 0.085, 0.72, 8);
-    mGeo.rotateX(Math.PI / 2);
+    const T = getTextures();
+    const mGeo = new THREE.CylinderGeometry(0.068, 0.095, 0.78, 10).rotateX(Math.PI / 2);
+    const tipGeo = new THREE.ConeGeometry(0.07, 0.28, 10).rotateX(-Math.PI / 2);
+    const finGeo = new THREE.BoxGeometry(0.32, 0.014, 0.19);
+    const flameGeo = new THREE.ConeGeometry(0.07, 0.34, 8).rotateX(Math.PI / 2);
+    const subGeo = new THREE.CylinderGeometry(0.032, 0.042, 0.34, 8).rotateX(Math.PI / 2);
+    const subTipGeo = new THREE.ConeGeometry(0.034, 0.13, 8).rotateX(-Math.PI / 2);
+    const subFinGeo = new THREE.BoxGeometry(0.14, 0.008, 0.085);
+    const subFlameGeo = new THREE.ConeGeometry(0.034, 0.16, 6).rotateX(Math.PI / 2);
+
+    const bodyMat = makeInkMaterial({ ink: INK.STEEL, ...(T ? { albedo: T.titaniumPod.albedo, normalMap: T.titaniumPod.normal } : {}) });
     const mMat = makeInkMaterial({ ink: INK.GOLD });
     const glowMat = makeInkMaterial({ ink: INK.FIRE, fill: true });
-    const warhead = new THREE.Mesh(mGeo, mMat);
-    const tipGeo = new THREE.ConeGeometry(0.058, 0.24, 8).rotateX(-Math.PI / 2);
-    const tip = new THREE.Mesh(tipGeo, glowMat);
-    tip.position.z = -0.46; warhead.add(tip);
-    warhead.userData.noShadow = true;
+    const warhead = this._buildMissileMesh(mGeo, tipGeo, finGeo, flameGeo, bodyMat, mMat, glowMat, 1.0);
 
     const start = new THREE.Vector3();
     this.muzzle.getWorldPosition(start);
@@ -629,6 +677,7 @@ export class JerichoMissile extends ExtraBase {
     warhead.position.copy(start);
     warhead.lookAt(_w.copy(start).add(dir));
     ctx.scene.add(warhead);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(start, [1.0, 0.65, 0.25], 10, 4.2, 0.16);
 
     const speed = salvo ? 32 : 34;
     const vel = dir.clone().multiplyScalar(speed);
@@ -636,16 +685,22 @@ export class JerichoMissile extends ExtraBase {
     const subCount = salvo ? 6 : 18;
     let t = 0, smokeT = 0, aliveSubs = 0;
 
-    const disposeSharedMats = () => { if (aliveSubs <= 0) { mMat.dispose(); glowMat.dispose(); } };
+    const disposeShared = () => {
+      if (aliveSubs <= 0) {
+        bodyMat.dispose(); mMat.dispose(); glowMat.dispose();
+        subGeo.dispose(); subTipGeo.dispose(); subFinGeo.dispose(); subFlameGeo.dispose();
+      }
+    };
 
     const doSplit = (origin) => {
       audio.jerichoSplit(origin);
-      ctx.effects.strokeBurst(origin, INK.GOLD, salvo ? 12 : 28, 12, { life: 0.36, size: 0.055 });
+      ctx.effects.strokeBurst(origin, INK.GOLD, salvo ? 14 : 32, 13, { life: 0.38, size: 0.06 });
+      if (ctx.effects.flashLight) ctx.effects.flashLight(origin, [1.0, 0.72, 0.3], 18, 5.2, 0.28);
       if (fx) {
-        fx.ring(origin.clone(), salvo ? 4.5 : 8.5, 0.42);
-        fx.smoke.burst(origin, salvo ? 4 : 9, { size: 0.32, rise: 1.4, life: 1.6, radius: 0.8 });
+        fx.ring(origin.clone(), salvo ? 5.0 : 9.5, 0.44);
+        fx.smoke.burst(origin, salvo ? 5 : 11, { hot: 0.55, size: 0.34, rise: 1.8, life: 1.8, radius: 0.9 });
       }
-      // Stage 2 -> Stage 3: Iconic radial umbrella fan of micro-munitions across a 22m AoE carpet!
+      // Stage 2 -> Stage 3: Iconic radial umbrella fan of finned micro-munitions across a 22m AoE carpet!
       const flatFwd = new THREE.Vector3(P.forward.x, 0, P.forward.z).normalize();
       if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
       const flatRight = new THREE.Vector3().crossVectors(flatFwd, _up).normalize();
@@ -655,10 +710,8 @@ export class JerichoMissile extends ExtraBase {
       aliveSubs = subCount;
 
       for (let i = 0; i < subCount; i++) {
-        const subGeo = new THREE.CylinderGeometry(0.028, 0.036, 0.3, 6).rotateX(Math.PI / 2);
-        const sub = new THREE.Mesh(subGeo, i % 2 === 0 ? glowMat : mMat);
+        const sub = this._buildMissileMesh(subGeo, subTipGeo, subFinGeo, subFlameGeo, bodyMat, i % 2 === 0 ? glowMat : mMat, glowMat, 0.44);
         sub.position.copy(origin);
-        sub.userData.noShadow = true;
         ctx.scene.add(sub);
 
         const ang = (i / subCount) * Math.PI * 2 + rand(-0.18, 0.18);
@@ -688,18 +741,19 @@ export class JerichoMissile extends ExtraBase {
             sv.y -= (14 + k * 18) * sdt;
             sub.position.addScaledVector(sv, sdt);
             sub.lookAt(_w2.copy(sub.position).add(sv));
+            if (sub.userData.exhaust) sub.userData.exhaust.scale.setScalar(0.75 + Math.random() * 0.65);
             sSmoke -= sdt;
             if (sSmoke <= 0) {
-              sSmoke = 0.045;
+              sSmoke = 0.04;
               ctx.effects._spawn('drop', sub.position, _w3.set(rand(-0.5, 0.5), rand(0.2, 0.8), rand(-0.5, 0.5)), {
-                size: 0.055, life: 0.55, ink: Math.random() < 0.35 ? INK.FIRE : INK.CLOUD, fill: true, gravity: -0.3, drag: 1.5, collide: null, grow: 1.8, shrink: true,
+                size: 0.065, life: 0.65, ink: Math.random() < 0.38 ? INK.FIRE : INK.SMOKE, fill: Math.random() < 0.38, gravity: -0.35, drag: 1.4, collide: null, grow: 2.0, shrink: true,
               });
             }
             const ground = st > 0.2 && (sub.position.y <= goal.y + 0.35 || st >= dur);
             if (ground) {
               const pImpact = sub.position.clone();
               pImpact.y = Math.max(0.15, goal.y + 0.2);
-              ctx.effects.strokeBurst(pImpact, INK.ORANGE, 6, 8, { life: 0.22, size: 0.036 });
+              ctx.effects.strokeBurst(pImpact, INK.ORANGE, 7, 9, { life: 0.24, size: 0.04 });
               if (!boomFired) {
                 impacts.push(pImpact);
                 // Wait briefly on the initial cluster for the iconic Iron Man 1 delayed shockwave!
@@ -714,7 +768,7 @@ export class JerichoMissile extends ExtraBase {
                       boomFired = true;
                       // Stage 3: Iconic Jericho Rolling Concussion Wave!
                       audio.jerichoBlast(center);
-                      ctx.effects.shakeAmt += salvo ? 0.55 : 1.9;
+                      ctx.effects.shakeAmt += salvo ? 0.6 : 1.95;
                       if (ctx.input && ctx.input.haptic) ctx.input.haptic('kill');
                       P.flashFx = Math.max(P.flashFx, salvo ? 0.12 : 0.24);
                       P.kickFov(salvo ? 1.8 : 3.6);
@@ -740,7 +794,7 @@ export class JerichoMissile extends ExtraBase {
             }
             return true;
           },
-          dispose: () => { ctx.scene.remove(sub); subGeo.dispose(); aliveSubs--; disposeSharedMats(); },
+          dispose: () => { ctx.scene.remove(sub); aliveSubs--; disposeShared(); },
         });
       }
     };
@@ -759,16 +813,17 @@ export class JerichoMissile extends ExtraBase {
         warhead.position.addScaledVector(vel, dt);
         vel.y -= 6 * dt;
         warhead.lookAt(_w.copy(warhead.position).add(vel));
+        if (warhead.userData.exhaust) warhead.userData.exhaust.scale.setScalar(0.85 + Math.random() * 0.55);
         smokeT -= dt;
         if (smokeT <= 0) {
-          smokeT = 0.028;
+          smokeT = 0.024;
           ctx.effects._spawn('drop', warhead.position, _w2.set(rand(-0.8, 0.8), rand(-0.4, 0.6), rand(-0.8, 0.8)), {
-            size: 0.14, life: 0.72, ink: Math.random() < 0.4 ? INK.FIRE : INK.CLOUD, fill: true, gravity: -0.6, drag: 1.4, collide: null, grow: 2.2, shrink: true,
+            size: 0.16, life: 0.85, ink: Math.random() < 0.4 ? INK.FIRE : INK.SMOKE, fill: Math.random() < 0.4, gravity: -0.65, drag: 1.35, collide: null, grow: 2.5, shrink: true,
           });
         }
         return true;
       },
-      dispose: () => { ctx.scene.remove(warhead); mGeo.dispose(); tipGeo.dispose(); disposeSharedMats(); },
+      dispose: () => { ctx.scene.remove(warhead); mGeo.dispose(); tipGeo.dispose(); finGeo.dispose(); flameGeo.dispose(); disposeShared(); },
     });
   }
   _fire(salvo, ult) {

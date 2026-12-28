@@ -269,7 +269,7 @@ export function makeInkMaterial(opts = {}) {
   if (opts.vertexInk) { m.defines = { VERTEX_INK: 1, NO_CUT: 1 }; Object.assign(m.uniforms, matShared); }
   // everything else in the world (props, debris, rubble, crates) is textured like the voxels too,
   // unless it glows, is held in first person or sways in the wind
-  else if (opts.matTex ?? !(opts.fill || opts.view || opts.sway || opts.noTex)) { m.defines = { MAT_TEX: 1, ...(opts.noCut ? { NO_CUT: 1 } : {}) }; Object.assign(m.uniforms, matShared); }
+  else if (opts.matTex ?? !(opts.fill || opts.view || opts.sway || opts.noTex || opts.albedo)) { m.defines = { MAT_TEX: 1, ...(opts.noCut ? { NO_CUT: 1 } : {}) }; Object.assign(m.uniforms, matShared); }
   else if (opts.noCut) m.defines = { NO_CUT: 1 };
   if (opts.albedo) {
     m.defines = { ...(m.defines || {}), ALBEDO: 1 };
@@ -495,13 +495,33 @@ vec4 domainSky(vec3 dir) {
   float el = asin(clamp(dir.y, -1.0, 1.0)), az = atan(dir.z, dir.x);
   float isVoid = smoothstep(0.5, 1.0, uDomTheme) * (1.0 - smoothstep(1.0, 1.5, uDomTheme));
   float isSolar = smoothstep(1.5, 2.0, uDomTheme);
-  vec3 skyBot = mix(vec3(0.071, 0.008, 0.016), vec3(0.008, 0.015, 0.048), isVoid);
+  float isShrine = (1.0 - isVoid) * (1.0 - isSolar);
+  vec3 skyBot = mix(vec3(0.42, 0.022, 0.036), vec3(0.008, 0.015, 0.048), isVoid);
   skyBot = mix(skyBot, vec3(0.09, 0.04, 0.012), isSolar);
-  vec3 skyTop = mix(vec3(0.16, 0.014, 0.026), vec3(0.02, 0.055, 0.16), isVoid);
+  vec3 skyTop = mix(vec3(0.06, 0.004, 0.008), vec3(0.02, 0.055, 0.16), isVoid);
   skyTop = mix(skyTop, vec3(0.28, 0.13, 0.03), isSolar);
-  vec3 c = mix(skyBot, skyTop, pow(max(dir.y, 0.0), 0.5));
+  vec3 c = mix(skyBot, skyTop, pow(max(dir.y, 0.0), mix(0.5, 0.62, isShrine)));
   vec2 np = vec2(az * 1.4 + uDomT * 0.025 + el * 1.8, el * 2.6);
   float neb = fbm(np * 1.8), neb2 = fbm(np * 3.6 + 5.0);
+  if (isShrine > 0.5) {
+    // Exact anime Malevolent Shrine: churning blood-storm clouds, scarlet embers & faint crimson lightning veins
+    float cl = fbm(vec2(az * 2.2 + uDomT * 0.018, el * 4.5));
+    float cl2 = fbm(vec2(az * 4.8 - uDomT * 0.03, el * 7.2 + 3.1));
+    float cloudBand = smoothstep(0.28, 0.78, cl * 0.7 + cl2 * 0.35);
+    c = mix(c, vec3(0.14, 0.008, 0.016), cloudBand * 0.72);
+    c += vec3(0.88, 0.06, 0.09) * smoothstep(0.58, 0.88, cl2) * (1.0 - smoothstep(0.05, 0.55, el)) * 0.85;
+    float bolt = 1.0 - smoothstep(0.006, 0.028, abs(fbm(vec2(az * 5.2 + floor(uDomT * 1.5) * 3.1, el * 6.5)) - 0.5));
+    float pulse = pow(0.5 + 0.5 * sin(uDomT * 4.2 + floor(uDomT * 1.5) * 11.7), 6.0);
+    c += vec3(2.8, 0.25, 0.30) * bolt * pulse * smoothstep(0.05, 0.45, el) * 0.75;
+    // Huge low-hanging blood-moon eclipse behind the shrine
+    vec3 E = normalize(vec3(uSun.x * 0.25, 0.50, uSun.z * 0.25 - 0.85));
+    float ed = dot(dir, E); float ang = acos(clamp(ed, -1.0, 1.0));
+    float corona = exp(-pow((ang - 0.19) / 0.018, 2.0)), glow = exp(-ang * 4.8);
+    c += vec3(3.8, 0.28, 0.24) * corona * 2.1 + vec3(1.35, 0.07, 0.11) * glow * 1.15;
+    c = mix(c, vec3(0.04, 0.004, 0.006), smoothstep(0.186, 0.175, ang));
+    c += vec3(1.35, 0.08, 0.12) * uDomFlash * 0.42;
+    return vec4(c, corona * 1.6 + glow * 0.45);
+  }
   vec3 nebA = mix(vec3(0.62, 0.03, 0.07), vec3(0.10, 0.26, 0.72), isVoid); nebA = mix(nebA, vec3(0.85, 0.42, 0.08), isSolar);
   vec3 nebB = mix(vec3(0.28, 0.02, 0.05), vec3(0.08, 0.62, 0.85), isVoid); nebB = mix(nebB, vec3(1.1, 0.75, 0.25), isSolar);
   vec3 filC = mix(vec3(2.2, 0.16, 0.24), vec3(0.55, 1.45, 2.2), isVoid); filC = mix(filC, vec3(2.4, 1.65, 0.5), isSolar);
@@ -577,15 +597,15 @@ void main() {
     if (albedo) { lit = albC; shd = albC * 0.48; L.a = 0.22; }
     bool isView = s.r > 1.5;
     float wetK = 0.0, microSpec = (id == 10 || id == 11) ? 0.82 : 0.0, patina = 0.0;
+    vec3 an = abs(wn); bool isFlat = an.y > max(an.x, an.z);
+    vec2 uv = isFlat ? wp.xz : (an.x > an.z ? wp.zy : wp.xy);
+    float nearA = 1.0 - smoothstep(10.0, 30.0, d), nearB = 1.0 - smoothstep(3.0, 10.0, d), nearC = 1.0 - smoothstep(0.8, 3.5, d);
     if (!isView) {
       // Surface detail, all fixed to the world. Each material gets a few layers at different sizes:
       // the big ones carry it from afar, the small ones fade in as you come close, so there is always
       // something at the scale you are looking at, whether across the yard or nose to the wall.
-      vec3 an = abs(wn); bool isFlat = an.y > max(an.x, an.z);
-      vec2 uv = isFlat ? wp.xz : (an.x > an.z ? wp.zy : wp.xy);
-      float nearA = 1.0 - smoothstep(10.0, 30.0, d), nearB = 1.0 - smoothstep(3.0, 10.0, d), nearC = 1.0 - smoothstep(0.8, 3.5, d);
       float var1 = vnoise(wp.xz * 0.08 + wp.y * 0.05), var2 = vnoise(wp.xz * 0.45 + wp.y * 0.4 + 7.0);
-      float vamt = (id == 4 || id == 14) ? 0.22 : 0.09;
+      float vamt = (id == 4 || id == 14) ? 0.22 : (albedo ? 0.06 : 0.09);
       vec3 tint = vec3(1.0) + (var1 - 0.5) * vamt * 2.0 + (var2 - 0.5) * vamt;
       if (id == 4) lit = mix(lit, vec3(0.72, 0.84, 0.36), smoothstep(0.55, 0.8, var1) * 0.6);   // sunny meadow patches
       float det = 0.0;
@@ -627,10 +647,16 @@ void main() {
         // woven fabric: subtle warp/weft cross-weave + painted fold variation
         float weave = (sin(uv.x * 92.0) * sin(uv.y * 92.0)) * 0.055 * nearC;
         det += weave + (vnoise(uv * 3.2) - 0.5) * 0.10 * nearA + (vnoise(uv * 11.0 + 4.4) - 0.5) * 0.06 * nearB;
+      } else if (id == 12 || id == 13 || id == 6) {
+        // skin / goblin / ogre characters: fine mottled pores, dirt, leather-like creases
+        float p1 = (vnoise(uv * 12.0 + 2.1) - 0.5) * 0.08 * nearB;
+        float p2 = (vnoise(uv * 36.0 + 6.4) - 0.5) * 0.05 * nearC;
+        float weave = albedo ? (sin(uv.x * 110.0) * sin(uv.y * 110.0)) * 0.03 * nearC : 0.0;
+        det += p1 + p2 + weave;
       } else if (id == 15) {
         // foliage: dappled leaf clusters
         det += (vnoise(wp.xz * 1.6 + wp.y * 1.6) - 0.5) * 0.24 * nearA + (vnoise(wp.xy * 5.0 + wp.z * 3.0) - 0.5) * 0.14 * nearB;
-      } else if (id != 14 && id != 6 && id != 12 && id != 13 && id < 16) {
+      } else if (id != 14 && id < 16) {
         // everything else that stays put (roofs, water): a gentle painted texture
         det += (vnoise(uv * 3.0) - 0.5) * 0.08 * nearA + (vnoise(uv * 10.0 + 4.4) - 0.5) * 0.06 * nearB;
       }
@@ -657,6 +683,17 @@ void main() {
         float m = 1.0 + cellTint * 0.12 * fadeP; lit *= m; shd *= m;
         lit *= 1.0 - line * 0.34 * fadeP; shd *= 1.0 - line * 0.27 * fadeP;
       }
+    } else {
+      // First-person weapons & gloved hands: crisp brushed metal, leather grain & subtle edge wear
+      vec2 vuv = vUv * vec2(uRes.x / max(uRes.y, 1.0), 1.0);
+      float vDet = (id == 10 || id == 11)
+        ? (vnoise(vec2(vuv.x * 65.0, vuv.y * 16.0)) - 0.5) * 0.11 + (vnoise(nV.xy * 18.0) - 0.5) * 0.06
+        : (id == 9 || id == 3)
+          ? (vnoise(vuv * 48.0 + nV.xy * 4.0) - 0.5) * 0.12
+          : (vnoise(nV.xy * 14.0 + vuv * 28.0) - 0.5) * 0.06;
+      lit *= 1.0 + vDet;
+      shd *= 1.0 + vDet * 0.7;
+      if (id == 10 || id == 11) microSpec = clamp(0.84 + vDet * 1.6, 0.42, 1.0);
     }
     // Soft stylized lighting: the sun wraps a little round the form, shadows are soft-edged, the sky
     // fills from above and warm bounce light from below, and ambient occlusion darkens the corners.
@@ -706,14 +743,15 @@ void main() {
     if (domIn > 0.0) {
       bool keep = s.r < -0.5 || id == 16 || id == 17 || id == 19;
       vec3 shInk = mix(vec3(0.11, 0.025, 0.038), vec3(0.04, 0.05, 0.12), domVoid); shInk = mix(shInk, vec3(0.13, 0.08, 0.035), domSolar);
-      vec3 hiInk = mix(vec3(0.52, 0.22, 0.26), vec3(0.78, 0.84, 0.92), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
-      vec3 rimDom = mix(vec3(1.0, 0.18, 0.26), vec3(0.32, 0.76, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.80, 0.30), domSolar);
+      vec3 hiInk = mix(vec3(0.56, 0.20, 0.24), vec3(0.78, 0.84, 0.92), domVoid); hiInk = mix(hiInk, vec3(0.92, 0.86, 0.72), domSolar);
+      vec3 rimDom = mix(vec3(1.0, 0.16, 0.24), vec3(0.32, 0.76, 1.0), domVoid); rimDom = mix(rimDom, vec3(1.0, 0.80, 0.30), domSolar);
       vec3 sigilC = mix(vec3(2.4, 0.26, 0.34), vec3(0.85, 2.0, 2.55), domVoid); sigilC = mix(sigilC, vec3(2.55, 1.95, 0.65), domSolar);
       bool isChar = albedo || id == 1 || id == 11 || id == 12 || id == 13 || id == 10;
       if (!keep) {
         vec3 mono = mix(shInk, hiInk, lightK);     // readable crimson-charcoal architecture (no black crush)
-        float tintAmt = mix(0.66, 0.16, max(domVoid, domSolar));
-        mono *= mix(vec3(1.0), uLit[id].rgb * 1.38 + 0.14, tintAmt);
+        float tintAmt = mix(0.72, 0.22, max(domVoid, domSolar));
+        vec3 srcCol = albedo ? albC * 1.55 + 0.08 : uLit[id].rgb * 1.38 + 0.14;
+        mono *= mix(vec3(1.0), srcCol, tintAmt);
         vec3 eRim = isChar ? mix(vec3(1.0, 0.92, 0.72), rimDom, 0.28) * 1.15 : rimDom * 0.78;
         mono += eRim * rimK * (1.0 - smoothstep(0.45, 0.85, abs(wn.y)));
         mono = min(mono, vec3(0.96));
@@ -721,6 +759,17 @@ void main() {
       } else col = mix(col, col * 1.18 + (isChar ? vec3(0.35, 0.32, 0.22) * rimK : vec3(0.0)), domIn);
       if (wn.y > 0.7 && wp.y < uDomC.y + 3.0) {
         vec2 q = (wp - uDomC).xz; float r = length(q) / max(uDomR, 1.0); float a = atan(q.y, q.x);
+        // Exact anime shallow blood-dark reflective water mirror on Shrine floor with ripples
+        if (domVoid < 0.1 && domSolar < 0.1) {
+          float distM = length(q);
+          float rip = sin(distM * 3.8 - uDomT * 5.2) * exp(-distM * 0.06) * 0.5 + 0.5;
+          float nW = vnoise(wp.xz * 1.6 + vec2(uDomT * 0.35, -uDomT * 0.28));
+          vec3 refN = normalize(vec3((nW - 0.5) * 0.14 + (rip - 0.5) * 0.08, 1.0, (vnoise(wp.xz * 2.1 - uDomT * 0.25) - 0.5) * 0.14));
+          vec3 skyR = domainSky(reflect(dir, refN)).rgb;
+          float fresW = pow(1.0 - max(dot(wn, -dir), 0.0), 2.8);
+          col = mix(col, vec3(0.14, 0.012, 0.024) + skyR * (0.28 + 0.55 * fresW), domIn * 0.54);
+          col += vec3(0.95, 0.12, 0.16) * pow(rip, 6.0) * domIn * 0.14;
+        }
         float lw = 0.003 + d * 0.00005, lines = 0.0;
         for (int k = 0; k < 5; k++) { float rr = k == 0 ? 0.12 : k == 1 ? 0.28 : k == 2 ? 0.52 : k == 3 ? 0.78 : 0.965; lines = max(lines, 1.0 - smoothstep(lw, lw * 2.5, abs(r - rr))); }
         float rot = uDomT * 0.08;

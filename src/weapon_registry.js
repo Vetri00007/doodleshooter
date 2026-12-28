@@ -60,4 +60,4 @@ export const WEAPON_REGISTRY = [
 ];
 
 export const WEAPON_MAP = Object.fromEntries(WEAPON_REGISTRY.map((w) => [w.id, w]));
-export const DEFAULT_QUICKBAR_IDS = ['flame', 'storm', 'void', 'katana', 'crossbow', 'laser'];
+export const DEFAULT_QUICKBAR_IDS = ['flame', 'storm', 'void', 'katana', 'crossbow', 'laser', 'jericho'];
