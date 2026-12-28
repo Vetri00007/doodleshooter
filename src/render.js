@@ -576,6 +576,7 @@ void main() {
     // (textures are painted darker than the toon palette: lifted to sit in the same bright world)
     if (albedo) { lit = albC; shd = albC * 0.48; L.a = 0.22; }
     bool isView = s.r > 1.5;
+    float wetK = 0.0, microSpec = (id == 10 || id == 11) ? 0.82 : 0.0, patina = 0.0;
     if (!isView) {
       // Surface detail, all fixed to the world. Each material gets a few layers at different sizes:
       // the big ones carry it from afar, the small ones fade in as you come close, so there is always
@@ -596,22 +597,41 @@ void main() {
         det += (vnoise(r1 * vec2(16.0, 70.0) + 9.7) - 0.5) * 0.16 * nearC;
         det += smoothstep(0.62, 0.8, vnoise(uv * 1.3 + 4.0)) * -0.10 * nearA;              // darker clumps
       } else if (id == 0) {
-        // stone: mottling, chisel speckle and grit
+        // stone: mottling, chisel speckle, damp courtyard patches and base moss/grime
         det += (vnoise(uv * 2.5) - 0.5) * 0.12 * nearA;
         det += (vnoise(uv * 8.0 + 5.3) - 0.5) * 0.10 * nearB;
         det += (vnoise(uv * 28.0 + 1.7) - 0.5) * 0.08 * nearC;
         det -= smoothstep(0.78, 0.86, vnoise(uv * 5.0 + 11.0)) * 0.10 * nearB;             // small pits and chips
+        float dampN = vnoise(wp.xz * 0.62 + 3.7);
+        wetK = smoothstep(0.56, 0.88, dampN) * smoothstep(0.78, 0.96, wn.y) * (1.0 - smoothstep(18.0, 52.0, d));
+        det -= wetK * 0.12;
+        if (!isFlat) {
+          float grime = (1.0 - smoothstep(0.0, 2.2, wp.y)) * smoothstep(0.42, 0.78, vnoise(uv * 2.2 + 9.1));
+          tint *= mix(vec3(1.0), vec3(0.76, 0.86, 0.68), grime * 0.52);
+        }
       } else if (id == 3 || id == 9) {
         // wood and leather: long grain streaks, finer as you come in
         float k = isFlat ? uv.x : uv.y, along = isFlat ? uv.y : uv.x;
         det += (vnoise(vec2(along * 1.2, k * 22.0)) - 0.5) * 0.16 * nearA;
         det += (vnoise(vec2(along * 4.0, k * 70.0) + 2.0) - 0.5) * 0.12 * nearB;
         det -= smoothstep(0.82, 0.9, vnoise(vec2(along * 0.9, k * 3.0) + 6.0)) * 0.14 * nearB;   // knots
+      } else if (id == 10 || id == 11) {
+        // hammered & oxidized metal: micro-scratches, hammer dimples and crevice patina
+        float scr = (vnoise(vec2(uv.x * 18.0 + uv.y * 4.0, uv.y * 3.0)) - 0.5) * 0.14 * nearB;
+        float dimp = (vnoise(uv * 11.0 + 2.4) - 0.5) * 0.10 * nearA;
+        patina = smoothstep(0.62, 0.88, vnoise(uv * 3.8 + 7.2)) * nearA;
+        det += scr + dimp - patina * 0.12;
+        microSpec = clamp(0.68 + (scr + dimp) * 1.4 - patina * 0.45, 0.22, 1.0);
+        tint *= mix(vec3(1.0), id == 10 ? vec3(0.78, 0.66, 0.44) : vec3(0.66, 0.72, 0.80), patina * 0.42);
+      } else if (id == 1 || id == 5) {
+        // woven fabric: subtle warp/weft cross-weave + painted fold variation
+        float weave = (sin(uv.x * 92.0) * sin(uv.y * 92.0)) * 0.055 * nearC;
+        det += weave + (vnoise(uv * 3.2) - 0.5) * 0.10 * nearA + (vnoise(uv * 11.0 + 4.4) - 0.5) * 0.06 * nearB;
       } else if (id == 15) {
         // foliage: dappled leaf clusters
         det += (vnoise(wp.xz * 1.6 + wp.y * 1.6) - 0.5) * 0.24 * nearA + (vnoise(wp.xy * 5.0 + wp.z * 3.0) - 0.5) * 0.14 * nearB;
-      } else if (id != 14 && id != 6 && id != 11 && id != 12 && id != 13 && id < 16) {
-        // everything else that stays put (roofs, cloth, iron, water): a gentle painted texture
+      } else if (id != 14 && id != 6 && id != 12 && id != 13 && id < 16) {
+        // everything else that stays put (roofs, water): a gentle painted texture
         det += (vnoise(uv * 3.0) - 0.5) * 0.08 * nearA + (vnoise(uv * 10.0 + 4.4) - 0.5) * 0.06 * nearB;
       }
       tint *= 1.0 + det;
@@ -635,7 +655,7 @@ void main() {
           cellTint = hash21(vec2(pid, 3.0)) - 0.5;
         }
         float m = 1.0 + cellTint * 0.12 * fadeP; lit *= m; shd *= m;
-        lit *= 1.0 - line * 0.32 * fadeP; shd *= 1.0 - line * 0.25 * fadeP;
+        lit *= 1.0 - line * 0.34 * fadeP; shd *= 1.0 - line * 0.27 * fadeP;
       }
     }
     // Soft stylized lighting: the sun wraps a little round the form, shadows are soft-edged, the sky
@@ -650,13 +670,25 @@ void main() {
     vec3 skyAmb = mix(vec3(0.58, 0.46, 0.34), vec3(0.42, 0.54, 0.82), wn.y * 0.5 + 0.5);
     vec3 base = alb * (uSunCol * direct * 1.24 + skyAmb * 0.78 * ao);
     base += alb * pointLights(wp, wn) * mix(1.0, ao, 0.5);
+    // warm amber subsurface wrap-light on skin and textured characters near the shadow terminator
+    if (id == 6 || albedo) {
+      float sss = smoothstep(-0.30, 0.10, ndl) * (1.0 - smoothstep(0.10, 0.48, ndl)) * (0.45 + 0.55 * sh);
+      base += alb * vec3(1.0, 0.44, 0.24) * sss * 0.28;
+    }
     base *= mix(1.0, ao, 0.35);
     // smoke scatters light: soft and mostly lit through, a little warmer on the sunny side
     if (id == 20) base = alb * (vec3(0.72, 0.7, 0.68) + uSunCol * 0.45 * wrapL);
-    // a soft sheen from the sun, wider and brighter on metal, water and gore
-    vec3 hv = normalize(uSun - dir); float nh = max(dot(wn, hv), 0.0);
-    float gloss = L.a > 0.0 ? L.a : 0.12;
-    base += uSunCol * pow(nh, L.a > 0.0 ? 58.0 : 24.0) * gloss * 0.54 * sh;
+    // specular sheen: sharper on hammered/oxidized metal and damp stone patches
+    vec3 hv = normalize(uSun - dir); float nh = max(dot(wn, hv), 0.0001);
+    float gloss = max(L.a > 0.0 ? L.a : 0.12, wetK * 0.60);
+    float specExp = (id == 10 || id == 11) ? 76.0 : (wetK > 0.1 ? 64.0 : (L.a > 0.0 ? 58.0 : 24.0));
+    float specK = (id == 10 || id == 11) ? max(microSpec, 0.62) : 1.0;
+    base += uSunCol * pow(nh, specExp) * gloss * 0.58 * specK * sh;
+    if (wetK > 0.08) {
+      vec3 skyRef = skyBase(reflect(dir, wn));
+      float wf = pow(1.0 - max(dot(wn, -dir), 0.0), 3.0);
+      base += skyRef * wetK * (0.12 + 0.34 * wf) * ao;
+    }
     // crisp atmospheric rim light on upright silhouettes (makes characters & armor pop in shadow)
     float fres = 1.0 - clamp(nV.z, 0.0, 1.0); rimK = smoothstep(0.52, 0.60, fres);
     float upright = 1.0 - smoothstep(0.55, 0.9, abs(wn.y));
@@ -707,7 +739,7 @@ void main() {
   float fog = 1.0 - exp(-max(d - 20.0, 0.0) * 0.0032);
   fog *= 1.0 - 0.6 * smoothstep(10.0, 90.0, wp.y);
   vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.4, dir.z)));
-  fogC = mix(fogC * vec3(0.9, 0.96, 1.06), fogC * vec3(1.2, 1.0, 0.78), pow(max(dot(dir, uSun), 0.0), 3.0) * 0.9);
+  fogC = mix(fogC * vec3(0.84, 0.95, 1.12), fogC * vec3(1.24, 0.98, 0.74), pow(max(dot(dir, uSun), 0.0), 2.6) * 0.92);
   vec3 dfog = mix(vec3(0.16, 0.028, 0.048), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
   fog *= 1.0 - domIn * 0.75; fogC = mix(fogC, dfog, domIn);
   col = mix(col, fogC, clamp(fog, 0.0, 0.92));
@@ -797,6 +829,7 @@ uniform float uHurt;
 uniform float uFlash;
 uniform float uSlow;
 uniform float uLowHp;
+uniform float uCine;
 uniform vec3 uSunCol;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 ghost(vec2 uv, vec2 c, float r, vec3 tint, float soft) {
@@ -824,27 +857,34 @@ vec3 flare(vec2 uv, vec2 sun, float vis) {
   return f * vis;
 }
 void main() {
-  vec3 col = texture2D(tColor, vUv).rgb;
-  col += texture2D(tBloom1, vUv).rgb * 0.27 + texture2D(tBloom2, vUv).rgb * 0.36;
-  col += texture2D(tRays, vUv).rgb * vec3(1.0, 0.86, 0.62) * 0.35;
+  vec2 vc = (vUv - 0.5) * vec2(uAspect, 1.0); float vr = length(vc);
+  vec2 caOff = (vUv - 0.5) * (0.0022 * vr * vr * uCine);
+  vec3 col;
+  if (uCine > 0.01) {
+    col.r = texture2D(tColor, clamp(vUv + caOff, 0.001, 0.999)).r;
+    col.g = texture2D(tColor, vUv).g;
+    col.b = texture2D(tColor, clamp(vUv - caOff, 0.001, 0.999)).b;
+  } else {
+    col = texture2D(tColor, vUv).rgb;
+  }
+  col += texture2D(tBloom1, vUv).rgb * 0.31 + texture2D(tBloom2, vUv).rgb * 0.40;
+  col += texture2D(tRays, vUv).rgb * vec3(1.0, 0.84, 0.56) * 0.52;
   float vis = texture2D(tVis, vec2(0.5)).r * uSunOn;
-  if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.5;
-  // filmic tone curve (soft shoulder, no hard clip), then the grade: a little contrast and saturation,
-  // warm sunlit tones and cool, slightly violet shadows
+  if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.52;
+  // filmic tone curve (soft shoulder, no hard clip), then teal-and-amber chiaroscuro grade
   col *= 1.0;
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(vec3(lum), col, 1.3);
-  col *= mix(vec3(0.93, 0.95, 1.06), vec3(1.05, 1.0, 0.92), smoothstep(0.2, 0.85, lum));
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
-  vec2 vc = (vUv - 0.5) * vec2(uAspect, 1.0); float vr = length(vc);
+  col = mix(vec3(lum), col, 1.28);
+  col *= mix(vec3(0.86, 0.94, 1.08), vec3(1.10, 1.00, 0.87), smoothstep(0.18, 0.84, lum));
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
   col *= 1.0 - 0.28 * smoothstep(0.45, 1.15, vr);
   // hurt: red at the edges; low health pulses
   float hurt = clamp(uHurt + uLowHp * (0.35 + 0.25 * sin(uTime * 6.0)), 0.0, 1.0);
   col = mix(col, vec3(0.75, 0.05, 0.08), hurt * smoothstep(0.3, 0.95, vr) * 0.85);
   col = mix(col, vec3(1.0, 0.98, 0.92), uFlash);
   float l2 = dot(col, vec3(0.3, 0.5, 0.2)); col = mix(col, vec3(l2) * vec3(0.8, 0.88, 1.05), uSlow * 0.55);
-  col += (hash(vUv * 913.0 + uTime) - 0.5) * 0.012;           // a hint of grain against banding
+  col += (hash(vUv * 913.0 + uTime) - 0.5) * 0.011;           // subtle filmic grain against banding
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -913,7 +953,7 @@ export class InkRenderer {
     this.fin = quad(finalFrag, {
       tColor: { value: this.rtColor.texture }, tBloom1: { value: this.rtB1a.texture }, tBloom2: { value: this.rtB2a.texture }, tRays: { value: this.rtRays.texture }, tVis: { value: this.rtVis.texture },
       uSunUv: { value: new THREE.Vector2() }, uSunOn: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 },
-      uHurt: { value: 0 }, uFlash: { value: 0 }, uSlow: { value: 0 }, uLowHp: { value: 0 }, uSunCol: this.comp.m.uniforms.uSunCol,
+      uHurt: { value: 0 }, uFlash: { value: 0 }, uSlow: { value: 0 }, uLowHp: { value: 0 }, uCine: { value: 0.6 }, uSunCol: this.comp.m.uniforms.uSunCol,
     });
     const cu = this.comp.m.uniforms; cu.tShadowD.value = this._ddt; cu.uShadowMatD.value = this.shadowMatrixD; cu.uShadowTexelD.value = new THREE.Vector2(1 / this._DM, 1 / this._DM);
     this._clear = new THREE.Color(1, 0, 0);
@@ -925,6 +965,7 @@ export class InkRenderer {
     const p = preset === 'low' || preset === 'high' ? preset : 'balanced';
     this.qualityPreset = p;
     this.comp.m.uniforms.uAoOn.value = p === 'low' ? 0 : 1;
+    this.fin.m.uniforms.uCine.value = p === 'low' ? 0.0 : (p === 'high' ? 1.0 : 0.6);
     const dpr = window.devicePixelRatio || 1;
     if (p === 'low') { this.pixelRatio = Math.min(dpr, 0.85); this.qualityMin = 0.55; this.qualityMax = 0.78; this.quality = 0.72; }
     else if (p === 'high') { this.pixelRatio = Math.min(dpr, 1.5); this.qualityMin = 0.8; this.qualityMax = 1.0; this.quality = 1.0; }

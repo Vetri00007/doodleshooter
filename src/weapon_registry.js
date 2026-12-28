@@ -2,7 +2,7 @@
 // Drives the 6-slot bottom hotbar, the 11-slot Radial Weapon Wheel (0.25x slow-mo),
 // and optional Wave unlock milestones (bypassed when "Unlock All Weapons" is ON).
 import { DragonBreath, StormRod, VoidOrb, Runeblade, HeavyCrossbow, LaserGun } from './weapons.js';
-import { Earthbreaker, AstralChakrams, Starbow, SoulScythe, ArcaneMortar } from './weapons_extra.js';
+import { Earthbreaker, AstralChakrams, Starbow, SoulScythe, ArcaneMortar, JerichoMissile } from './weapons_extra.js';
 
 export const WEAPON_REGISTRY = [
   { id: 'flame', name: "Dragon's Breath", short: 'FIRE', category: 'elemental', slotGroup: 0, damage: '11/tick + Burn / 95 Wave', manaCost: 26, ammoType: 'mana', cooldown: 0.1, fireMode: 'stream', icon: 'flame', unlockWave: 1, build: (ctx) => new DragonBreath(ctx) },
@@ -24,10 +24,10 @@ export const WEAPON_REGISTRY = [
     icon: 'laser',
     unlockWave: 1,
     perks: [
-      'Quantum Piercing: Slices straight through light cover and penetrates multiple enemies with 100% full damage.',
+      'Omni-Piercing: Cuts straight through ALL walls, castle blocks, breakables, and enemies for 95m with zero falloff.',
       'Thermal Meltdown: Continuous contact ramps 1x → 4x DPS over 1.5s; superheated kills trigger a 6m Plasma Detonation.',
       'Prismatic Refraction: Impacts fracture into 3 auto-targeting chain beams locking onto enemies within 10m.',
-      'Solar Lance (Alt-Fire): Hold 1s to unleash a 2.5m-radius annihilation beam with knockback and molten scorch.',
+      'Solar Lance (Alt-Fire): Hold 1s to carve a molten 2.5m-radius annihilation tunnel straight through the entire castle.',
     ],
     build: (ctx) => new LaserGun(ctx),
   },
@@ -36,6 +36,27 @@ export const WEAPON_REGISTRY = [
   { id: 'starbow', name: 'Starbow', short: 'STAR', category: 'precision', slotGroup: 4, damage: '95-280 (3x vs Dragons)', manaCost: 16, ammoType: 'mana', cooldown: 0.28, fireMode: 'charge', icon: 'starbow', unlockWave: 3, build: (ctx) => new Starbow(ctx) },
   { id: 'reaper', name: 'Soul Scythe', short: 'REAP', category: 'melee', slotGroup: 3, damage: '84 (+4 HP, +2.5% Dom)', manaCost: 0, ammoType: 'none', cooldown: 0.44, fireMode: 'melee', icon: 'reaper', unlockWave: 3, build: (ctx) => new SoulScythe(ctx) },
   { id: 'mortar', name: 'Arcane Cannon', short: 'MORTAR', category: 'siege', slotGroup: 5, damage: '165 Blast / 82x5 Clust', manaCost: 22, ammoType: 'mana', cooldown: 0.72, fireMode: 'arc', icon: 'mortar', unlockWave: 4, build: (ctx) => new ArcaneMortar(ctx) },
+  {
+    id: 'jericho',
+    name: 'Jericho Missile',
+    short: 'JERICHO',
+    category: 'siege',
+    slotGroup: 5,
+    damage: '380 x18 Cluster (22m AoE)',
+    manaCost: 34,
+    ammoType: 'mana',
+    cooldown: 2.1,
+    fireMode: 'missile',
+    icon: 'jericho',
+    unlockWave: 1,
+    perks: [
+      'Mid-Air Separation: Main warhead splits into 18 homing micro-munitions in a radial umbrella fan.',
+      'Delayed Rolling Shockwave: Brief flash followed by a 26m concussion wave blanketing a 22m AoE zone.',
+      'Total Destruction: Carves fiery voxel craters, shatters props, ignites survivors & ragdolls hordes.',
+      '3-Warhead Salvo (Alt-Fire): Launches 3 rapid spread missiles (18 sub-munitions) on a 1.55s cooldown.',
+    ],
+    build: (ctx) => new JerichoMissile(ctx),
+  },
 ];
 
 export const WEAPON_MAP = Object.fromEntries(WEAPON_REGISTRY.map((w) => [w.id, w]));

@@ -528,4 +528,283 @@ export class ArcaneMortar extends ExtraBase {
   unequip() { this.aiming = false; this._hideDots(); super.unequip(); }
 }
 
+// 12. JERICHO — Iron Man 1 Opening Cluster Missile Launcher (Massive Area-of-Effect Siege Weapon)
+// Stage 1: Fires a sleek titanium-gold main warhead with roaring contrail smoke.
+// Stage 2: Mid-air separation splits it into 18 micro-munitions fanning radially in an umbrella arc.
+// Stage 3: Delayed cascading shockwave blanketing a 22m AoE zone with fiery craters, rubble & knockback.
+// Secondary (SALVO): Fires a quick 3-warhead spread (6 mini-missiles each = 18 rapid carpet hits).
+export class JerichoMissile extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, {
+      name: 'Jericho Missile',
+      short: 'JERICHO',
+      icon: 'jericho',
+      kind: 'jericho',
+      hint: 'Primary: Iron Man Jericho (18-missile split & 22m blast) · Secondary: 3-Warhead Salvo',
+      isSpell: true,
+      maxMana: 100,
+      regenRate: 18,
+      regenDelay: 0.75,
+      minCost: 34,
+    });
+    this.basePos.set(0.28, -0.22, -0.44);
+    this.cd = 0;
+    this.salvoCd = 0;
+    this.build();
+  }
+  build() {
+    const g = this.root;
+    const dark = makeInkMaterial({ ink: INK.BLACK });
+    const glow = makeInkMaterial({ ink: INK.FIRE, fill: true });
+    const tip = makeInkMaterial({ ink: INK.GOLD, fill: true });
+    // Sleek Stark-inspired shoulder/wrist tactical missile pod with launch bay & amber laser designator
+    bx(0.14, 0.13, 0.56, 0, 0.0, -0.18, this.steel, g);
+    bx(0.155, 0.025, 0.42, 0, 0.072, -0.2, this.gold, g);
+    bx(0.155, 0.025, 0.42, 0, -0.072, -0.2, dark, g);
+    // Visible triple micro-warhead tips waiting in the launch bay
+    for (const [ox, oy] of [[-0.036, 0.022], [0.036, 0.022], [0, -0.025]]) {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.1, 6), tip);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(ox, oy, -0.48);
+      g.add(m);
+    }
+    // Side exhaust vents & amber target-designator lens
+    for (const sx of [-1, 1]) bx(0.016, 0.055, 0.24, sx * 0.078, 0, -0.12, dark, g);
+    sph(0.018, 0.055, 0.088, -0.38, glow, g, 6);
+    this.muzzle = new THREE.Object3D();
+    this.muzzle.position.set(0, 0.0, -0.56);
+    g.add(this.muzzle);
+    hand(this.glove, -0.02, -0.1, 0.14, g, [0.35, -0.6, 1]);
+    hand(this.glove, 0.04, -0.08, -0.2, g, [-0.25, -0.8, 0.9]);
+  }
+  _detonateSub(pos, dmg, rad, heavy) {
+    const ctx = this.ctx, fx = ctx.spellfx;
+    ctx.effects.explosion(pos, rad * 0.55, INK.FIRE);
+    if (fx) {
+      fx.ring(pos.clone(), rad * 1.15, heavy ? 0.65 : 0.36);
+      fx.smoke.burst(pos, heavy ? 8 : 3, { hot: 0.72, size: heavy ? 0.42 : 0.26, rise: 3.6, life: heavy ? 1.8 : 1.0, radius: rad * 0.25 });
+    }
+    if (ctx.destroy && ctx.level && ctx.level.vox && (heavy || Math.random() < 0.45)) {
+      ctx.destroy(pos.clone(), heavy ? 2.4 : 1.35, { push: heavy ? 18 : 11, debris: 0.4, maxDebris: heavy ? 42 : 16, chunky: heavy, hot: 0.65, quiet: true });
+    }
+    if (ctx.level && ctx.level.breakables && ctx.breakHit) {
+      for (const br of ctx.level.breakables) {
+        if (br.alive && br.pos.distanceTo(pos) <= rad * 0.85) ctx.breakHit(br, 99999, br.pos.clone(), _up.clone());
+      }
+    }
+    ctx.enemies.blastEnemies(pos, rad, dmg, null, 'jericho');
+    for (const e of ctx.enemies.enemies) {
+      if (!e.alive) continue;
+      const d = e.center.distanceTo(pos);
+      if (d <= rad) {
+        ctx.enemies.ignite(e, 3.5, 22);
+        if (!e.T.boss) {
+          _w2.subVectors(e.center, pos).normalize();
+          e.body.vel.addScaledVector(_w2, 12 * (1 - d / (rad + 1)));
+          e.body.vel.y = Math.max(e.body.vel.y, 6.5);
+          e.body.onGround = false;
+        }
+      }
+    }
+  }
+  _spawnJericho(salvo, ult, yawOffset = 0, pitchBoost = 0) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    if (P) P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 7.0); // Never crushed by own Jericho debris
+    const mGeo = new THREE.CylinderGeometry(0.055, 0.085, 0.72, 8);
+    mGeo.rotateX(Math.PI / 2);
+    const mMat = makeInkMaterial({ ink: INK.GOLD });
+    const glowMat = makeInkMaterial({ ink: INK.FIRE, fill: true });
+    const warhead = new THREE.Mesh(mGeo, mMat);
+    const tipGeo = new THREE.ConeGeometry(0.058, 0.24, 8).rotateX(-Math.PI / 2);
+    const tip = new THREE.Mesh(tipGeo, glowMat);
+    tip.position.z = -0.46; warhead.add(tip);
+    warhead.userData.noShadow = true;
+
+    const start = new THREE.Vector3();
+    this.muzzle.getWorldPosition(start);
+    const dir = P.forward.clone();
+    if (yawOffset !== 0) dir.applyAxisAngle(_up, yawOffset);
+    dir.y = clamp(dir.y + (salvo ? 0.16 : 0.26) + pitchBoost, -0.35, 0.75);
+    dir.normalize();
+    warhead.position.copy(start);
+    warhead.lookAt(_w.copy(start).add(dir));
+    ctx.scene.add(warhead);
+
+    const speed = salvo ? 32 : 34;
+    const vel = dir.clone().multiplyScalar(speed);
+    const splitAt = salvo ? 0.36 : 0.52;
+    const subCount = salvo ? 6 : 18;
+    let t = 0, smokeT = 0, aliveSubs = 0;
+
+    const disposeSharedMats = () => { if (aliveSubs <= 0) { mMat.dispose(); glowMat.dispose(); } };
+
+    const doSplit = (origin) => {
+      audio.jerichoSplit(origin);
+      ctx.effects.strokeBurst(origin, INK.GOLD, salvo ? 12 : 28, 12, { life: 0.36, size: 0.055 });
+      if (fx) {
+        fx.ring(origin.clone(), salvo ? 4.5 : 8.5, 0.42);
+        fx.smoke.burst(origin, salvo ? 4 : 9, { size: 0.32, rise: 1.4, life: 1.6, radius: 0.8 });
+      }
+      // Stage 2 -> Stage 3: Iconic radial umbrella fan of micro-munitions across a 22m AoE carpet!
+      const flatFwd = new THREE.Vector3(P.forward.x, 0, P.forward.z).normalize();
+      if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
+      const flatRight = new THREE.Vector3().crossVectors(flatFwd, _up).normalize();
+      const targets = ctx.enemies.enemies.filter((e) => e.alive && e.center.distanceTo(origin) < 38);
+      const impacts = [];
+      let boomTriggered = false, boomFired = false;
+      aliveSubs = subCount;
+
+      for (let i = 0; i < subCount; i++) {
+        const subGeo = new THREE.CylinderGeometry(0.028, 0.036, 0.3, 6).rotateX(Math.PI / 2);
+        const sub = new THREE.Mesh(subGeo, i % 2 === 0 ? glowMat : mMat);
+        sub.position.copy(origin);
+        sub.userData.noShadow = true;
+        ctx.scene.add(sub);
+
+        const ang = (i / subCount) * Math.PI * 2 + rand(-0.18, 0.18);
+        const spreadR = salvo ? rand(2.5, 7.5) : rand(3.0, 12.5);
+        const goal = targets.length && i < targets.length * 2
+          ? targets[i % targets.length].center.clone().add(new THREE.Vector3(rand(-1.8, 1.8), 0, rand(-1.8, 1.8)))
+          : origin.clone().addScaledVector(flatFwd, salvo ? rand(4, 14) : rand(5, 22)).addScaledVector(flatRight, Math.cos(ang) * spreadR);
+        goal.y = ctx.world.groundBelow(goal.x, origin.y + 8, goal.z, 55);
+        if (goal.y < -4) goal.y = 0;
+
+        // Umbrella arc launch velocity: flares wide upward before slamming down
+        const sv = new THREE.Vector3(
+          Math.cos(ang) * rand(8, 15) + flatFwd.x * rand(2, 8),
+          rand(9, 17),
+          Math.sin(ang) * rand(8, 15) + flatFwd.z * rand(2, 8)
+        );
+        let st = 0, sSmoke = 0;
+        const dur = salvo ? rand(0.45, 0.65) : rand(0.55, 0.85);
+        fx.add({
+          update: (sdt) => {
+            st += sdt;
+            const k = clamp(st / dur, 0, 1);
+            // Smooth homing curve downward to target carpet point
+            _w.subVectors(goal, sub.position);
+            const steer = (8 + k * 28) * sdt;
+            sv.lerp(_w.clone().normalize().multiplyScalar(28 + k * 14), Math.min(1, steer * 0.22));
+            sv.y -= (14 + k * 18) * sdt;
+            sub.position.addScaledVector(sv, sdt);
+            sub.lookAt(_w2.copy(sub.position).add(sv));
+            sSmoke -= sdt;
+            if (sSmoke <= 0) {
+              sSmoke = 0.045;
+              ctx.effects._spawn('drop', sub.position, _w3.set(rand(-0.5, 0.5), rand(0.2, 0.8), rand(-0.5, 0.5)), {
+                size: 0.055, life: 0.55, ink: Math.random() < 0.35 ? INK.FIRE : INK.CLOUD, fill: true, gravity: -0.3, drag: 1.5, collide: null, grow: 1.8, shrink: true,
+              });
+            }
+            const ground = st > 0.2 && (sub.position.y <= goal.y + 0.35 || st >= dur);
+            if (ground) {
+              const pImpact = sub.position.clone();
+              pImpact.y = Math.max(0.15, goal.y + 0.2);
+              ctx.effects.strokeBurst(pImpact, INK.ORANGE, 6, 8, { life: 0.22, size: 0.036 });
+              if (!boomFired) {
+                impacts.push(pImpact);
+                // Wait briefly on the initial cluster for the iconic Iron Man 1 delayed shockwave!
+                if (!boomTriggered && (salvo || impacts.length >= Math.min(4, subCount))) {
+                  boomTriggered = true;
+                  const center = pImpact.clone();
+                  let waitT = salvo ? 0.06 : 0.28;
+                  fx.add({
+                    update: (wdt) => {
+                      waitT -= wdt;
+                      if (waitT > 0) return true;
+                      boomFired = true;
+                      // Stage 3: Iconic Jericho Rolling Concussion Wave!
+                      audio.jerichoBlast(center);
+                      ctx.effects.shakeAmt += salvo ? 0.55 : 1.9;
+                      if (ctx.input && ctx.input.haptic) ctx.input.haptic('kill');
+                      P.flashFx = Math.max(P.flashFx, salvo ? 0.12 : 0.24);
+                      P.kickFov(salvo ? 1.8 : 3.6);
+                      if (fx) {
+                        fx.ring(center.clone().add(_w.set(0, 0.6, 0)), salvo ? 12 : 26, salvo ? 0.5 : 0.95);
+                        if (!salvo) fx.ring(center.clone().add(_w.set(0, 3.2, 0)), 18, 0.72);
+                      }
+                      const pts = impacts.length ? impacts.splice(0, impacts.length) : [center];
+                      for (let j = 0; j < pts.length; j++) {
+                        this._detonateSub(pts[j], salvo ? 220 : 380, salvo ? 5.5 : 7.8, !salvo && j < 4);
+                      }
+                      if (!salvo && ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('JERICHO DETONATION!', 'combo');
+                      return false;
+                    },
+                    dispose: () => {},
+                  });
+                }
+              } else {
+                // Late arriving sub-munitions detonate once into the inferno
+                this._detonateSub(pImpact, salvo ? 160 : 280, salvo ? 4.8 : 6.4, false);
+              }
+              return false;
+            }
+            return true;
+          },
+          dispose: () => { ctx.scene.remove(sub); subGeo.dispose(); aliveSubs--; disposeSharedMats(); },
+        });
+      }
+    };
+
+    fx.add({
+      update: (dt) => {
+        t += dt;
+        const step = vel.length() * dt;
+        _w3.copy(vel).normalize();
+        const hw = ctx.world.raycast(warhead.position, _w3, step + 0.3, SEE_THROUGH);
+        const he = ctx.enemies.raycast(warhead.position, _w3, step + 0.4);
+        if (hw || he || t >= splitAt) {
+          doSplit(hw ? hw.point.clone().addScaledVector(hw.normal, 0.6) : warhead.position.clone());
+          return false;
+        }
+        warhead.position.addScaledVector(vel, dt);
+        vel.y -= 6 * dt;
+        warhead.lookAt(_w.copy(warhead.position).add(vel));
+        smokeT -= dt;
+        if (smokeT <= 0) {
+          smokeT = 0.028;
+          ctx.effects._spawn('drop', warhead.position, _w2.set(rand(-0.8, 0.8), rand(-0.4, 0.6), rand(-0.8, 0.8)), {
+            size: 0.14, life: 0.72, ink: Math.random() < 0.4 ? INK.FIRE : INK.CLOUD, fill: true, gravity: -0.6, drag: 1.4, collide: null, grow: 2.2, shrink: true,
+          });
+        }
+        return true;
+      },
+      dispose: () => { ctx.scene.remove(warhead); mGeo.dispose(); tipGeo.dispose(); disposeSharedMats(); },
+    });
+  }
+  _fire(salvo, ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.cd = ult ? 0.55 : salvo ? 1.55 : 2.1;
+    this.salvoCd = this.cd;
+    if (!ult) {
+      const cost = salvo ? 40 : 34;
+      this.mana = Math.max(0, this.mana - cost);
+      this.regenT = this.regenDelay;
+    }
+    audio.jerichoLaunch(P.eye);
+    ctx.effects.shakeAmt += salvo ? 0.24 : 0.32;
+    this.recoil.kick(0, 0, 0.35);
+    this.recoilRot.kick(-5, 0, 0);
+    P.kickFov(salvo ? 1.6 : 2.2);
+    if (salvo) {
+      this._spawnJericho(true, ult, -0.18, 0);
+      this._spawnJericho(true, ult, 0, 0.06);
+      this._spawnJericho(true, ult, 0.18, 0);
+    } else {
+      this._spawnJericho(false, ult, 0, 0);
+    }
+  }
+  update(dt, st) {
+    const ult = ultOnCheck(this.ctx);
+    this.cd = Math.max(0, this.cd - dt);
+    this.salvoCd = Math.max(0, this.salvoCd - dt);
+    if (!ult) this.regen(dt); else this.mana = this.maxMana;
+    if (st.aim && !st.blockFire && this.salvoCd <= 0 && (ult || this.mana >= 40)) {
+      this._fire(true, ult);
+    } else if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0 && (ult || this.mana >= 34)) {
+      this._fire(false, ult);
+    }
+  }
+  stopCast() {}
+}
+
 function ultOnCheck(ctx) { return !!(ctx && ctx.domain && ctx.domain.active); }

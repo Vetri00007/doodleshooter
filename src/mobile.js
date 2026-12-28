@@ -366,11 +366,12 @@ export function getScenarioLayout(s = {}) {
   else if (wk === 'starbow') fireLabel = 'DRAW';
   else if (wk === 'reaper') fireLabel = 'REAP';
   else if (wk === 'mortar') fireLabel = 'LOB';
+  else if (wk === 'jericho') fireLabel = 'LAUNCH';
 
   const blockLabels = {
     flame: 'WAVE', storm: 'CLAP', void: 'WELL', katana: 'BLOCK',
     crossbow: 'VOLLEY', laser: 'LANCE', quake: 'SLAM', glaive: 'ORBIT',
-    starbow: 'RAIN', reaper: 'PULL', mortar: 'CLUST',
+    starbow: 'RAIN', reaper: 'PULL', mortar: 'CLUST', jericho: 'SALVO',
   };
   const blockLabel = blockLabels[wk] || 'ALT';
   const chargeFrac = Math.max(0, Math.min(1, s.chargeFrac || 0));
@@ -420,10 +421,10 @@ export function getScenarioLayout(s = {}) {
 // Local offline-safe SVG logos sourced from game-icons.net (CC BY 3.0) & Lucide (ISC) via Iconify.
 // Rendered through CSS mask-image so icons tint dynamically with button state (gold/cyan/violet/crimson).
 const iconHtml = (name) => `<i class="mob-ico" aria-hidden="true" style="--ico:url('./assets/icons/${name}.svg')"></i>`;
-const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'laser', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
+const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'laser', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'jericho', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
 const ICONS = Object.fromEntries(ICON_NAMES.map((n) => [n, iconHtml(n)]));
 
-const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', laser: 'LASER', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR' };
+const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', laser: 'LASER', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR', jericho: 'JERICHO' };
 const RING_CIRC = 2 * Math.PI * 44; // r=44 in 100x100 viewBox
 const LAYOUT_STORAGE_KEY = 'doodle_hud_layout';
 
@@ -1474,7 +1475,7 @@ export class MobileControls {
     if (c.scenario !== sc.scenario) this.el.wrap.dataset.scenario = sc.scenario;
 
     if (c.fireLabel !== sc.fireLabel || c.isSword !== sc.isSword || c.weaponKind !== snap.weaponKind) {
-      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', crossbow: 'crossbow', laser: 'laser', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', flame: 'flame' };
+      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', crossbow: 'crossbow', laser: 'laser', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', jericho: 'jericho', flame: 'flame' };
       const ico = ICONS[icoMap[snap.weaponKind] || 'flame'];
       this.el.fire.querySelector('.ico').innerHTML = ico;
       this.el.fire.querySelector('.lbl').textContent = sc.fireLabel;

@@ -201,7 +201,7 @@ export class HUD {
     if (!ww) return;
     const ring = this.el.wwRing;
     const n = items.length;
-    const rad = window.innerHeight <= 400 ? 120 : 136;
+    const rad = window.innerHeight <= 400 ? 126 : 144;
     ring.innerHTML = items.map((it, i) => {
       const a = -Math.PI * 0.5 + (i / n) * Math.PI * 2;
       const x = Math.cos(a) * rad, y = Math.sin(a) * rad;

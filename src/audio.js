@@ -292,6 +292,22 @@ class Sfx {
     this.tone({ freq: 170, freqEnd: 52, dur: 0.28, gain: 0.55, type: 'triangle', pos });
     this.noise({ dur: 0.22, gain: 0.48, type: 'lowpass', freq: 760, freqEnd: 140, pos });
   }
+  jerichoLaunch(pos = null) {
+    this.tone({ freq: 95, freqEnd: 340, dur: 0.52, gain: 0.58, type: 'sawtooth', pos });
+    this.noise({ dur: 0.65, gain: 0.62, type: 'bandpass', freq: 420, freqEnd: 1850, q: 0.9, pos });
+  }
+  jerichoSplit(pos = null) {
+    this.tone({ freq: 1120, freqEnd: 460, dur: 0.16, gain: 0.34, type: 'triangle', pos });
+    this.noise({ dur: 0.22, gain: 0.42, type: 'highpass', freq: 1800, pos });
+    for (let i = 0; i < 4; i++) {
+      this.tone({ freq: 1580 + i * 240, freqEnd: 420 + i * 80, dur: 0.42, gain: 0.08, type: 'sine', delay: i * 0.035, pos });
+    }
+  }
+  jerichoBlast(pos = null) {
+    this.tone({ freq: 92, freqEnd: 24, dur: 1.25, gain: 0.9, type: 'sawtooth', pos });
+    this.tone({ freq: 54, freqEnd: 18, dur: 1.5, gain: 0.72, type: 'sine', pos });
+    this.noise({ dur: 1.4, gain: 0.85, type: 'lowpass', freq: 920, freqEnd: 95, pos });
+  }
   // another player's weapon, heard from where they stand: a bit hotter than a bot's so it cuts through
   remoteShot(kind, pos) {
     if (kind === 'shotgun') this.fireBlast(pos);

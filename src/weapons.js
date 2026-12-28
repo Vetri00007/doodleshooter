@@ -1568,6 +1568,36 @@ export class LaserGun extends Spell {
     P.kickFov(3.0);
     this.recoil.kick(0, 0, 0.24);
   }
+  _carveAlongBeam(o, d, maxD, radius, maxCuts, hot) {
+    const ctx = this.ctx;
+    if (ctx.player) ctx.player.cleaveSafeT = Math.max(ctx.player.cleaveSafeT || 0, hot > 0.75 ? 5.0 : 2.5);
+    // Slice every breakable prop within corridor radius
+    if (ctx.level && ctx.level.breakables && ctx.breakHit) {
+      const br2 = (radius + 0.65) * (radius + 0.65);
+      for (let i = 0; i < ctx.level.breakables.length; i++) {
+        const br = ctx.level.breakables[i];
+        if (!br.alive) continue;
+        _lTmp.subVectors(br.pos, o);
+        const along = _lTmp.dot(d);
+        if (along < 0.2 || along > maxD) continue;
+        const px = _lTmp.x - d.x * along, py = _lTmp.y - d.y * along, pz = _lTmp.z - d.z * along;
+        if (px * px + py * py + pz * pz <= br2) ctx.breakHit(br, 99999, br.pos.clone(), d.clone());
+      }
+    }
+    // Slice straight through ALL destructible voxel castle walls/towers (throttled for locked 60 FPS)
+    if (!ctx.destroy || !ctx.level || !ctx.level.vox) return null;
+    let firstWall = null, cuts = 0, dist = 1.6;
+    while (dist < maxD && cuts < maxCuts) {
+      _lSndVec.copy(o).addScaledVector(d, dist);
+      const h = ctx.world.raycast(_lSndVec, d, Math.min(28, maxD - dist), SEE_THROUGH);
+      if (!h) break;
+      if (!firstWall) firstWall = h;
+      const n = ctx.destroy(h.point.clone().addScaledVector(d, 0.35), radius, { push: hot > 0.75 ? 16 : 9, debris: 0.48, maxDebris: hot > 0.75 ? 48 : 24, chunky: hot > 0.75, hot, quiet: true });
+      if (n > 0) cuts++;
+      dist += Math.max(1.2, h.dist + radius * 1.15);
+    }
+    return firstWall;
+  }
   _stepSolarLance(dt, ult) {
     const ctx = this.ctx, P = ctx.player;
     this.lanceT -= dt;
@@ -1577,11 +1607,11 @@ export class LaserGun extends Spell {
     ctx.effects.shakeAmt = Math.max(ctx.effects.shakeAmt, 0.16);
 
     const o = P.eye, d = P.forward;
-    const hitW = ctx.world.raycast(o, d, 95, SEE_THROUGH);
-    const maxD = hitW ? hitW.dist : 95;
+    // Solar Lance slices straight through EVERYTHING for the full 95m corridor!
+    const maxD = 95;
+    const hitW = ctx.world.raycast(o, d, maxD, SEE_THROUGH);
     this.muzzle.getWorldPosition(_lStart);
-    if (hitW) _lEnd.copy(hitW.point);
-    else _lEnd.copy(o).addScaledVector(d, 95);
+    _lEnd.copy(o).addScaledVector(d, maxD);
 
     const fade = clamp(this.lanceT / 0.22, 0.15, 1);
     const pulse = 0.94 + Math.sin(this._phase * 72) * 0.1;
@@ -1594,7 +1624,7 @@ export class LaserGun extends Spell {
     this._flashG.rotation.z = this._phase * 26;
     this._flashG.scale.setScalar(1.3 * fade * pulse);
     if (hitW) {
-      this._impactFlare.position.copy(_lEnd);
+      this._impactFlare.position.copy(hitW.point);
       this._impactFlare.scale.setScalar(2.1 * fade * pulse);
       this._impactFlare.rotation.y += dt * 18;
       this._impactFlare.visible = true;
@@ -1608,8 +1638,8 @@ export class LaserGun extends Spell {
     this.sparkT -= dt;
     if (hitW && this.sparkT <= 0) {
       this.sparkT = 0.04;
-      ctx.effects.strokeBurst(_lEnd, INK.FIRE, 8, 13, { life: 0.24, size: 0.042 });
-      ctx.spellfx && ctx.spellfx.smoke.spawn(_lEnd, { hot: 0.75, size: 0.26, rise: 3.0, life: 0.85 });
+      ctx.effects.strokeBurst(hitW.point, INK.FIRE, 8, 13, { life: 0.24, size: 0.042 });
+      ctx.spellfx && ctx.spellfx.smoke.spawn(hitW.point, { hot: 0.75, size: 0.26, rise: 3.0, life: 0.85 });
     }
     this.decalT -= dt;
     if (hitW && this.decalT <= 0) {
@@ -1618,10 +1648,11 @@ export class LaserGun extends Spell {
       if (_scorchQ.length < 18) _scorchQ.push({ pos: hitW.point.clone(), normal: hitW.normal.clone(), t: 3.0, size: 0.68 });
     }
 
-    // 2.5m-radius cylinder obliteration + heavy knockback every 0.1s!
+    // 2.5m-radius corridor obliteration + voxel tunnel carving + heavy knockback every 0.1s!
     this.tickT -= dt;
     if (this.tickT <= 0) {
       this.tickT = 0.1;
+      this._carveAlongBeam(o, d, maxD, 2.2, 5, 0.85);
       const r2 = 2.5 * 2.5;
       _primarySet.clear();
       for (let i = 0; i < ctx.enemies.enemies.length; i++) {
@@ -1646,7 +1677,7 @@ export class LaserGun extends Spell {
           e.body.onGround = false;
         }
       }
-      if (_primarySet.size > 0) this._updatePrismaticChains(_lEnd, 10, 26, true);
+      if (_primarySet.size > 0) this._updatePrismaticChains(hitW ? hitW.point : _lEnd, 10, 26, true);
       else this._hideChains();
     }
     if (ult && this.ultCd <= 0) { this.ultCd = 0.4; spawnLaserVolley(ctx); }
@@ -1722,14 +1753,13 @@ export class LaserGun extends Spell {
 
     audio.laserRamp(this.heat);
     const o = P.eye, d = P.forward;
-    // Feature 1: Quantum Piercing — pass through up to 2 thin walls/cover pieces
-    const qHit = raycastQuantum(ctx.world, o, d, 95);
-    const maxD = qHit.endDist;
-    const hitW = qHit.wallHit;
-    if (hitW) { _lWallPt.copy(hitW.point); _lWallNrm.copy(hitW.normal); _lHitPt.copy(hitW.point); }
-    else _lHitPt.copy(o).addScaledVector(d, maxD);
+    // Feature 1: Omni-Piercing — slices straight through ALL walls, cover, voxels, breakables & enemies for 95m!
+    const maxD = 95;
+    const hitW = ctx.world.raycast(o, d, maxD, SEE_THROUGH);
+    if (hitW) { _lWallPt.copy(hitW.point); _lWallNrm.copy(hitW.normal); }
+    _lHitPt.copy(o).addScaledVector(d, maxD);
 
-    // Collect ALL enemies along beam path (zero allocations via _piercePool!)
+    // Collect ALL enemies along the full 95m beam path (zero allocations via _piercePool!)
     const hits = ctx.enemies.raycastAll(o, d, maxD, _piercePool);
     const hasHit = hits.length > 0 || !!hitW;
 
@@ -1745,7 +1775,7 @@ export class LaserGun extends Spell {
     this._flashG.rotation.z = this._phase * 20;
     this._flashG.scale.setScalar(0.9 + this.heat * 0.65 + (flicker - 1) * 0.45);
 
-    const anchorPt = hits.length > 0 ? hits[0].point : _lHitPt;
+    const anchorPt = hits.length > 0 ? hits[0].point : (hitW ? _lWallPt : _lHitPt);
     if (hasHit) {
       this._impactFlare.position.copy(anchorPt);
       this._impactFlare.rotation.y += dt * 14;
@@ -1783,10 +1813,11 @@ export class LaserGun extends Spell {
       if (_scorchQ.length < 18) _scorchQ.push({ pos: _lWallPt.clone(), normal: _lWallNrm.clone(), t: 3.0, size: 0.28 + this.heat * 0.14 });
     }
 
-    // 10 damage ticks/s — 100% full piercing damage to EVERY enemy in line!
+    // 10 damage ticks/s — cuts ALL walls, props & EVERY enemy in line with zero falloff!
     this.tickT -= dt;
     if (this.tickT <= 0) {
       this.tickT = 0.1;
+      this._carveAlongBeam(o, d, maxD, 0.85 + this.heat * 0.45, 3, 0.65);
       if (hits.length > 0) {
         const primary = hits[0].enemy;
         // Ramp smoothly from 0 -> 1 (1x -> 4x DPS) over 1.5s continuous contact

@@ -520,9 +520,9 @@ export class EnemyManager {
     for (const e of this.enemies) { if (!e.alive) continue; _v.subVectors(e.center, pos); const d = _v.length() - (e.T.boss ? 1.2 : 0); if (d > range + 0.3) continue; if (d > 0.3 && _v.normalize().dot(dir) < cosHalf) continue; out.push({ enemy: e, dist: d }); }
     return out.sort((a, b) => a.dist - b.dist);
   }
-  blastEnemies(point, radius, dmg, except) {
+  blastEnemies(point, radius, dmg, except, source = 'blast') {
     for (const e of this.enemies) if (!e.alive && e.rag && !e.fading) { const d = e.rag.x[0].distanceTo(point); if (d < radius) { _d.subVectors(e.rag.x[0], point).normalize(); _d.y = Math.max(_d.y, 0.4); e.rag.impulse(point, _d.normalize(), 9 * (1 - d / radius) + 2, radius); } }
-    for (const e of this.enemies) { if (!e.alive || e === except) continue; const d = e.center.distanceTo(point); if (d > radius) continue; _d.subVectors(e.center, point).normalize(); this.damage(e, dmg * (1 - d / radius * 0.6), { point: e.center.clone(), dir: _d.clone(), part: 'torso', source: 'blast', crit: false }); }
+    for (const e of this.enemies) { if (!e.alive || e === except) continue; const d = e.center.distanceTo(point); if (d > radius) continue; _d.subVectors(e.center, point).normalize(); this.damage(e, dmg * (1 - d / radius * 0.6), { point: e.center.clone(), dir: _d.clone(), part: 'torso', source, crit: false }); }
   }
   yank(e, target) {
     if (!e.alive) return; if (e.T.boss) { e.flinch = 1; return; }

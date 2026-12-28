@@ -598,6 +598,7 @@ enemies.onKill = (e, info, over) => {
   if (info.source === 'starbow') { label = 'Astral pierce'; pts += 60; }
   if (info.source === 'reaper') { label = 'Soul reaped'; pts += 45; }
   if (info.source === 'mortar') { label = 'Blasted!'; pts += 40; }
+  if (info.source === 'jericho') { label = 'Jericho Strike'; pts += 65; }
   if (info.source === 'cleave') { label = 'Void Slash · split in two'; pts += 100; }
   if (info.source === 'fall') label = 'Fell into the abyss';
   else if (!player.body.onGround && info.source !== 'deflect') { label += ' · Air kill'; pts += 40; }
@@ -1538,11 +1539,12 @@ function step(now) {
   if (st === 'play' && !game.menu && settings.quality !== 'low') {
     dustT -= dt;
     if (dustT <= 0) {
-      dustT = 0.22;
+      dustT = settings.quality === 'high' ? 0.11 : 0.14;
       const epos = player.eye;
-      _dustPos.set(epos.x + (Math.random() - 0.5) * 20, Math.max(0.8, epos.y + (Math.random() - 0.4) * 6), epos.z + (Math.random() - 0.5) * 20);
-      _dustVel.set((Math.random() - 0.5) * 0.45, 0.14 + Math.random() * 0.25, (Math.random() - 0.5) * 0.45);
-      effects._spawn('drop', _dustPos, _dustVel, { size: 0.025 + Math.random() * 0.02, life: 2.6 + Math.random() * 1.4, ink: INK.GOLD, gravity: -0.04, drag: 0.35, collide: null, grow: 1.0, shrink: true });
+      const isEmber = Math.random() < (settings.quality === 'high' ? 0.34 : 0.24);
+      _dustPos.set(epos.x + (Math.random() - 0.5) * 22, Math.max(0.6, epos.y + (Math.random() - 0.45) * 6.5), epos.z + (Math.random() - 0.5) * 22);
+      _dustVel.set((Math.random() - 0.5) * (isEmber ? 0.85 : 0.45), (isEmber ? 0.35 : 0.14) + Math.random() * 0.28, (Math.random() - 0.5) * (isEmber ? 0.85 : 0.45));
+      effects._spawn('drop', _dustPos, _dustVel, { size: isEmber ? 0.02 + Math.random() * 0.018 : 0.025 + Math.random() * 0.02, life: isEmber ? 1.8 + Math.random() * 1.2 : 2.6 + Math.random() * 1.4, ink: isEmber ? INK.FIRE : INK.GOLD, gravity: isEmber ? -0.14 : -0.04, drag: 0.32, collide: null, grow: 1.0, shrink: true });
     }
   }
   const w = player.weapon;
