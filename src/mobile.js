@@ -164,7 +164,7 @@ export function resolveTouchEnabled(mode, env = {}) {
  * forward auto-sprint, and upward lock zone.
  * Screen space: dx > 0 is right, dy < 0 is forward (up on screen).
  */
-export function computeJoystick(dx, dy, radius = 56, deadzone = 0.12, sprintThreshold = 0.86, autoSprint = true) {
+export function computeJoystick(dx, dy, radius = 56, deadzone = 0.08, sprintThreshold = 0.86, autoSprint = true) {
   const r = Math.max(1, radius);
   const dist = Math.hypot(dx, dy);
   const rawMag = dist / r;
@@ -177,8 +177,8 @@ export function computeJoystick(dx, dy, radius = 56, deadzone = 0.12, sprintThre
     return { x: 0, y: 0, normX: 0, normY: 0, mag: 0, knobX, knobY, sprinting: false, inSprintZone: false, inLockZone: false, dead: true };
   }
   const linear = Math.min(1, (rawMag - deadzone) / (1 - deadzone));
-  // Gentle power curve gives buttery fine slow-walk precision without sacrificing full-speed snap
-  const scaled = Math.pow(linear, 1.18);
+  // Crisp linear-biased response gives instant CODM/BGMI strafe-peeking precision
+  const scaled = Math.pow(linear, 1.08);
   const ux = dx / dist;
   const uy = -dy / dist;
   const x = ux * scaled;
@@ -252,7 +252,7 @@ export function resolveEffectiveLook(dx, dy, opts = TOUCH_DEFAULTS, ctx = {}) {
  * during medium tracking and flushing instantaneously on fast flicks (> 0.18 rad).
  */
 export class LookSmoother {
-  constructor(tau = 0.015) {
+  constructor(tau = 0.011) {
     this.tau = tau;
     this.px = 0;
     this.py = 0;
@@ -271,7 +271,7 @@ export class LookSmoother {
     const mag = Math.hypot(this.px, this.py);
     if (mag < 1e-6) { this.px = 0; this.py = 0; return { x: 0, y: 0 }; }
     // Fast flicks flush immediately so 180° turns feel crisp with zero mushiness
-    if (mag > 0.18) {
+    if (mag > 0.14) {
       const ox = this.px, oy = this.py;
       this.px = 0; this.py = 0;
       return { x: ox, y: oy };
@@ -335,7 +335,7 @@ export function getScenarioLayout(s = {}) {
   const wk = s.weaponKind || 'flame';
   const isSword = wk === 'katana';
   const isCrossbow = wk === 'crossbow';
-  const isFrost = wk === 'frost';
+  const isLaser = wk === 'laser';
   const isMelee = isSword || wk === 'quake' || wk === 'reaper';
   const flying = !!s.flying;
   const grappling = !!s.grappling;
@@ -351,13 +351,13 @@ export function getScenarioLayout(s = {}) {
   else if (grappling) scenario = 'grapple';
   else if (isSword) scenario = 'sword';
   else if (isCrossbow) scenario = 'crossbow';
-  else if (isFrost) scenario = 'frost';
+  else if (isLaser) scenario = 'laser';
   else if (isMelee) scenario = 'sword';
 
   let fireLabel = 'CAST';
   if (isSword) fireLabel = domainActive ? '1000' : 'SLASH';
   else if (isCrossbow) fireLabel = domainActive ? 'RAIN' : 'BOLT';
-  else if (isFrost) fireLabel = domainActive ? 'SPEAR' : 'FROST';
+  else if (isLaser) fireLabel = domainActive ? 'ORBIT' : 'BEAM';
   else if (wk === 'flame') fireLabel = domainActive ? 'METEOR' : 'FLAME';
   else if (wk === 'storm') fireLabel = domainActive ? 'JUDGE' : 'STORM';
   else if (wk === 'void') fireLabel = domainActive ? 'HORIZ' : 'ORB';
@@ -369,7 +369,7 @@ export function getScenarioLayout(s = {}) {
 
   const blockLabels = {
     flame: 'WAVE', storm: 'CLAP', void: 'WELL', katana: 'BLOCK',
-    crossbow: 'VOLLEY', frost: 'NOVA', quake: 'SLAM', glaive: 'ORBIT',
+    crossbow: 'VOLLEY', laser: 'LANCE', quake: 'SLAM', glaive: 'ORBIT',
     starbow: 'RAIN', reaper: 'PULL', mortar: 'CLUST',
   };
   const blockLabel = blockLabels[wk] || 'ALT';
@@ -380,7 +380,7 @@ export function getScenarioLayout(s = {}) {
     scenario,
     isSword,
     isCrossbow,
-    isFrost,
+    isLaser,
     flying,
     grappling,
     domainActive,
@@ -392,7 +392,7 @@ export function getScenarioLayout(s = {}) {
     blockLabel,
     chargeFrac,
     chargeReady,
-    chargeKind: isSword ? 'voidslash' : wk === 'void' ? 'orb' : wk === 'starbow' ? 'star' : 'none',
+    chargeKind: isSword ? 'voidslash' : wk === 'void' ? 'orb' : wk === 'starbow' ? 'star' : wk === 'laser' ? 'lance' : 'none',
     showLeftFire: !!s.leftFire && !flying,
     showBlock: !flying,
     showMelee: false,
@@ -420,10 +420,10 @@ export function getScenarioLayout(s = {}) {
 // Local offline-safe SVG logos sourced from game-icons.net (CC BY 3.0) & Lucide (ISC) via Iconify.
 // Rendered through CSS mask-image so icons tint dynamically with button state (gold/cyan/violet/crimson).
 const iconHtml = (name) => `<i class="mob-ico" aria-hidden="true" style="--ico:url('./assets/icons/${name}.svg')"></i>`;
-const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'frost', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
+const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'laser', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
 const ICONS = Object.fromEntries(ICON_NAMES.map((n) => [n, iconHtml(n)]));
 
-const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', frost: 'FROST', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR' };
+const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', laser: 'LASER', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR' };
 const RING_CIRC = 2 * Math.PI * 44; // r=44 in 100x100 viewBox
 const LAYOUT_STORAGE_KEY = 'doodle_hud_layout';
 
@@ -463,7 +463,7 @@ export class MobileControls {
     this.editing = false;
     this.portraitDismissed = false;
     this.joyRadius = 56;
-    this.smoother = new LookSmoother(0.015);
+    this.smoother = new LookSmoother(0.011);
 
     this.joyPtr = null;
     this.joyOrigin = { x: 0, y: 0 };
@@ -711,7 +711,7 @@ export class MobileControls {
     this.el.edPreset.value = this.hudPreset;
     // Ensure weapon slots exist so user can drag the Weapon Bar even if opened from Start screen
     if (this.el.weapons.children.length === 0) {
-      this.el.weapons.innerHTML = ['FIRE', 'STORM', 'VOID', 'BLADE', 'XBOW', 'FROST'].map((nm, i) => `
+      this.el.weapons.innerHTML = ['FIRE', 'STORM', 'VOID', 'BLADE', 'XBOW', 'LASER'].map((nm, i) => `
         <button type="button" data-slot="${i}" class="mob-wslot${i === 0 ? ' active' : ''}">
           <span class="wn">${i + 1}</span><span class="wname">${nm}</span><span class="wammo">${i === 3 ? '∞' : '100'}</span>
         </button>`).join('');
@@ -985,7 +985,7 @@ export class MobileControls {
       if (keepLock) {
         this.joyState = { x: 0, y: 1, normX: 0, normY: 1, mag: 1, knobX: 0, knobY: -this.joyRadius, sprinting: true, inSprintZone: true, inLockZone: true, dead: false };
       } else {
-        this.joyState = computeJoystick(0, 0, this.joyRadius, 0.12, 0.86, this.opts.autoSprint);
+        this.joyState = computeJoystick(0, 0, this.joyRadius, 0.08, 0.86, this.opts.autoSprint);
       }
       el.sprintLock.classList.toggle('locked', this.sprintLocked);
       el.sprintLock.classList.remove('hot');
@@ -1224,7 +1224,7 @@ export class MobileControls {
   }
 
   _updateJoystick(dx, dy) {
-    const st = computeJoystick(dx, dy, this.joyRadius, 0.12, 0.86, this.opts.autoSprint);
+    const st = computeJoystick(dx, dy, this.joyRadius, 0.08, 0.86, this.opts.autoSprint);
     this.joyState = st;
     this.el.joyKnob.style.transform = `translate3d(${st.knobX.toFixed(1)}px, ${st.knobY.toFixed(1)}px, 0)`;
     this.el.sprintLock.classList.toggle('hot', st.inLockZone);
@@ -1363,7 +1363,7 @@ export class MobileControls {
     this._autoFireActive = false;
     this.btnPtrs.clear();
     this.smoother.reset();
-    this.joyState = computeJoystick(0, 0, this.joyRadius, 0.12, 0.86, this.opts.autoSprint);
+    this.joyState = computeJoystick(0, 0, this.joyRadius, 0.08, 0.86, this.opts.autoSprint);
 
     const el = this.el;
     el.joy.classList.remove('active');
@@ -1474,7 +1474,7 @@ export class MobileControls {
     if (c.scenario !== sc.scenario) this.el.wrap.dataset.scenario = sc.scenario;
 
     if (c.fireLabel !== sc.fireLabel || c.isSword !== sc.isSword || c.weaponKind !== snap.weaponKind) {
-      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', crossbow: 'crossbow', frost: 'frost', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', flame: 'flame' };
+      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', crossbow: 'crossbow', laser: 'laser', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', flame: 'flame' };
       const ico = ICONS[icoMap[snap.weaponKind] || 'flame'];
       this.el.fire.querySelector('.ico').innerHTML = ico;
       this.el.fire.querySelector('.lbl').textContent = sc.fireLabel;

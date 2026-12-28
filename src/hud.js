@@ -203,7 +203,8 @@ export class HUD {
       const x = Math.cos(a) * rad, y = Math.sin(a) * rad;
       const locked = it.locked ? ' locked' : '';
       const active = it.id === activeId ? ' active' : '';
-      return `<button type="button" class="ww-slot${active}${locked}" data-wid="${it.id}" style="transform:translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)" ${it.locked ? 'disabled' : ''}>
+      const tip = it.perks && it.perks.length ? it.perks.join(' • ') : (it.damage || '');
+      return `<button type="button" class="ww-slot${active}${locked}" data-wid="${it.id}" title="${tip.replace(/"/g, '&quot;')}" style="transform:translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)" ${it.locked ? 'disabled' : ''}>
         <i class="mob-ico" aria-hidden="true" style="--ico:url('./assets/icons/${it.icon}.svg')"></i>
         <span>${it.short}</span>${it.locked ? `<em>W${it.unlockWave}</em>` : ''}
       </button>`;
@@ -211,6 +212,12 @@ export class HUD {
     const cur = items.find((x) => x.id === activeId);
     this.el.wwSelName.textContent = cur ? cur.name : 'Close';
     ww.hidden = false;
+    ring.onpointerover = (e) => {
+      const btn = e.target.closest('button[data-wid]');
+      if (!btn) return;
+      const it = items.find((x) => x.id === btn.dataset.wid);
+      if (it) this.el.wwSelName.textContent = it.name;
+    };
     ring.onclick = (e) => {
       const btn = e.target.closest('button[data-wid]');
       if (!btn || btn.disabled) return;
@@ -283,8 +290,8 @@ export const CONTROLS_HTML = `
   <div class="touchonly"><div class="colhead">Mobile Touch (Scenario-Adaptive)</div>
     <div><b>Left zone</b> dynamic joystick · push up to <b>Sprint / Boost Lock</b></div>
     <div><b>Right zone</b> smooth look / flight steering (optional <b>Gyro</b>)</div>
-    <div><b>FLAME / STORM / ORB / SLASH / BOLT / FROST</b> drag to track targets</div>
-    <div><b>BLOCK / SCOPE / NOVA</b> weapon secondary action · <b>CUT</b> quick slash</div>
+    <div><b>FLAME / STORM / ORB / SLASH / BOLT / LASER</b> drag to track targets</div>
+    <div><b>BLOCK / SCOPE / LANCE</b> weapon secondary action · <b>CUT</b> quick slash</div>
     <div><b>FLY / LAND</b> wingsuit toggle (<b>UP</b> climb · <b>DOWN</b> dive · <b>BOOST</b> lock)</div>
     <div><b>HOOK / REEL</b> grapple swing · <b>LAUNCH</b> boost detach</div>
     <div><b>DOMAIN</b> expand (tap again after 3s to <b>BLAST</b> Collapse!)</div>

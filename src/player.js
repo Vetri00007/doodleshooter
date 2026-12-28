@@ -9,7 +9,7 @@ const STAM_FIRE = 0.09, STAM_DRAIN = 0.08, STAM_GROUND = 0.4, STAM_AIR = 0.2, ST
 import { clamp, damp, rand, Spring, alignYAxis } from './util.js';
 import { audio } from './audio.js';
 
-const G = 26, WALK = 6.6, SPRINT = 10.6, CROUCH = 3.6, ACCEL = 140, FRICTION = 8, AIR_ACCEL = 36, AIR_CAP = 7.5, JUMP = 9.6;
+const G = 26, WALK = 7.0, SPRINT = 11.4, CROUCH = 4.2, ACCEL = 190, FRICTION = 13.5, AIR_ACCEL = 42, AIR_CAP = 8.2, JUMP = 9.6;
 const STAND_H = 1.75, CROUCH_H = 1.05, EYE_STAND = 1.6, EYE_CROUCH = 0.88;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _d = new THREE.Vector3(), _fwd = new THREE.Vector3(), _right = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 
@@ -48,6 +48,7 @@ export class Player {
   getWheelItems(wave = 1, unlockAll = true) {
     return WEAPON_REGISTRY.map((d) => ({
       id: d.id, name: d.name, short: d.short, icon: d.icon, unlockWave: d.unlockWave,
+      damage: d.damage || '', perks: d.perks || [],
       locked: !unlockAll && wave < d.unlockWave,
     }));
   }
@@ -150,8 +151,8 @@ export class Player {
       this.updateNades(dt); this._updateCamera(dt); this.weapon.animate(dt, this._weaponState(false, false, 0)); return;
     }
     this.rig.visible = true;
-    // ---- look ----
-    const lookMul = this._aiming ? (this.weapon.scope ? 0.38 : 0.62) : 1;
+    // ---- look ---- (avoid double slowdown on touch since mobile resolveEffectiveLook scales blockSens/fireSens)
+    const lookMul = (this._aiming && !inp.usingTouch && !this.weapon.noAds) ? (this.weapon.scope ? 0.38 : 0.62) : 1;
     this.yaw += inp.look.x * lookMul; this.pitch = clamp(this.pitch + inp.look.y * lookMul, -1.5, 1.5);
     this.forward.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     _fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); this.right.copy(_right);
@@ -165,7 +166,7 @@ export class Player {
     const mv = inp.move; this._mv = mv;
     const wish = _v.set(0, 0, 0).addScaledVector(_fwd, mv.y).addScaledVector(_right, mv.x); let wishLen = wish.length(); if (wishLen > 1e-4) wish.divideScalar(wishLen); wishLen = Math.min(1, wishLen);
     if (inp.usingGamepad) { if (inp.pressed('sprint')) this.sprintToggle = !this.sprintToggle; if (mv.y < 0.1) this.sprintToggle = false; } else this.sprintToggle = inp.down('sprint');
-    const aiming = this._aiming = inp.down('aim') && this.weapon.isGun;
+    const aiming = this._aiming = inp.down('aim') && this.weapon.isGun && !this.weapon.noAds;
     const hspeed = Math.hypot(b.vel.x, b.vel.z);
     const crouchDown = inp.down('crouch');
     if (inp.pressed('crouch') && b.onGround && hspeed > 6.3 && !this.sliding) this._startSlide(hspeed);
@@ -173,7 +174,7 @@ export class Player {
     let wantCrouch = (crouchDown && b.onGround) || this.sliding;
     if (!wantCrouch && this.crouching) { b.height = STAND_H; if (ctx.world.overlapsBody(b)) wantCrouch = true; }
     this.crouching = wantCrouch; b.height = this.crouching ? CROUCH_H : STAND_H;
-    const sprinting = this._sprinting = this.sprintToggle && mv.y > 0.1 && !this.crouching && !aiming;
+    const sprinting = this._sprinting = this.sprintToggle && mv.y > 0.1 && !this.crouching && !aiming && !(inp.down('fire') && !this.sliding);
     if (this.chillT > 0) this.chillT = Math.max(0, this.chillT - dt);
     const maxSpeed = (this.crouching && !this.sliding ? CROUCH : sprinting ? SPRINT : WALK) * (this.chillT > 0 ? 0.58 : 1);
     this.landGraceT -= dt; this.dashCd -= dt; this.blockCd -= dt;
@@ -186,7 +187,7 @@ export class Player {
     else if (b.onGround) {
       this.coyote = 0.13; this.airT = 0; this.airJumps = 1;
       if (this.sliding) {
-        const sp = hspeed; if (sp > 0) { const ns = Math.max(0, sp - 6.5 * dt) / sp; b.vel.x *= ns; b.vel.z *= ns; }
+        const sp = hspeed; if (sp > 0) { const ns = Math.max(0, sp - 7.8 * dt) / sp; b.vel.x *= ns; b.vel.z *= ns; }
         if (wishLen > 0) { b.vel.x += wish.x * 6 * dt; b.vel.z += wish.z * 6 * dt; const n2 = Math.hypot(b.vel.x, b.vel.z); if (n2 > sp && n2 > 0) { b.vel.x *= sp / n2; b.vel.z *= sp / n2; } }
       } else {
         const fr = FRICTION * (this.landGraceT > 0 ? 0.25 : 1);
@@ -582,7 +583,7 @@ export class Player {
     }
     cam.rotation.set(this.pitch + bp + this.recoilPitch.value + (Math.random() - 0.5) * shk * 0.035, this.yaw + by + this.recoilYaw.value + (Math.random() - 0.5) * shk * 0.035, this.roll + br + Math.sin(this.bobPhase * 0.5) * 0.004 * this.bobAmt);
     const sp3 = b.vel.length();
-    let fov = 82 + clamp((sp3 - 7) / 16, 0, 1) * 8 + (this._sprinting ? 3 : 0) + (this.sliding ? 4 : 0) + (this.grapple.state === 'on' ? 3 : 0) + (this.flying ? clamp((sp3 - 14) / 45, 0, 1) * 16 : 0) + this.fovKick.value;
+    let fov = 82 + clamp((sp3 - 7) / 16, 0, 1) * 8 + (this._sprinting ? 3 : 0) + (this.sliding ? 4 : 0) + (this.grapple.state === 'on' ? 3 : 0) + (this.flying ? clamp((sp3 - 14) / 45, 0, 1) * 16 : 0) + this.fovKick.value + (this.weapon.fovOffset || 0);
     if (this._aiming) fov = this.weapon.adsFov;
     this.fov = damp(this.fov, fov, this._aiming ? 16 : 8, dt); if (Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
     this.hurtFx = damp(this.hurtFx, 0, 3, dt); this.flashFx = damp(this.flashFx, 0, 10, dt); this.speed = sp3;

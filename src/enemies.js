@@ -488,6 +488,33 @@ export class EnemyManager {
     }
     return best;
   }
+  // Zero-allocation piercing raycast: collects all alive enemies intersected along (o, d, maxDist),
+  // nearest hit sphere per enemy, sorted front-to-back in caller-supplied pool array `out`.
+  raycastAll(o, d, maxDist, out) {
+    let count = 0;
+    for (let ei = 0; ei < this.enemies.length; ei++) {
+      const e = this.enemies[ei];
+      if (!e.alive) continue;
+      let bestT = Infinity, bestPart = 'torso';
+      for (let i = 0; i < e.hit.length; i++) {
+        const c = e.hitSpheres[i], r = e.hit[i][1] * e.T.scale;
+        _v.subVectors(c, o); const tca = _v.dot(d); if (tca < 0 || tca > maxDist) continue;
+        const d2 = _v.lengthSq() - tca * tca; if (d2 > r * r) continue;
+        const t = tca - Math.sqrt(r * r - d2); if (t < 0 || t > maxDist) continue;
+        if (t < bestT) { bestT = t; bestPart = e.hit[i][0]; }
+      }
+      if (bestT < Infinity) {
+        let slot = out[count];
+        if (!slot) { slot = { enemy: null, part: 'torso', dist: 0, point: new THREE.Vector3() }; out[count] = slot; }
+        slot.enemy = e; slot.part = bestPart; slot.dist = bestT;
+        slot.point.set(o.x + d.x * bestT, o.y + d.y * bestT, o.z + d.z * bestT);
+        count++;
+      }
+    }
+    out.length = count;
+    if (count > 1) out.sort((a, b) => a.dist - b.dist);
+    return out;
+  }
   inArc(pos, dir, range, cosHalf) {
     const out = [];
     for (const e of this.enemies) { if (!e.alive) continue; _v.subVectors(e.center, pos); const d = _v.length() - (e.T.boss ? 1.2 : 0); if (d > range + 0.3) continue; if (d > 0.3 && _v.normalize().dot(dir) < cosHalf) continue; out.push({ enemy: e, dist: d }); }
@@ -533,7 +560,7 @@ export class EnemyManager {
     if (!info.dot && !info._combo) {
       const isFrozen = (e.frostT || 0) > 0;
       const isBurn = (e.burnT || 0) > 0;
-      if (isFrozen && (info.source === 'flame' || info.source === 'katana' || info.source === 'quake' || info.source === 'mortar')) {
+      if (isFrozen && (info.source === 'flame' || info.source === 'katana' || info.source === 'quake' || info.source === 'mortar' || info.source === 'laser')) {
         e.frostT = 0; e.chillStacks = 0;
         const burst = 120;
         this.ctx.effects.strokeBurst(e.center, INK.BOLT, 22, 12, { life: 0.42, size: 0.045 });
@@ -560,6 +587,15 @@ export class EnemyManager {
         this.pull(e.center, 9, 28, 0.16);
         this.blastEnemies(e.center, 6.5, 110, e);
         amount += 85;
+      } else if (isBurn && info.source === 'laser' && !(e.overloadCd > 0)) {
+        e.burnT = 0;
+        e.overloadCd = 1.8;
+        this.ctx.hud.kill('THERMAL OVERLOAD', 115);
+        this.ctx.hud.spawnDmgPop('THERMAL OVERLOAD!', 'combo');
+        if (this.ctx.spellfx) this.ctx.spellfx.ring(e.center.clone(), 5.8, 0.38);
+        this.ctx.effects.strokeBurst(e.center, INK.FIRE, 22, 13, { life: 0.35, size: 0.045 });
+        this.blastEnemies(e.center, 5.8, 115, e);
+        amount += 75;
       } else if (isFrozen && info.source !== 'frost') {
         amount *= 1.25;
       }
@@ -678,6 +714,8 @@ export class EnemyManager {
       }
       if (e.frostT <= 0 && !e.soldier && e._origInk != null) { setInk(e.mat, e._origInk); e._origInk = null; }
     }
+    if (e.laserHotT > 0) e.laserHotT = Math.max(0, e.laserHotT - dt);
+    if (e.overloadCd > 0) e.overloadCd = Math.max(0, e.overloadCd - dt);
   }
   // burnt or electrocuted to death: the body chars black and smoulders for a while
   _char(e) { if (e.soldier) e.soldier.mat.uniforms.uChar.value = 1; setInk(e.mat, INK.BLACK); if (e.gear && e.gear !== e.mat && e.gear.uniforms) setInk(e.gear, INK.BLACK); e.smolderT = 7; }
@@ -812,9 +850,11 @@ export class EnemyManager {
     // the hit flash is turned off by the living update, which the dead no longer get: end it here
     e.flashT = 0; e.shockT = 0; if (e.flashOn) { setFill(e.mat, false); e.flashOn = false; } e.diedAt = performance.now();
     const wasBurn = (e.burnT || 0) > 0;
+    const wasLaserHot = (e.laserHotT || 0) > 0;
     const hadSoul = !!e.soulMark;
     e.soulMark = false;
-    if (info.source === 'flame' || info.source === 'storm' || e.burnT > 0) { this._char(e); e.burnT = 0; }
+    e.laserHotT = 0;
+    if (info.source === 'flame' || info.source === 'storm' || info.source === 'laser' || e.burnT > 0) { this._char(e); e.burnT = 0; }
     if (wasBurn && !this.mirror) {
       for (const nb of this.enemies) {
         if (nb !== e && nb.alive && nb.center.distanceTo(e.center) <= 2.6) this.ignite(nb, 3.2, 22);
@@ -825,6 +865,17 @@ export class EnemyManager {
       this.ctx.effects.strokeBurst(e.center, INK.PINK, 26, 14, { life: 0.35, size: 0.05 });
       if (this.ctx.hud && this.ctx.hud.spawnDmgPop) this.ctx.hud.spawnDmgPop('SOUL BURST!', 'combo');
       this.blastEnemies(e.center, 5.2, 110, e);
+    }
+    if (wasLaserHot && !this.mirror) {
+      this.ctx.spellfx && this.ctx.spellfx.ring(e.center.clone(), 6.0, 0.42);
+      this.ctx.effects.strokeBurst(e.center, INK.FIRE, 26, 15, { life: 0.36, size: 0.048 });
+      audio.plasmaDetonate(e.center);
+      this.ctx.effects.shakeAmt += 0.22;
+      if (this.ctx.hud) {
+        this.ctx.hud.kill('PLASMA DETONATION', 110);
+        this.ctx.hud.spawnDmgPop('MELTDOWN! 6m', 'combo');
+      }
+      this.blastEnemies(e.center, 6.0, 145, e);
     }
     const eff = this.ctx.effects, scene = this.ctx.scene; const inkC = e.T.ink === INK.BLACK ? INK.BLACK : INK.RED;
     if (e.face) { e.face.eyes.visible = false; e.face.xeyes.visible = true; }

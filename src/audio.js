@@ -232,6 +232,45 @@ class Sfx {
     this.tone({ freq: 180, freqEnd: 55, dur: 0.45, gain: 0.45, type: 'triangle', pos });
     [1320, 1760, 2217, 2637].forEach((f, i) => this.tone({ freq: f, freqEnd: f * 0.92, dur: 0.32, gain: 0.08, type: 'sine', delay: i * 0.025, pos }));
   }
+  laserLoop(on) {
+    this._loop('laser', on, (ctx) => {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 210;
+      const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 840;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1850; f.Q.value = 2.6;
+      const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 32; lg.gain.value = 240;
+      lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+      const g = ctx.createGain(); o.connect(f); o2.connect(f); f.connect(g); o.start(); o2.start(); g.connect(this.master);
+      this._laserFreq = [o, o2, f];
+      return { g, level: 0.24, stop: [o, o2, lfo] };
+    });
+  }
+  laserRamp(k = 0) {
+    if (!this._laserFreq || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const c = Math.max(0, Math.min(1.5, k));
+    this._laserFreq[0].frequency.setTargetAtTime(210 + c * 220, t, 0.05);
+    this._laserFreq[1].frequency.setTargetAtTime(840 + c * 780, t, 0.05);
+    this._laserFreq[2].frequency.setTargetAtTime(1850 + c * 1650, t, 0.05);
+  }
+  laserPulse(pos = null) {
+    this.tone({ freq: 1620, freqEnd: 160, dur: 0.24, gain: 0.28, type: 'sawtooth', pos });
+    this.tone({ freq: 2480, freqEnd: 480, dur: 0.18, gain: 0.16, type: 'sine', pos });
+    this.noise({ dur: 0.16, gain: 0.34, type: 'bandpass', freq: 2800, freqEnd: 520, q: 1.5, pos });
+  }
+  laserCharge(k = 0, pos = null) {
+    const f = 320 + k * 920;
+    this.tone({ freq: f, freqEnd: f * 1.18, dur: 0.09, gain: 0.08 + k * 0.08, type: 'triangle', pos });
+  }
+  laserLance(pos = null) {
+    this.tone({ freq: 120, freqEnd: 42, dur: 0.72, gain: 0.65, type: 'sawtooth', pos });
+    this.tone({ freq: 1480, freqEnd: 340, dur: 0.62, gain: 0.32, type: 'sine', pos });
+    this.noise({ dur: 0.68, gain: 0.52, type: 'bandpass', freq: 1900, freqEnd: 650, q: 1.2, pos });
+  }
+  plasmaDetonate(pos = null) {
+    this.tone({ freq: 240, freqEnd: 38, dur: 0.42, gain: 0.56, type: 'sawtooth', pos });
+    this.tone({ freq: 1280, freqEnd: 180, dur: 0.24, gain: 0.22, type: 'sine', pos });
+    this.noise({ dur: 0.36, gain: 0.48, type: 'bandpass', freq: 1600, freqEnd: 320, q: 1.1, pos });
+  }
   quakeSlam(pos = null) {
     this.tone({ freq: 135, freqEnd: 32, dur: 0.55, gain: 0.72, type: 'sine', pos });
     this.noise({ dur: 0.45, gain: 0.68, type: 'lowpass', freq: 520, freqEnd: 80, pos });

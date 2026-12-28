@@ -1271,161 +1271,530 @@ export class HeavyCrossbow extends ViewModel {
   }
 }
 
-function spawnGlacialSpears(ctx) {
+const _lStart = new THREE.Vector3(), _lEnd = new THREE.Vector3(), _lDir = new THREE.Vector3(), _lMid = new THREE.Vector3();
+const _lQuat = new THREE.Quaternion(), _lHitPt = new THREE.Vector3(), _lSndVec = new THREE.Vector3();
+const _lWallPt = new THREE.Vector3(), _lWallNrm = new THREE.Vector3(), _lTmp = new THREE.Vector3();
+const _piercePool = [];
+const _chainTargets = [null, null, null];
+const _chainDists = [0, 0, 0];
+const _primarySet = new Set();
+const _solarColor = [1.0, 0.72, 0.24];
+const _coolColor = [0.32, 0.88, 1.0];
+const _warmColor = [1.0, 0.84, 0.34];
+const _hotColor = [1.0, 0.32, 0.22];
+const _scorchQ = []; // cooling molten decals: { pos, normal, t }
+
+function spawnLaserVolley(ctx) {
   const fx = ctx.spellfx;
-  const tgs = ultTargets(ctx).slice(0, 6);
+  const tgs = ultTargets(ctx).slice(0, 5);
   if (!tgs.length) tgs.push(null, null, null);
   for (const e of tgs) {
-    const end = e ? e.center.clone() : pickUltTarget(ctx).point;
-    const start = end.clone().add(_w2.set(rand(-3, 3), 26, rand(-3, 3)));
-    ctx.effects.tracer(start, end, INK.BOLT, 0.12, 0.4);
-    fx.ring(_w.copy(end).setY(Math.max(0.25, end.y - 0.5)), 5.0, 0.4);
-    ctx.effects.strokeBurst(end, INK.BOLT, 20, 10, { life: 0.4, size: 0.05 });
+    const end = e ? e.center : pickUltTarget(ctx).point;
+    _lStart.set(end.x + rand(-2.5, 2.5), end.y + 30, end.z + rand(-2.5, 2.5));
+    ctx.effects.tracer(_lStart, end, INK.BOLT, 0.16, 0.28);
+    fx.ring(_lMid.set(end.x, Math.max(0.25, end.y - 0.5), end.z), 5.2, 0.34);
+    ctx.effects.strokeBurst(end, INK.FIRE, 16, 12, { life: 0.32, size: 0.048 });
     for (const tg of ctx.enemies.enemies) {
-      if (!tg.alive || tg.center.distanceTo(end) > 5.0) continue;
-      ctx.enemies.damage(tg, 150, { point: tg.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'frost', crit: false });
-      ctx.enemies.chill(tg, 3.0, 2);
+      if (!tg.alive || tg.center.distanceTo(end) > 5.4) continue;
+      ctx.enemies.damage(tg, 165, { point: tg.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'laser', crit: false });
+      ctx.enemies.ignite(tg, 2.5, 18);
     }
   }
 }
 
-export class FrostLance extends Spell {
+function alignBeam(mesh, a, b, radius) {
+  _lDir.subVectors(b, a);
+  const len = _lDir.length();
+  if (len < 0.01) { mesh.visible = false; return; }
+  _lDir.multiplyScalar(1 / len);
+  _lMid.addVectors(a, b).multiplyScalar(0.5);
+  mesh.position.copy(_lMid);
+  _lQuat.setFromUnitVectors(_up, _lDir);
+  mesh.quaternion.copy(_lQuat);
+  mesh.scale.set(radius, len, radius);
+  mesh.visible = true;
+}
+
+// Measure box thickness along a ray normal axis so Quantum Piercing punches straight through thin cover.
+function isLightCover(hit) {
+  if (!hit || !hit.box) return false;
+  const b = hit.box;
+  if (!b.min || !b.max) return false;
+  const ax = Math.abs(hit.normal.x) > 0.5 ? 'x' : Math.abs(hit.normal.y) > 0.5 ? 'y' : 'z';
+  return (b.max[ax] - b.min[ax]) <= 1.8;
+}
+
+// Raycast through up to 2 thin walls/cover pieces without allocating arrays.
+function raycastQuantum(world, o, d, maxDist) {
+  let rem = maxDist, total = 0, lastHit = null;
+  _lSndVec.copy(o);
+  for (let p = 0; p < 3; p++) {
+    const h = world.raycast(_lSndVec, d, rem, SEE_THROUGH);
+    if (!h) return { hit: lastHit, endDist: maxDist, wallHit: null };
+    total += h.dist;
+    lastHit = h;
+    if (p < 2 && isLightCover(h)) {
+      const adv = 0.85;
+      _lSndVec.copy(h.point).addScaledVector(d, adv);
+      rem = maxDist - total - adv;
+      if (rem <= 0.5) break;
+      continue;
+    }
+    return { hit: h, endDist: total, wallHit: h };
+  }
+  return { hit: lastHit, endDist: Math.min(maxDist, total), wallHit: lastHit };
+}
+
+function makeLanceAuraGeo() {
+  // Bottom (-0.5) sits at the rifle muzzle (narrow 0.12m so it never clips the camera);
+  // Top (+0.5) flares outward downrange (wide 0.52m plasma beam while damage corridor is 2.5m!).
+  const g = new THREE.CylinderGeometry(1.0, 0.24, 1, 10, 8, true);
+  const pos = g.attributes.position;
+  const life = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) life[i] = clamp(pos.getY(i) + 0.5, 0, 1);
+  g.setAttribute('aLife', new THREE.BufferAttribute(life, 1));
+  return g;
+}
+
+// LASER GUN (slot 6): OP endgame zero-recoil, zero-allocation pooled hitscan laser rifle.
+// All primary, prismatic chain, flare, and Solar Lance meshes are pre-allocated once for locked 60 FPS.
+// 1. Quantum Piercing: slices through light cover & hits every enemy in line with 100% full damage.
+// 2. Thermal Escalation (1x -> 4x over 1.5s) + Plasma Detonation (6m AoE burst on superheated kill).
+// 3. Prismatic Ricochet: fractures on impact into 3 auto-targeting chain beams within 10m.
+// 4. Solar Lance (Alt-Fire): hold 1s to unleash a colossal 2.5m-radius annihilation beam for 1.5s.
+export class LaserGun extends Spell {
   constructor(ctx) {
     super(ctx, {
-      name: 'Frost Lance',
-      hint: '3 hits freeze solid · secondary Frost Nova leaves an icy slow zone',
-      kind: 'frost',
+      name: 'Laser Gun',
+      hint: 'Quantum Piercing · Thermal Meltdown (1x-4x) · Prismatic Ricochet · Hold ALT for Solar Lance',
+      kind: 'laser',
       isGun: true,
       maxMana: 100,
-      regenRate: 22,
-      regenDelay: 0.55,
-      minCost: 9,
+      regenRate: 36,
+      regenDelay: 0.32,
+      drain: 20,
+      minCost: 4,
     });
-    this.fireCd = 0;
-    this.novaCd = 0;
+    this.scope = false;
+    this.noAds = true; // Right-click/secondary charges Solar Lance instead of slowing aim down
+    this.adsFov = 85;
+    this.fovOffset = 0;
+    this.firing = false;
+    this.heat = 0;       // 0..1 -> 1.0x..4.0x DPS over 1.5s continuous contact
+    this.lanceCharge = 0;
+    this.lanceActive = false;
+    this.lanceT = 0;
+    this.lanceCd = 0;
+    this.tickT = 0;
+    this.sparkT = 0;
+    this.decalT = 0;
+    this.lightT = 0;
+    this.chargeSndT = 0;
     this.ultCd = 0;
-    this.basePos.set(0.24, -0.22, -0.38);
-    this.aimPos.set(0.18, -0.18, -0.32);
+    this._phase = 0;
+    this._lastTint = -1;
+    this._lastChainCount = 0;
+    this._lastTarget = null;
+    this.basePos.set(0.22, -0.21, -0.38);
+    this.setSight(0, 0.088, -0.32, 0.25);
     this.build();
   }
-  get spreadPx() { return 1; }
+  get spreadPx() { return 0; } // pinpoint zero-recoil precision
+  get heatMul() { return 1 + 3 * this.heat; } // 1.0x -> 4.0x DPS
+  _hideChains() {
+    for (let i = 0; i < 3; i++) if (this._chainBeams && this._chainBeams[i]) this._chainBeams[i].visible = false;
+    this._lastChainCount = 0;
+  }
+  _hideBeams() {
+    if (this._beamCore) this._beamCore.visible = false;
+    if (this._beamSheath) this._beamSheath.visible = false;
+    if (this._lanceCore) this._lanceCore.visible = false;
+    if (this._lanceAura) this._lanceAura.visible = false;
+    if (this._impactFlare) this._impactFlare.visible = false;
+    if (this._flashG) this._flashG.visible = false;
+    if (this._chargeOrb) this._chargeOrb.visible = false;
+    this._hideChains();
+  }
+  resetSpell() {
+    super.resetSpell();
+    this.firing = false; this.heat = 0; this.lanceCharge = 0; this.lanceActive = false; this.lanceT = 0; this.lanceCd = 0;
+    this.fovOffset = 0; this._lastTarget = null; this._lastTint = -1;
+    _scorchQ.length = 0;
+    this._hideBeams();
+    audio.laserLoop(false);
+  }
   build() {
     const g = this.root, steel = this.steel, gold = this.gold;
-    const ice = makeInkMaterial({ ink: INK.BOLT, fill: true });
-    const crystal = makeInkMaterial({ ink: INK.WATER });
-    cyl(0.025, 1.38, 0, 0, -0.2, steel, g, 'z', 8);
-    for (const z of [-0.3, -0.58]) cyl(0.036, 0.028, 0, 0, z, gold, g, 'z', 8);
-    // Distinct Glacial Halberd silhouette: asymmetrical crescent axe blade beside jagged spearhead
-    const halberd = bx(0.018, 0.24, 0.22, 0.055, 0.06, -0.86, ice, g);
-    halberd.rotation.z = -0.22; halberd.rotation.x = 0.2;
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.19, 4), crystal);
-    beak.rotation.z = Math.PI * 0.5; beak.position.set(-0.08, 0.04, -0.84); g.add(beak);
-    const spear = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.46, 5), ice);
-    spear.rotation.x = -Math.PI / 2; spear.position.set(0, 0, -1.06); g.add(spear);
-    this.shards = [];
-    for (let i = 0; i < 3; i++) {
-      const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), i === 0 ? ice : crystal);
-      sh.position.set(Math.cos(i * TAU / 3) * 0.12, Math.sin(i * TAU / 3) * 0.12, -0.78);
-      g.add(sh); this.shards.push(sh);
+    const dark = makeInkMaterial({ ink: INK.BLACK });
+    // Dual-core native glowing materials (r=-1 in G-buffer -> crisp bloom, zero outline clutter!)
+    this._whiteCoreMat = makeInkMaterial({ ink: INK.CLOUD, fill: true });
+    this._sheathMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    this._chainMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    this._cellMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    this._lanceAuraMat = makeFlameMaterial({ core: INK.GOLD, mid: INK.FIRE, tip: INK.RED, scroll: 6.2, erode: 0.25 });
+
+    // Sculpted sci-fi chassis, heatsink fins, twin prismatic magnetic rails, holosight
+    bx(0.074, 0.1, 0.7, 0, -0.01, -0.14, dark, g);
+    bx(0.088, 0.04, 0.44, 0, 0.025, -0.36, steel, g);
+    for (let i = 0; i < 5; i++) bx(0.1, 0.016, 0.02, 0, 0.025, -0.22 - i * 0.068, gold, g);
+    for (const sx of [-1, 1]) {
+      bx(0.015, 0.046, 0.36, sx * 0.04, 0.012, -0.58, steel, g);
+      bx(0.013, 0.03, 0.28, sx * 0.044, -0.01, -0.16, this._cellMat, g);
     }
-    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -1.24); g.add(this.muzzle);
-    this._flashG = makeFlash(g, 0, 0, -1.26, 1.25, INK.BOLT);
-    this._flashT = 0;
-    hand(this.glove, 0.02, -0.05, 0.18, g, [0.45, -0.6, 1]);
-    hand(this.glove, -0.03, -0.04, -0.34, g, [-0.35, -0.9, 0.9]);
+    cyl(0.032, 0.18, 0, 0.012, -0.7, gold, g, 'z', 8);
+    // Holosight frame
+    bx(0.058, 0.008, 0.08, 0, 0.056, -0.22, steel, g);
+    for (const sx of [-1, 1]) bx(0.008, 0.044, 0.04, sx * 0.025, 0.078, -0.22, steel, g);
+    bx(0.046, 0.007, 0.04, 0, 0.1, -0.22, steel, g);
+    sph(0.007, 0, 0.078, -0.22, this._cellMat, g, 5);
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.012, -0.82); g.add(this.muzzle);
+    this._flashG = makeFlash(g, 0, 0.012, -0.82, 1.05, INK.BOLT);
+    this._chargeOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 1), this._whiteCoreMat);
+    this._chargeOrb.position.set(0, 0.012, -0.82);
+    this._chargeOrb.visible = false;
+    g.add(this._chargeOrb);
+    hand(this.glove, 0.03, -0.08, 0.16, g, [0.45, -0.6, 1]);
+    hand(this.glove, -0.03, -0.07, -0.28, g, [-0.35, -0.9, 0.9]);
+
+    // Pre-allocated pooled world meshes (ZERO per-frame geometry/mesh allocation!)
+    const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+    this._beamCore = new THREE.Mesh(beamGeo, this._whiteCoreMat);
+    this._beamSheath = new THREE.Mesh(beamGeo, this._sheathMat);
+    this._chainBeams = [
+      new THREE.Mesh(beamGeo, this._chainMat),
+      new THREE.Mesh(beamGeo, this._chainMat),
+      new THREE.Mesh(beamGeo, this._chainMat),
+    ];
+    this._lanceCore = new THREE.Mesh(beamGeo, this._whiteCoreMat);
+    this._lanceAura = new THREE.Mesh(makeLanceAuraGeo(), this._lanceAuraMat);
+    this._impactFlare = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), this._sheathMat);
+    for (const m of [this._beamCore, this._beamSheath, ...this._chainBeams, this._lanceCore, this._lanceAura, this._impactFlare]) {
+      m.visible = false;
+      m.userData.noShadow = true;
+      m.frustumCulled = false;
+      this.ctx.scene.add(m);
+    }
+  }
+  _syncHeatColor() {
+    const bucket = this.lanceActive ? 3 : this.heat >= 0.7 ? 2 : this.heat >= 0.33 ? 1 : 0;
+    if (bucket === this._lastTint) return;
+    this._lastTint = bucket;
+    const ink = bucket >= 2 ? INK.FIRE : bucket === 1 ? INK.GOLD : INK.BOLT;
+    this._sheathMat.uniforms.uInk.value = ink;
+    this._chainMat.uniforms.uInk.value = bucket === 3 ? INK.GOLD : ink;
+    this._cellMat.uniforms.uInk.value = ink;
+  }
+  _coolScorchDecals(dt) {
+    for (let i = _scorchQ.length - 1; i >= 0; i--) {
+      const s = _scorchQ[i];
+      s.t -= dt;
+      if (s.t <= 0) {
+        this.ctx.effects.decal(s.pos, s.normal, INK.BLACK, s.size, 'splat');
+        _scorchQ.splice(i, 1);
+      }
+    }
+  }
+  _updatePrismaticChains(origin, radiusCap, dmgTick, doDmg) {
+    const enemies = this.ctx.enemies.enemies;
+    let found = 0;
+    _chainDists[0] = _chainDists[1] = _chainDists[2] = radiusCap * radiusCap;
+    _chainTargets[0] = _chainTargets[1] = _chainTargets[2] = null;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive || _primarySet.has(e)) continue;
+      const d2 = e.center.distanceToSquared(origin);
+      if (d2 >= radiusCap * radiusCap) continue;
+      if (d2 < _chainDists[0]) {
+        _chainDists[2] = _chainDists[1]; _chainTargets[2] = _chainTargets[1];
+        _chainDists[1] = _chainDists[0]; _chainTargets[1] = _chainTargets[0];
+        _chainDists[0] = d2; _chainTargets[0] = e;
+      } else if (d2 < _chainDists[1]) {
+        _chainDists[2] = _chainDists[1]; _chainTargets[2] = _chainTargets[1];
+        _chainDists[1] = d2; _chainTargets[1] = e;
+      } else if (d2 < _chainDists[2]) {
+        _chainDists[2] = d2; _chainTargets[2] = e;
+      }
+    }
+    const chainW = 0.022 + this.heat * 0.032;
+    for (let i = 0; i < 3; i++) {
+      const tg = _chainTargets[i];
+      if (!tg) { this._chainBeams[i].visible = false; continue; }
+      found++;
+      alignBeam(this._chainBeams[i], origin, tg.center, chainW);
+      if (doDmg) {
+        if (this.heat >= 0.72) tg.laserHotT = 1.0;
+        _lTmp.subVectors(tg.center, origin).normalize();
+        this.ctx.enemies.damage(tg, dmgTick, { point: tg.center.clone(), dir: _lTmp.clone(), part: 'torso', source: 'laser', crit: false, dot: true });
+        this.ctx.effects.strokeBurst(tg.center, this.heat >= 0.7 ? INK.FIRE : INK.BOLT, 3, 6, { life: 0.16, size: 0.024 });
+      }
+    }
+    this._lastChainCount = found;
+  }
+  _startSolarLance(ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.lanceActive = true;
+    this.lanceT = 1.5;
+    this.lanceCharge = 0;
+    this.lanceCd = ult ? 0.5 : 1.1;
+    if (!ult) { this.mana = Math.max(0, this.mana - 30); this.regenT = this.regenDelay + 0.5; }
+    this._chargeOrb.visible = false;
+    this._beamCore.visible = false;
+    this._beamSheath.visible = false;
+    audio.laserLance(P.eye);
+    audio.laserLoop(true);
+    this.firing = true;
+    ctx.input.haptic('crit');
+    ctx.effects.shakeAmt += 0.36;
+    P.kickFov(3.0);
+    this.recoil.kick(0, 0, 0.24);
+  }
+  _stepSolarLance(dt, ult) {
+    const ctx = this.ctx, P = ctx.player;
+    this.lanceT -= dt;
+    this.fovOffset = damp(this.fovOffset, 2.8, 12, dt);
+    this._syncHeatColor();
+    audio.laserRamp(1.4);
+    ctx.effects.shakeAmt = Math.max(ctx.effects.shakeAmt, 0.16);
+
+    const o = P.eye, d = P.forward;
+    const hitW = ctx.world.raycast(o, d, 95, SEE_THROUGH);
+    const maxD = hitW ? hitW.dist : 95;
+    this.muzzle.getWorldPosition(_lStart);
+    if (hitW) _lEnd.copy(hitW.point);
+    else _lEnd.copy(o).addScaledVector(d, 95);
+
+    const fade = clamp(this.lanceT / 0.22, 0.15, 1);
+    const pulse = 0.94 + Math.sin(this._phase * 72) * 0.1;
+    // Slight forward offset keeps the blazing beam completely clear of the camera near-plane
+    _lTmp.subVectors(_lEnd, _lStart).normalize();
+    _lStart.addScaledVector(_lTmp, 0.15);
+    alignBeam(this._lanceCore, _lStart, _lEnd, 0.16 * fade * pulse);
+    alignBeam(this._lanceAura, _lStart, _lEnd, 0.48 * fade * pulse);
+    this._flashG.visible = true;
+    this._flashG.rotation.z = this._phase * 26;
+    this._flashG.scale.setScalar(1.3 * fade * pulse);
+    if (hitW) {
+      this._impactFlare.position.copy(_lEnd);
+      this._impactFlare.scale.setScalar(2.1 * fade * pulse);
+      this._impactFlare.rotation.y += dt * 18;
+      this._impactFlare.visible = true;
+    } else this._impactFlare.visible = false;
+
+    this.lightT -= dt;
+    if (this.lightT <= 0) {
+      this.lightT = 0.06;
+      pulseMuzzleLight(ctx, _lStart, _solarColor, 5.5, 12, 0.075);
+    }
+    this.sparkT -= dt;
+    if (hitW && this.sparkT <= 0) {
+      this.sparkT = 0.04;
+      ctx.effects.strokeBurst(_lEnd, INK.FIRE, 8, 13, { life: 0.24, size: 0.042 });
+      ctx.spellfx && ctx.spellfx.smoke.spawn(_lEnd, { hot: 0.75, size: 0.26, rise: 3.0, life: 0.85 });
+    }
+    this.decalT -= dt;
+    if (hitW && this.decalT <= 0) {
+      this.decalT = 0.12;
+      ctx.effects.decal(hitW.point, hitW.normal, INK.ORANGE, 0.65, 'splat');
+      if (_scorchQ.length < 18) _scorchQ.push({ pos: hitW.point.clone(), normal: hitW.normal.clone(), t: 3.0, size: 0.68 });
+    }
+
+    // 2.5m-radius cylinder obliteration + heavy knockback every 0.1s!
+    this.tickT -= dt;
+    if (this.tickT <= 0) {
+      this.tickT = 0.1;
+      const r2 = 2.5 * 2.5;
+      _primarySet.clear();
+      for (let i = 0; i < ctx.enemies.enemies.length; i++) {
+        const e = ctx.enemies.enemies[i];
+        if (!e.alive) continue;
+        _lTmp.subVectors(e.center, o);
+        const along = _lTmp.dot(d);
+        if (along < -0.5 || along > maxD + 1.5) continue;
+        const proj = clamp(along, 0, maxD);
+        const dx = _lTmp.x - d.x * proj, dy = _lTmp.y - d.y * proj, dz = _lTmp.z - d.z * proj;
+        const perp2 = dx * dx + dy * dy + dz * dz;
+        if (perp2 > r2) continue;
+        _primarySet.add(e);
+        e.laserHotT = 1.4;
+        const crit = perp2 < 0.25 && Math.abs(e.center.y - (o.y + d.y * proj)) < 0.45;
+        ctx.enemies.damage(e, crit ? 115 : 68, { point: e.center.clone(), dir: d.clone(), part: crit ? 'head' : 'torso', source: 'laser', crit });
+        ctx.enemies.ignite(e, 3.2, 22);
+        // Heavy knockback on survivors
+        if (e.alive && !e.T.boss) {
+          e.body.vel.addScaledVector(d, 9.5);
+          e.body.vel.y = Math.max(e.body.vel.y, 4.2);
+          e.body.onGround = false;
+        }
+      }
+      if (_primarySet.size > 0) this._updatePrismaticChains(_lEnd, 10, 26, true);
+      else this._hideChains();
+    }
+    if (ult && this.ultCd <= 0) { this.ultCd = 0.4; spawnLaserVolley(ctx); }
+
+    if (this.lanceT <= 0) {
+      this.lanceActive = false;
+      this.fovOffset = 0;
+      this._lanceCore.visible = false;
+      this._lanceAura.visible = false;
+      this._impactFlare.visible = false;
+      this._flashG.visible = false;
+      this._hideChains();
+      this.firing = false;
+      audio.laserLoop(false);
+    }
   }
   update(dt, st) {
     const ctx = this.ctx, P = ctx.player, ult = ultOn(ctx);
-    this.fireCd = Math.max(0, this.fireCd - dt);
-    this.novaCd = Math.max(0, this.novaCd - dt);
+    this._phase += dt;
+    this.lanceCd = Math.max(0, this.lanceCd - dt);
     this.ultCd = Math.max(0, this.ultCd - dt);
-    if (this._flashT > 0) {
-      this._flashT = Math.max(0, this._flashT - dt);
-      if (this._flashG) this._flashG.visible = this._flashT > 0;
+    this._coolScorchDecals(dt);
+
+    if (this.lanceActive) {
+      this._stepSolarLance(dt, ult);
+      return;
     }
-    const t = performance.now() * 0.002;
-    this.shards.forEach((sh, i) => {
-      const a = t * (st.fire ? 4.5 : 1.6) + i * TAU / 3;
-      sh.position.set(Math.cos(a) * 0.12, Math.sin(a) * 0.12, -0.78 + Math.sin(t * 2 + i) * 0.03);
-      sh.rotation.y += dt * 4;
-    });
-    if (st.aim && !st.blockFire && this.novaCd <= 0 && (ult || this.mana >= 28)) {
-      this._castNova(ult);
+
+    // Alt-fire Solar Lance charging (hold Right-Click / LANCE button for 1.0s)
+    const wantCharge = st.aim && !st.blockFire && this.lanceCd <= 0 && (ult || this.mana >= 15);
+    if (wantCharge) {
+      this.lanceCharge = Math.min(1, this.lanceCharge + dt / 1.0);
+      this.fovOffset = damp(this.fovOffset, -2.0 * this.lanceCharge, 10, dt);
+      this._chargeOrb.visible = true;
+      this._chargeOrb.scale.setScalar(0.35 + this.lanceCharge * 1.45);
+      this._chargeOrb.rotation.y += dt * (8 + this.lanceCharge * 18);
+      this.chargeSndT -= dt;
+      if (this.chargeSndT <= 0) { this.chargeSndT = 0.1; audio.laserCharge(this.lanceCharge, P.eye); }
+      if (this.lanceCharge >= 1.0) { this._startSolarLance(ult); return; }
+    } else if (this.lanceCharge > 0) {
+      this.lanceCharge = Math.max(0, this.lanceCharge - dt * 2.5);
+      this._chargeOrb.visible = this.lanceCharge > 0.08;
+      this._chargeOrb.scale.setScalar(0.35 + this.lanceCharge * 1.45);
+      this.fovOffset = damp(this.fovOffset, 0, 10, dt);
+    } else {
+      this._chargeOrb.visible = false;
+      this.fovOffset = damp(this.fovOffset, 0, 10, dt);
     }
-    if (st.fire && !st.blockFire && this.fireCd <= 0 && (ult || this.mana >= this.minCost)) {
-      this._fireShard(ult);
-    } else if (!st.fire) {
+
+    const want = st.fire && !st.blockFire && (ult || this.mana > 0.5);
+    if (want) {
+      if (ult) this.mana = this.maxMana;
+      else { this.mana = Math.max(0, this.mana - this.drain * dt); this.regenT = this.regenDelay; }
+    } else {
+      this.heat = Math.max(0, this.heat - dt * 1.35);
+      this._lastTarget = null;
       if (ult) this.mana = this.maxMana; else this.regen(dt);
     }
-  }
-  _fireShard(ult) {
-    const ctx = this.ctx, P = ctx.player;
-    this.fireCd = ult ? 0.14 : 0.19;
-    if (!ult) { this.mana = Math.max(0, this.mana - this.minCost); this.regenT = this.regenDelay; }
-    else this.mana = this.maxMana;
-    audio.frostShot(P.eye);
-    this.recoil.kick(0, 0, 0.25);
-    const o = P.eye, d = P.forward.clone();
-    const hitW = ctx.world.raycast(o, d, 75, SEE_THROUGH);
-    const wallD = hitW ? hitW.dist : 75;
-    const he = ctx.enemies.raycast(o, d, wallD);
-    const endPt = he ? he.point.clone() : (hitW ? hitW.point.clone() : o.clone().addScaledVector(d, 75));
-    this.muzzle.getWorldPosition(_w);
-    if (this._flashG) {
-      this._flashG.visible = true;
-      this._flashG.rotation.z = rand(0, TAU);
-      this._flashG.scale.setScalar(rand(1.05, 1.45));
-      this._flashT = 0.045;
+    this._syncHeatColor();
+
+    if (want !== this.firing) {
+      this.firing = want;
+      audio.laserLoop(want);
+      if (!want) {
+        this._beamCore.visible = false;
+        this._beamSheath.visible = false;
+        this._impactFlare.visible = false;
+        this._flashG.visible = false;
+        this._hideChains();
+      }
     }
-    pulseMuzzleLight(ctx, _w, [0.42, 0.88, 1.0], 3.8, 8, 0.05);
-    ctx.effects.tracer(_w, endPt, INK.BOLT, 0.046, 0.14);
-    ctx.effects.strokeBurst(endPt, INK.BOLT, 8, 6, { life: 0.28, size: 0.032 });
-    if (he) {
-      const crit = he.part === 'head';
-      ctx.enemies.damage(he.enemy, crit ? 76 : 44, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'frost', crit });
-      ctx.enemies.chill(he.enemy, 2.5, 1);
-    } else if (hitW) {
-      ctx.effects.bulletImpact(hitW.point, hitW.normal, INK.BOLT);
+    if (!want) return;
+
+    audio.laserRamp(this.heat);
+    const o = P.eye, d = P.forward;
+    // Feature 1: Quantum Piercing — pass through up to 2 thin walls/cover pieces
+    const qHit = raycastQuantum(ctx.world, o, d, 95);
+    const maxD = qHit.endDist;
+    const hitW = qHit.wallHit;
+    if (hitW) { _lWallPt.copy(hitW.point); _lWallNrm.copy(hitW.normal); _lHitPt.copy(hitW.point); }
+    else _lHitPt.copy(o).addScaledVector(d, maxD);
+
+    // Collect ALL enemies along beam path (zero allocations via _piercePool!)
+    const hits = ctx.enemies.raycastAll(o, d, maxD, _piercePool);
+    const hasHit = hits.length > 0 || !!hitW;
+
+    this.muzzle.getWorldPosition(_lStart);
+    // Feature 2: Thermal Escalation widens beam from 0.05m -> 0.25m outer aura!
+    const flicker = 0.92 + Math.sin(this._phase * 64) * 0.14;
+    const coreW = (0.024 + this.heat * 0.096) * flicker;
+    const sheathW = (0.05 + this.heat * 0.20) * flicker;
+    alignBeam(this._beamCore, _lStart, _lHitPt, coreW);
+    alignBeam(this._beamSheath, _lStart, _lHitPt, sheathW);
+
+    this._flashG.visible = true;
+    this._flashG.rotation.z = this._phase * 20;
+    this._flashG.scale.setScalar(0.9 + this.heat * 0.65 + (flicker - 1) * 0.45);
+
+    const anchorPt = hits.length > 0 ? hits[0].point : _lHitPt;
+    if (hasHit) {
+      this._impactFlare.position.copy(anchorPt);
+      this._impactFlare.rotation.y += dt * 14;
+      this._impactFlare.scale.setScalar((0.75 + this.heat * 1.15) * flicker);
+      this._impactFlare.visible = true;
+    } else {
+      this._impactFlare.visible = false;
     }
-    const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, wallD) : null;
-    if (hp) ctx.hitPlayer(hp.player, 30, { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'frost', crit: hp.part === 'head' });
-    if (ult && this.ultCd <= 0) { this.ultCd = 0.55; spawnGlacialSpears(ctx); }
-    if (ctx.onShot) ctx.onShot(endPt);
-  }
-  _castNova(ult) {
-    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
-    this.novaCd = ult ? 1.8 : 4.5;
-    if (!ult) { this.mana = Math.max(0, this.mana - 28); this.regenT = this.regenDelay; }
-    audio.frostNova(P.center);
-    ctx.effects.shakeAmt += 0.4; ctx.input.haptic('parry');
-    const c = P.body.pos.clone().add(_w.set(0, 0.35, 0));
-    fx.ring(c, 12.5, 0.55);
-    fx.ring(P.center.clone(), 9.5, 0.4);
-    ctx.effects.strokeBurst(P.center, INK.BOLT, 34, 15, { life: 0.45, size: 0.045 });
-    for (const e of ctx.enemies.enemies) {
-      if (!e.alive || e.center.distanceTo(P.center) > 12) continue;
-      ctx.enemies.damage(e, 75, { point: e.center.clone(), dir: _w2.subVectors(e.center, P.center).normalize(), part: 'torso', source: 'frost', crit: false });
-      ctx.enemies.chill(e, 3.0, 3);
+
+    // Feature 3: Visual Prismatic Ricochet arcs snapped continuously from primary impact (zero-alloc)
+    _primarySet.clear();
+    for (let i = 0; i < hits.length; i++) _primarySet.add(hits[i].enemy);
+    const doTick = this.tickT - dt <= 0;
+    const baseTick = 14 * this.heatMul; // 1.0x -> 4.0x DPS!
+    if (hasHit) this._updatePrismaticChains(anchorPt, 10, Math.round(baseTick * 0.55), doTick);
+    else this._hideChains();
+
+    // Throttled point light (65ms) to keep mobile GPU load minimal
+    this.lightT -= dt;
+    if (this.lightT <= 0) {
+      this.lightT = 0.065;
+      pulseMuzzleLight(ctx, _lStart, this.heat >= 0.7 ? _hotColor : this.heat >= 0.33 ? _warmColor : _coolColor, 3.6 + this.heat * 1.8, 8.5, 0.075);
     }
-    // Persistent icy slow zone on the ground for 4 seconds
-    const zone = new THREE.Mesh(new THREE.RingGeometry(0.6, 8.8, 36), makeInkMaterial({ ink: INK.BOLT, fill: true, side: THREE.DoubleSide }));
-    zone.rotation.x = -Math.PI / 2; zone.position.copy(P.body.pos).setY(Math.max(0.08, P.body.pos.y + 0.08));
-    ctx.scene.add(zone);
-    let zt = 0, zTick = 0;
-    fx.add({
-      update: (dt) => {
-        zt += dt; zTick -= dt;
-        if (zTick <= 0) {
-          zTick = 0.45;
-          for (const e of ctx.enemies.enemies) {
-            if (e.alive && e.body.pos.distanceTo(zone.position) < 9.0) ctx.enemies.chill(e, 1.5, 1);
-          }
+
+    // Continuous molten impact sparks & cooling orange->black scorch decals
+    this.sparkT -= dt;
+    if (hasHit && this.sparkT <= 0) {
+      this.sparkT = 0.04;
+      ctx.effects.strokeBurst(anchorPt, this.heat >= 0.7 ? INK.FIRE : this.heat >= 0.33 ? INK.GOLD : INK.BOLT, 5, 9, { life: 0.22, size: 0.03 });
+    }
+    this.decalT -= dt;
+    if (hitW && this.decalT <= 0) {
+      this.decalT = 0.14;
+      ctx.effects.decal(_lWallPt, _lWallNrm, INK.ORANGE, 0.26 + this.heat * 0.14, 'splat');
+      if (_scorchQ.length < 18) _scorchQ.push({ pos: _lWallPt.clone(), normal: _lWallNrm.clone(), t: 3.0, size: 0.28 + this.heat * 0.14 });
+    }
+
+    // 10 damage ticks/s — 100% full piercing damage to EVERY enemy in line!
+    this.tickT -= dt;
+    if (this.tickT <= 0) {
+      this.tickT = 0.1;
+      if (hits.length > 0) {
+        const primary = hits[0].enemy;
+        // Ramp smoothly from 0 -> 1 (1x -> 4x DPS) over 1.5s continuous contact
+        this.heat = primary === this._lastTarget ? Math.min(1, this.heat + 0.1 / 1.5) : Math.min(1, Math.max(0.18, this.heat + 0.03));
+        this._lastTarget = primary;
+        const mul = this.heatMul;
+        for (let i = 0; i < hits.length; i++) {
+          const he = hits[i];
+          if (!he.enemy.alive) continue;
+          const crit = he.part === 'head';
+          const dmg = Math.round(14 * mul * (crit ? 2.0 : 1.0));
+          if (this.heat >= 0.72) he.enemy.laserHotT = 1.0; // Triggers 6m Plasma Detonation on kill!
+          ctx.enemies.damage(he.enemy, dmg, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'laser', crit, dot: this.heat > 0.2 && !crit && i > 0 });
         }
-        zone.scale.setScalar(1 - Math.max(0, (zt - 3.0)) * 0.65);
-        return zt < 4.0;
-      },
-      dispose: () => { ctx.scene.remove(zone); zone.geometry.dispose(); zone.material.dispose(); },
-    });
-    if (ctx.hud && ctx.hud.tip) ctx.hud.tip('<b>Glacial Spike Nova</b> · foes frozen!', 1.6);
+      } else {
+        this.heat = Math.max(0, this.heat - 0.08);
+        this._lastTarget = null;
+      }
+      const hp = ctx.raycastPlayers ? ctx.raycastPlayers(o, d, maxD) : null;
+      if (hp) ctx.hitPlayer(hp.player, Math.round((hp.part === 'head' ? 20 : 12) * this.heatMul), { point: hp.point.clone(), dir: d.clone(), part: hp.part, source: 'laser', crit: hp.part === 'head' });
+    }
+    if (ult && this.ultCd <= 0) { this.ultCd = 0.45; spawnLaserVolley(ctx); }
   }
+  stopCast() {
+    if (this.firing) { this.firing = false; audio.laserLoop(false); }
+    this.heat = 0; this.lanceCharge = 0; this.lanceActive = false; this.lanceT = 0; this.fovOffset = 0;
+    this._lastTarget = null;
+    this._hideBeams();
+  }
+  unequip() { this.stopCast(); super.unequip(); }
 }

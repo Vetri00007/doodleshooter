@@ -198,7 +198,7 @@ function applyTouchPreset(presetKey) {
   settings.smoothStrength = p.smoothStrength;
 }
 function applySettings() {
-  input.mouseSens = 0.0022 * settings.sens / 100; input.padSensX = 3.4 * settings.sens / 100; input.padSensY = 2.6 * settings.sens / 100; input.invertY = settings.invert;
+  input.mouseSens = 0.0024 * settings.sens / 100; input.padSensX = 3.4 * settings.sens / 100; input.padSensY = 2.6 * settings.sens / 100; input.invertY = settings.invert;
   input.haptics = !!settings.haptics;
   input.hapticStrength = clamp((settings.hapticStrength ?? 100) / 100, 0, 1);
   audio.setSfxVolume(clamp((settings.sfxVol ?? 72) / 100, 0, 1));
@@ -591,7 +591,7 @@ enemies.onKill = (e, info, over) => {
   if (info.source === 'flame') { label = 'Burnt to a crisp'; pts += 30; }
   if (info.source === 'storm') { label = 'Thunderstruck'; pts += 30; }
   if (info.source === 'void') { label = 'Annihilated'; pts += 40; }
-  if (info.source === 'frost') { label = 'Frozen solid'; pts += 35; }
+  if (info.source === 'laser') { label = 'Vaporized'; pts += 40; }
   if (info.source === 'quake') { label = 'Crushed!'; pts += 45; }
   if (info.source === 'glaive') { label = 'Ricochet kill'; pts += 40; }
   if (info.source === 'starbow') { label = 'Astral pierce'; pts += 60; }
@@ -680,7 +680,7 @@ function updateFocus(dt) {
 }
 
 // ---------------- free for all: spawning, death, scoring ----------------
-const HOW = { flame: "Dragon's Breath", storm: 'Storm Rod', void: 'Void Orb', katana: 'Runeblade', sniper: 'Heavy Crossbow', frost: 'Frost Lance', cleave: 'Void Slash', grenade: 'Fireball', deflect: 'their own arrow' };
+const HOW = { flame: "Dragon's Breath", storm: 'Storm Rod', void: 'Void Orb', katana: 'Runeblade', sniper: 'Heavy Crossbow', frost: 'Frost Sentinel', laser: 'Laser Gun', cleave: 'Void Slash', grenade: 'Fireball', deflect: 'their own arrow' };
 const howWord = (src) => HOW[src] || null;
 const spawnSpots = () => (level.arenaSpawns && level.arenaSpawns.length ? level.arenaSpawns : level.spawns);
 function arenaSpawn() {
@@ -1572,27 +1572,47 @@ function step(now) {
       ? (w.charging ? w.charge : 0)
       : w.kind === 'starbow'
         ? (w.charging ? clamp(w.charge || 0, 0, 1) : 0)
-        : w.kind === 'katana'
-          ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
-          : 0;
+        : w.kind === 'laser'
+          ? (w.lanceActive ? clamp(w.lanceT / 1.5, 0, 1) : clamp(w.lanceCharge || 0, 0, 1))
+          : w.kind === 'katana'
+            ? (w.charging ? Math.min(1, w.chargeT / (ctx.domain.active ? 1.5 : CLEAVE_CHARGE_SEC)) : 0)
+            : 0;
     let autoFireFire = false;
     if (settings.autoFire && mobile.enabled && st === 'play' && !game.menu && !game.wheelOpen && w.kind !== 'katana' && w.kind !== 'quake' && w.kind !== 'reaper' && !ctx.domain.cutscene && (!w.isSpell || w.isMag || w.mana >= w.minCost) && aimTarget) {
       autoFireFire = true;
     }
-    const radar = settings.showRadar !== false ? {
-      px: player.body.pos.x,
-      pz: player.body.pos.z,
-      yaw: player.yaw,
-      range: 46,
-      enemies: enemies.enemies.filter((e) => e.alive).map((e) => ({
-        x: e.body.pos.x,
-        z: e.body.pos.z,
-        boss: !!e.T.boss,
-        elite: e.type === 'paladin' || e.type === 'frostknight' || e.type === 'pyromancer' || e.type === 'assassin',
-      })),
-      pickups: pickups.map((p) => ({ x: p.mesh.position.x, z: p.mesh.position.z, kind: p.kind })),
-      domain: (ctx.domain.active || ctx.domain.cutscene) ? { x: ctx.domain.center.x, z: ctx.domain.center.z, r: ctx.domain.r, style: ctx.domain.style } : null,
-    } : null;
+    const nowMs = performance.now();
+    if (settings.showRadar !== false) {
+      if (!game._radarCache || nowMs - (game._radarAt || 0) >= 55) {
+        game._radarAt = nowMs;
+        const rEn = game._radarEnemies || (game._radarEnemies = []);
+        let ec = 0;
+        for (let i = 0; i < enemies.enemies.length; i++) {
+          const e = enemies.enemies[i];
+          if (!e.alive) continue;
+          let slot = rEn[ec];
+          if (!slot) { slot = { x: 0, z: 0, boss: false, elite: false }; rEn[ec] = slot; }
+          slot.x = e.body.pos.x; slot.z = e.body.pos.z; slot.boss = !!e.T.boss;
+          slot.elite = e.type === 'paladin' || e.type === 'frostknight' || e.type === 'pyromancer' || e.type === 'assassin';
+          ec++;
+        }
+        rEn.length = ec;
+        const rPk = game._radarPickups || (game._radarPickups = []);
+        let pc = 0;
+        for (let i = 0; i < pickups.length; i++) {
+          const p = pickups[i];
+          let slot = rPk[pc];
+          if (!slot) { slot = { x: 0, z: 0, kind: '' }; rPk[pc] = slot; }
+          slot.x = p.mesh.position.x; slot.z = p.mesh.position.z; slot.kind = p.kind;
+          pc++;
+        }
+        rPk.length = pc;
+        const rc = game._radarCache || (game._radarCache = { px: 0, pz: 0, yaw: 0, range: 46, enemies: rEn, pickups: rPk, domain: null });
+        rc.px = player.body.pos.x; rc.pz = player.body.pos.z; rc.yaw = player.yaw;
+        rc.domain = (ctx.domain.active || ctx.domain.cutscene) ? { x: ctx.domain.center.x, z: ctx.domain.center.z, r: ctx.domain.r, style: ctx.domain.style } : null;
+      }
+    }
+    const radar = settings.showRadar !== false ? game._radarCache : null;
     mobile.update(dt, {
       playing: st === 'play',
       menu: game.menu || game.wheelOpen,
