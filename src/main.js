@@ -1490,9 +1490,8 @@ function step(now) {
     if (castleT <= 0) {
       castleT = 0.25;
       const dmg = level.vox ? (level.vox.damagedCount || 0) : 0;
-      const pct = clamp(100 - (dmg / 1800) * 100, 0, 100);
+      const pct = clamp(100 - (dmg / 24000) * 100, 0, 100);
       hud.setCastleIntegrity(pct);
-      if (pct <= 0 && !online() && st === 'play') { game.castleFallen = true; game.state = 'dead'; showDead(); input.exitLock(); }
     }
     if (game.comboT > 0) { game.comboT -= sdt; if (game.comboT <= 0) { game.combo = 0; hud.setScore(game.score, 0); } }
     if (st === 'dying') {
