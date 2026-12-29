@@ -1,6 +1,6 @@
 // Offline-capable Service Worker for Kingdom of Dawn PWA.
 // Network-first for HTML/JS/CSS so updates ship right away; cache-first for heavy assets/vendor.
-const CACHE_NAME = 'kod-v13-assets';
+const CACHE_NAME = 'kod-v14-assets';
 const SHELL = [
   './',
   './index.html',
@@ -20,6 +20,11 @@ const SHELL = [
   './assets/icons/starbow.svg',
   './assets/icons/reaper.svg',
   './assets/icons/mortar.svg',
+  './assets/vfx/explosion.webp',
+  './assets/vfx/muzzle.webp',
+  './assets/vfx/smoke.webp',
+  './assets/vfx/shockwave.webp',
+  './assets/vfx/scorch.webp',
 ];
 
 self.addEventListener('install', (e) => {

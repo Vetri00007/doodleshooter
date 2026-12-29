@@ -232,44 +232,59 @@ export class Effects {
   drip(pos, amount = 1) {
     this._spawn('drop', pos, _v.set(rand(-0.3, 0.3), rand(-0.4, 0.2), rand(-0.3, 0.3)), { size: rand(0.025, 0.04) + 0.03 * amount, life: rand(1, 1.8), ink: INK.BLOOD, collide: 'decal', gravity: 28, decalSize: 5, shrink: false });
   }
-  // Grenade blast: a fat orange fireball of overlapping blobs, a thick ring of strokes thrown
-  // outward, embers rising, black smoke rolling up after it, and a scorched decal on whatever is below.
+  setRealVfx(rv) { this.realVfx = rv; }
+  impulse(pos, radius = 8, strength = 18) {
+    const rSq = radius * radius;
+    for (const d of this.debrisList) {
+      if (d.rest) {
+        if (d.mesh.position.distanceToSquared(pos) > rSq) continue;
+        d.rest = false;
+      }
+      _d.subVectors(d.mesh.position, pos);
+      const distSq = _d.lengthSq();
+      if (distSq > rSq || distSq < 1e-4) continue;
+      const dist = Math.sqrt(distSq);
+      const fall = 1 - dist / radius;
+      _d.divideScalar(dist);
+      d.vel.addScaledVector(_d, strength * fall * fall);
+      d.vel.y += strength * 0.48 * fall;
+      d.ang.x += rand(-8, 8) * fall; d.ang.y += rand(-8, 8) * fall; d.ang.z += rand(-8, 8) * fall;
+    }
+  }
+  // Grenade / missile blast: photographic fireball & billowing smoke plume (RealVFX) + sparks, soot & physical impulse
   boom(pos, radius = 5) {
     const k = radius / 5;
-    for (let i = 0; i < 4; i++) {
-      _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.4));
-      this._spawn('drop', pos, _v, { size: rand(0.85, 1.35) * k, life: rand(0.26, 0.4), ink: i === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -2.0, drag: 3.4, collide: null, grow: 1.9, shrink: true });
+    if (this.realVfx) {
+      this.realVfx.explosion(pos, radius, true);
+    } else {
+      for (let i = 0; i < 4; i++) {
+        _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.4));
+        this._spawn('drop', pos, _v, { size: rand(0.85, 1.35) * k, life: rand(0.26, 0.4), ink: i === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -2.0, drag: 3.4, collide: null, grow: 1.9, shrink: true });
+      }
     }
-    for (let i = 0; i < 18; i++) {
-      _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 7.5));
-      this._spawn('drop', pos, _v, { size: rand(0.45, 0.85) * k, life: rand(0.32, 0.56), ink: i % 5 === 0 ? INK.BLACK : i % 3 === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -2.8, drag: 4.2, collide: null, grow: 1.9, shrink: true });
-    }
+    this.impulse(pos, radius * 2.1, 16 * Math.min(1.6, k));
+    if (this.R && this.R.triggerShock) this.R.triggerShock(pos, Math.min(1.0, 0.55 * k));
     // hot sparks & rising embers
-    for (let i = 0; i < 20; i++) {
-      _v.set(rand(-1, 1), rand(0.2, 1.2), rand(-1, 1)).normalize().multiplyScalar(rand(5, 15) * k);
-      this._spawn('stroke', pos, _v, { size: rand(0.03, 0.06) * k, life: rand(0.5, 1.0), ink: i % 2 ? INK.FIRE : INK.GOLD, fill: true, gravity: -1.8, stretch: 0.045, drag: 2.4, collide: null });
+    for (let i = 0; i < 24; i++) {
+      _v.set(rand(-1, 1), rand(0.25, 1.25), rand(-1, 1)).normalize().multiplyScalar(rand(6, 17) * k);
+      this._spawn('stroke', pos, _v, { size: rand(0.025, 0.05) * k, life: rand(0.55, 1.1), ink: i % 2 ? INK.FIRE : INK.GOLD, fill: true, gravity: -1.4, stretch: 0.048, drag: 2.0, collide: null });
     }
-    // thick ink strokes flung outward, a few black ones for weight
-    for (let i = 0; i < 42; i++) {
-      _v.set(rand(-1, 1), rand(-0.15, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(14, 34) * k);
-      this._spawn('stroke', pos, _v, { size: rand(0.075, 0.16) * k, life: rand(0.28, 0.5), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.09, drag: 2.2, collide: null });
+    // high-velocity directional shrapnel streaks
+    for (let i = 0; i < 28; i++) {
+      _v.set(rand(-1, 1), rand(-0.1, 0.95), rand(-1, 1)).normalize().multiplyScalar(rand(16, 36) * k);
+      this._spawn('stroke', pos, _v, { size: rand(0.045, 0.095) * k, life: rand(0.24, 0.44), ink: i % 3 === 0 ? INK.BLACK : INK.ORANGE, gravity: 9, stretch: 0.09, drag: 2.2, collide: null });
     }
     // black soot that splatters onto whatever it lands on
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 14; i++) {
       _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(3, 10) * k);
-      this._spawn('drop', pos, _v, { size: rand(0.05, 0.12), life: rand(0.75, 1.4), ink: INK.BLACK, collide: 'decal', gravity: 16, decalSize: rand(3, 6.5) * k });
-    }
-    // a rising column of billowing dark soot smoke puffs
-    for (let i = 0; i < 12; i++) {
-      _v.set(rand(-1, 1), rand(0.8, 2.2), rand(-1, 1)).multiplyScalar(rand(1.2, 3.2));
-      this._spawn('drop', pos, _v, { size: rand(0.28, 0.52) * k, life: rand(1.0, 1.9), ink: i % 3 === 0 ? INK.SMOKE : INK.BLACK, fill: false, gravity: -2.4, drag: 2.2, collide: null, grow: 2.2, shrink: true });
+      this._spawn('drop', pos, _v, { size: rand(0.045, 0.1), life: rand(0.75, 1.35), ink: INK.BLACK, collide: 'decal', gravity: 16, decalSize: rand(3, 6.2) * k });
     }
     // hot flying shrapnel/rock embers bouncing off ground
     for (let i = 0; i < 10; i++) {
-      _v.set(rand(-1, 1), rand(0.45, 1.35), rand(-1, 1)).normalize().multiplyScalar(rand(8, 20) * k);
-      this._spawn('stroke', pos, _v, { size: rand(0.045, 0.09) * k, life: rand(0.65, 1.25), ink: i % 2 ? INK.FIRE : INK.BLACK, collide: 'decal', gravity: 24, stretch: 0.055, drag: 0.65, decalSize: rand(1.6, 3.2) * k });
+      _v.set(rand(-1, 1), rand(0.45, 1.35), rand(-1, 1)).normalize().multiplyScalar(rand(8, 22) * k);
+      this._spawn('stroke', pos, _v, { size: rand(0.04, 0.08) * k, life: rand(0.65, 1.25), ink: i % 2 ? INK.FIRE : INK.BLACK, collide: 'decal', gravity: 24, stretch: 0.055, drag: 0.65, decalSize: rand(1.6, 3.2) * k });
     }
-    this.flashLight(pos, [1.0, 0.56, 0.18], 18 * k, 5.2 * Math.min(1.8, k), 0.34);
+    this.flashLight(pos, [1.0, 0.56, 0.18], 20 * k, 5.8 * Math.min(1.8, k), 0.34);
     this.bloodPool(pos, radius * 0.85, INK.BLACK); this.shakeAmt = Math.min(1.8, this.shakeAmt + 0.78);
   }
   setRenderer(R) { this.R = R; }
@@ -280,13 +295,16 @@ export class Effects {
     const l = this.R.addLight({ pos: pos.clone().add(_v2.set(0, 0.6, 0)), color, radius, intensity, flicker: true });
     if (l) this._lights.push({ l, t: dur, max: dur, i0: intensity });
   }
-  // a lighter blast for chains of many: the fireball, a ring of strokes and a little smoke
+  // Lighter chained blast with photographic RealVFX fireball + sparks
   blast(pos, radius = 4) {
     const k = radius / 5;
-    for (let i = 0; i < 3; i++) { _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.4)); this._spawn('drop', pos, _v, { size: rand(0.75, 1.2) * k, life: rand(0.24, 0.38), ink: i ? INK.ORANGE : INK.FIRE, fill: true, gravity: -2, drag: 3.2, collide: null, grow: 1.85, shrink: true }); }
-    for (let i = 0; i < 8; i++) { _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 7.2)); this._spawn('drop', pos, _v, { size: rand(0.38, 0.72) * k, life: rand(0.28, 0.48), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, fill: true, gravity: -2.8, drag: 4, collide: null, grow: 1.8, shrink: true }); }
-    for (let i = 0; i < 14; i++) { _v.set(rand(-1, 1), rand(-0.1, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(14, 32) * k); this._spawn('stroke', pos, _v, { size: rand(0.08, 0.16) * k, life: rand(0.25, 0.45), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.09, drag: 2.2, collide: null }); }
-    for (let i = 0; i < 5; i++) { _v.set(rand(-1, 1), rand(0.8, 2.0), rand(-1, 1)).multiplyScalar(rand(1.2, 3.0)); this._spawn('drop', pos, _v, { size: rand(0.24, 0.46) * k, life: rand(0.85, 1.5), ink: INK.BLACK, fill: false, gravity: -2, drag: 2.4, collide: null, grow: 2.0, shrink: true }); }
+    if (this.realVfx) {
+      this.realVfx.explosion(pos, radius, false);
+    } else {
+      for (let i = 0; i < 3; i++) { _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.4)); this._spawn('drop', pos, _v, { size: rand(0.75, 1.2) * k, life: rand(0.24, 0.38), ink: i ? INK.ORANGE : INK.FIRE, fill: true, gravity: -2, drag: 3.2, collide: null, grow: 1.85, shrink: true }); }
+    }
+    this.impulse(pos, radius * 1.8, 12 * Math.min(1.4, k));
+    for (let i = 0; i < 12; i++) { _v.set(rand(-1, 1), rand(-0.1, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(14, 30) * k); this._spawn('stroke', pos, _v, { size: rand(0.05, 0.1) * k, life: rand(0.24, 0.42), ink: i % 3 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.085, drag: 2.2, collide: null }); }
   }
   fountain(pos, dir, dur = 0.8, ink = INK.BLOOD) { this._spawn('emitter', pos, dir, { life: dur, ink, rate: 40, size: 0.05 }); }
   // An arterial spurt that rides on a stump: it follows the object as the body falls or runs, sprays
@@ -394,14 +412,18 @@ export class Effects {
     for (let i = ds.length - 1; i >= 0; i--) {
       const d = ds[i]; const m = d.mesh;
       if (!d.rest) {
-        d.vel.y -= 20 * dt; _prev.copy(m.position); m.position.addScaledVector(d.vel, dt);
+        d.vel.y -= 20 * dt;
+        const drag = Math.max(0, 1 - 0.38 * dt);
+        d.vel.x *= drag; d.vel.z *= drag;
+        _prev.copy(m.position); m.position.addScaledVector(d.vel, dt);
         _d.subVectors(m.position, _prev); const len = _d.length();
         if (len > 1e-6) {
           _d.divideScalar(len); const hit = this.world.raycast(_prev, _d, len + d.radius);
           if (hit) {
             m.position.copy(hit.point).addScaledVector(hit.normal, d.radius);
             const vn = d.vel.dot(hit.normal);
-            if (vn < 0) { d.vel.addScaledVector(hit.normal, -1.35 * vn); d.vel.multiplyScalar(0.55); d.ang.multiplyScalar(0.5); }
+            const restit = d.blood ? 1.24 : 1.42;
+            if (vn < 0) { d.vel.addScaledVector(hit.normal, -restit * vn); d.vel.multiplyScalar(d.blood ? 0.52 : 0.62); d.ang.multiplyScalar(0.55); }
             d.bounces++;
             if (d.blood && d.bounces <= 4) this.splat(hit.point, hit.normal, INK.BLOOD, rand(0.45, 0.95), _d, 2);
             if (d.vel.length() < 1.0 && hit.normal.y > 0.5) { d.rest = true; d.vel.set(0, 0, 0); }

@@ -15,6 +15,7 @@ import { Net } from './net.js';
 import { HUD, CONTROLS_HTML } from './hud.js';
 import { audio } from './audio.js';
 import { SpellFX } from './spellfx.js';
+import { RealVFX } from './vfx_real.js';
 import { Domain, DOMAIN_STYLES } from './domain.js';
 import { spawnVoidOrb, spawnWave, spawnCleave } from './weapons.js';
 import { rand, choose, clamp, damp } from './util.js';
@@ -98,7 +99,11 @@ function wireVoxels() {
 const input = new Input(canvas);
 const hud = new HUD(document.getElementById('hud'));
 const effects = new Effects(R.scene, world);
-const ctx = { scene: R.scene, camera: R.camera, world, level, nav, input, hud, effects, audio, renderer: R };
+const realVfx = new RealVFX(R);
+effects.setRealVfx(realVfx);
+effects.setRenderer(R);
+R.setRealVfx(realVfx);
+const ctx = { scene: R.scene, camera: R.camera, world, level, nav, input, hud, effects, realVfx, audio, renderer: R };
 ctx.spellfx = new SpellFX(ctx);
 ctx.domain = new Domain(ctx);
 wireVoxels(); levelLights();
@@ -1402,7 +1407,7 @@ function resetGame() {
   // a new run gets a fresh castle if the last one was knocked about
   if (level.breakables.some((b) => !b.alive) || (level.vox && level.vox.everChanged)) setLevel(loadedKey, arenaLoaded, true);
   closeWeaponWheel();
-  enemies.clear(); effects.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); hud.cinema(false); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
+  enemies.clear(); effects.clear(); realVfx.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); hud.cinema(false); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
   player.maxHp = online() ? 110 : 120; player.regenDelay = online() ? 4 : 4.5; player.regenRate = online() ? 14 : 11;
   player.reset(level.playerStart); player.name = myName; player.lastHitBy = null; player.lastHit = null; enemies.mods.speed = 1; enemies.mods.damage = 1; hud.setModifier(''); hud.setBoss(null, null); game.boss = null; endFocus(); game.katanaStreak = 0; game.castleFallen = false; hud.setCastleIntegrity(100);
   game.score = 0; game.kills = 0; game.combo = 0; game.maxCombo = 0; game.wave = 0; game.intermission = 0; game.queue = []; game.time = 0; game.over = null; game.matchT = 0; hud.setScore(0, 0); hud.setTimer(''); hud.setPvpScore(null); hud.setWave(1, 0); hud.setBoard(null);
@@ -1542,11 +1547,11 @@ function step(now) {
     }
     if (ctx.domain.cutscene) {
       // the world holds its breath while the domain unfolds: only effects keep moving
-      effects.update(dt); ctx.spellfx.update(dt); netUpdate(dt);
+      effects.update(dt); realVfx.update(dt); ctx.spellfx.update(dt); netUpdate(dt);
     } else if (game.wheelOpen) {
-      enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); ctx.spellfx.update(sdt); netUpdate(dt);
+      enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); netUpdate(dt);
     } else {
-      player.update(sdt); enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(dt);
+      player.update(sdt); enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(dt);
     }
     if (st === 'play' && !online() && !ctx.domain.cutscene && !game.wheelOpen) updateWaves(sdt);
     if (online()) updateArenaPickups(dt);
@@ -1574,7 +1579,7 @@ function step(now) {
       else if (game.deathT > 1.7) { game.state = 'dead'; showDead(); input.exitLock(); }
     }
   } else {
-    game.time += dt; if (st === 'start' || st === 'dead' || st === 'lobby' || st === 'over') player.idleCam(game.time); effects.update(dt); ctx.spellfx.update(dt); if (net.active) netUpdate(dt);
+    game.time += dt; if (st === 'start' || st === 'dead' || st === 'lobby' || st === 'over') player.idleCam(game.time); effects.update(dt); realVfx.update(dt); ctx.spellfx.update(dt); if (net.active) netUpdate(dt);
     if (st === 'over') { game.overT += dt; if (net.isHost && game.overT > 8) { net.send('backtolobby', {}); toLobbyScreen(); } else if (!net.isHost && game.overT > 15) { toLobbyScreen(); } }
   }
   ctx.domain.update(dt);

@@ -706,6 +706,10 @@ export class JerichoMissile extends ExtraBase {
     warhead.lookAt(_w.copy(start).add(dir));
     ctx.scene.add(warhead);
     if (ctx.effects.flashLight) ctx.effects.flashLight(start, [1.0, 0.65, 0.25], 10, 4.2, 0.16);
+    if (ctx.realVfx) {
+      ctx.realVfx.flash(start, 1.45, 0.1, [3.0, 2.0, 0.9]);
+      ctx.realVfx.smokePlume(start, 1.25, 0.85, { vy: 1.5, shade: 0.45, a: 0.62 });
+    }
 
     const speed = salvo ? 32 : 34;
     const vel = dir.clone().multiplyScalar(speed);
@@ -717,6 +721,11 @@ export class JerichoMissile extends ExtraBase {
       audio.jerichoSplit(origin);
       ctx.effects.strokeBurst(origin, INK.GOLD, salvo ? 14 : 32, 13, { life: 0.38, size: 0.06 });
       if (ctx.effects.flashLight) ctx.effects.flashLight(origin, [1.0, 0.72, 0.3], 18, 5.2, 0.28);
+      if (ctx.realVfx) {
+        ctx.realVfx.flash(origin, salvo ? 2.4 : 4.2, 0.14, [3.2, 2.2, 1.0]);
+        ctx.realVfx.shockRing(origin, salvo ? 6.5 : 12.5, 0.5);
+        ctx.realVfx.smokePlume(origin, salvo ? 2.2 : 3.6, 1.4, { vy: 2.2, shade: 0.38, a: 0.72 });
+      }
       if (fx) {
         fx.ring(origin.clone(), salvo ? 5.0 : 9.5, 0.44);
         fx.smoke.burst(origin, salvo ? 5 : 11, { hot: 0.55, size: 0.34, rise: 1.8, life: 1.8, radius: 0.9 });

@@ -51,7 +51,7 @@ export function loadSoldier() {
       const L = new FBXLoader(), tl = new THREE.TextureLoader();
       const names = Object.keys(CLIP_FILES);
       const [mesh, alb, nrm, ...anims] = await Promise.all([
-        L.loadAsync(PACK + 'Untitled.fbx'), tl.loadAsync(BASE + 'tex/albedo_toon.jpg'), tl.loadAsync(BASE + 'tex/normal.png'),
+        L.loadAsync(PACK + 'Untitled.fbx'), tl.loadAsync(BASE + 'tex/albedo.jpg'), tl.loadAsync(BASE + 'tex/normal.png'),
         ...names.map((k) => L.loadAsync(PACK + encodeURIComponent(CLIP_FILES[k] + '.fbx'))),
       ]);
       alb.anisotropy = 4; nrm.anisotropy = 4;

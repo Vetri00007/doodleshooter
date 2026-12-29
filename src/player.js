@@ -403,10 +403,11 @@ export class Player {
     const b = this.body; if (!this.alive || this.dashLock) return;
     if (this.grapple.state !== 'idle') this.detachGrapple(false);
     this.flying = true; this.sliding = false; this.bank = 0; this.flyStall = 0;
-    if (b.onGround) { b.vel.y = Math.max(b.vel.y, 11); b.onGround = false; }
-    b.vel.addScaledVector(this.forward, 6);
-    audio.dash(); this.kickFov(6); this.ctx.input.rumble(0.4, 0.5, 120);
-    this.ctx.effects.strokeBurst(this.center.clone(), INK.CLOUD, 18, 7, { life: 0.4, size: 0.04 });
+    this._flyMvX = 0; this._flyMvY = 0; this._flyTurn = 0; this.flyAlt = b.pos.y;
+    if (b.onGround) { b.vel.y = Math.max(b.vel.y, 11.5); b.onGround = false; }
+    b.vel.addScaledVector(this.forward, 8.5);
+    audio.dash(); this.kickFov(4.5); this.ctx.input.rumble(0.32, 0.45, 110);
+    this.ctx.effects.strokeBurst(this.center.clone(), INK.CLOUD, 16, 7, { life: 0.36, size: 0.036 });
     if (!this._didFly) {
       this._didFly = true;
       const isTouch = this.ctx.input.deviceMode === 'touch';
@@ -415,70 +416,133 @@ export class Player {
         : '<b>Flying</b> · W thrust · Shift boost · S brake · Z folds wings', 2.8);
     }
   }
-  _endFlight() { this.flying = false; this.bank = 0; this.flyStall = 0; }
+  _endFlight() { this.flying = false; this.bank = 0; this.flyStall = 0; this._flyMvX = 0; this._flyMvY = 0; this._flyTurn = 0; }
   _fly(dt, mv) {
     const b = this.body, v = b.vel, h = this.forward, inp = this.ctx.input, ctx = this.ctx;
     if (this.grapple.state !== 'idle') { this._endFlight(); return; }
-    const boost = inp.down('sprint') && mv.y > 0.1;
-    // thrust along the heading, a little sideways and vertical control, and gravity
-    if (mv.y > 0) v.addScaledVector(h, mv.y * (boost ? 48 : 24) * dt);
-    if (boost && inp.deviceMode === 'touch') v.y += 4.2 * dt; // gentle lift assist on mobile boost
-    v.addScaledVector(this.right, mv.x * 9 * dt);
-    if (inp.down('jump')) v.y += 15 * dt; if (inp.down('crouch')) v.y -= 18 * dt;
-    v.y -= G * dt;
+    // Exponential smoothing on touch/keyboard steering inputs for silky flight curves
+    const smK = 1 - Math.exp(-9.5 * dt);
+    this._flyMvX = (this._flyMvX || 0) + (mv.x - (this._flyMvX || 0)) * smK;
+    this._flyMvY = (this._flyMvY || 0) + (mv.y - (this._flyMvY || 0)) * smK;
+    const fmx = this._flyMvX, fmy = this._flyMvY;
+
+    // Ground altitude probe for aerodynamic ground-effect cushion & smooth landing flare
+    const gBelow = ctx.world ? ctx.world.groundBelow(b.pos.x, b.pos.y + 1.5, b.pos.z, 25) : 0;
+    const alt = Math.max(0, b.pos.y - (gBelow > -5 ? gBelow : 0));
+    this.flyAlt = alt;
+    const geK = alt < 3.8 ? Math.pow(1 - alt / 3.8, 2) : 0; // 0..1 ground-effect cushion
+
+    const boost = inp.down('sprint') && fmy > 0.08;
+    const brake = fmy < -0.05;
+    // Smooth thrust along heading + gentle horizontal glide even without holding forward
+    const thrustAmt = fmy > 0 ? fmy * (boost ? 56 : 29) : (brake ? 0 : 10.5);
+    v.addScaledVector(h, thrustAmt * dt);
+    // Lateral strafing and smooth vertical hover/climb controls
+    v.addScaledVector(this.right, fmx * (boost ? 14 : 11) * dt);
+    if (inp.down('jump')) v.y += 19 * dt;
+    if (inp.down('crouch')) v.y -= (alt < 1.6 ? 8.5 : 17.5) * dt;
+    // Gravity tempered by smooth gentle hover assist when near-level / boosting
+    v.y -= G * (boost ? 0.88 : 0.96) * dt;
+
+    // Energy-conserving wing velocity alignment (turns smoothly toward heading, dives gain speed!)
     let s = v.length();
-    // the wing: velocity across the heading is turned into velocity along it (losing some on the way)
     const along = v.dot(h);
-    _v2.copy(h).multiplyScalar(along); _v3.subVectors(v, _v2);                     // _v3: the sideways slip
-    const grip = 1 - Math.exp(-0.13 * s * dt);
-    const slip = _v3.length() * grip; v.addScaledVector(_v3, -grip);
-    if (along > 0) v.addScaledVector(h, slip * 0.55);
-    // lift, square of the airspeed along the wing, at right angles to it in the vertical plane
-    if (along > 0) {
-      _v3.set(0, 1, 0).addScaledVector(h, -h.y); const ul = _v3.length();
-      if (ul > 1e-3) { _v3.divideScalar(ul); v.addScaledVector(_v3, Math.min(G * 1.25, 0.072 * along * along) * dt); }
+    _v2.copy(h).multiplyScalar(along);
+    _v3.subVectors(v, _v2); // cross-track slip velocity
+    const grip = 1 - Math.exp(-(0.11 + 0.055 * (s / 24)) * Math.max(s, 8) * dt);
+    const slip = _v3.length() * grip;
+    v.addScaledVector(_v3, -grip);
+    if (along > 0) v.addScaledVector(h, slip * 0.72); // high lift-to-drag retention in smooth turns
+
+    // Aerodynamic lift + ground-effect cushion (prevents harsh ground scraping!)
+    const effAlong = Math.max(0, along);
+    _v3.set(0, 1, 0).addScaledVector(h, -h.y);
+    const ul = _v3.length();
+    if (ul > 1e-3) {
+      _v3.divideScalar(ul);
+      const baseLift = 0.082 * effAlong * effAlong;
+      const geLift = geK * (0.48 * G + 6.5);
+      const hoverAssist = (boost || inp.down('jump')) ? 4.5 : (fmy >= -0.05 && effAlong > 12 ? 3.2 : 0);
+      v.addScaledVector(_v3, Math.min(G * (1.28 + geK * 0.28), baseLift + geLift + hoverAssist) * dt);
     }
-    // drag: quadratic, with air brakes on S
-    s = v.length(); const cd = 0.022 + (mv.y < 0 ? -mv.y * 0.06 : 0); v.multiplyScalar(Math.max(0, 1 - cd * s * dt));
-    // banking into turns, the stall warning, and the feel of speed
-    const turn = inp.look.x / Math.max(dt, 1e-3); this.bank = damp(this.bank || 0, clamp(-turn * 0.06 - mv.x * 0.12, -0.55, 0.55), 5, dt);
-    const stalled = along < 13 && !b.onGround; this.flyStall = damp(this.flyStall || 0, stalled ? 1 : 0, 3, dt);
-    if (stalled && Math.random() < dt * 2) { this.recoilPitch.kick(-0.6); }
-    if (boost && Math.random() < dt * 30) { _v2.copy(this.center).addScaledVector(h, -1.2); ctx.effects._spawn('drop', _v2, _v3.copy(h).multiplyScalar(-rand(6, 12)), { size: rand(0.03, 0.06), life: 0.35, ink: Math.random() < 0.5 ? INK.FIRE : INK.ARCANE, fill: true, gravity: 0, drag: 2, collide: null }); }
-    if (s > 15) for (const side of [-1, 1]) if (Math.random() < dt * 40) {
-      // wingtip vapour trails
-      _v2.copy(this.center).addScaledVector(this.right, side * 1.1).addScaledVector(h, -0.6); _v2.y += 0.1;
-      ctx.effects._spawn('drop', _v2, _v3.copy(v).multiplyScalar(0.15), { size: 0.035 + s * 0.0006, life: 0.5, ink: INK.CLOUD, fill: true, gravity: 0, drag: 3, collide: null });
+
+    // Soft automatic flare cushion when descending swiftly near ground
+    if (alt < 1.9 && v.y < -1.8 && !inp.down('crouch')) {
+      v.y = damp(v.y, -0.35, 6.0 * (0.4 + geK), dt);
     }
-    // the air rushing past: thin white streaks all around the view, more and longer the faster you go
-    if (s > 10) {
-      const k = Math.min(1, (s - 10) / 40), n = Math.floor(dt * (60 + 300 * k) + Math.random());
+
+    // Induced + parasitic quadratic drag (drops noticeably in ground effect)
+    s = v.length();
+    const cd = (0.0175 * (1 - geK * 0.28)) + (brake ? -fmy * 0.055 : 0);
+    v.multiplyScalar(Math.max(0, 1 - cd * s * dt));
+    // Soft vertical damping so altitude holds feel silky & never bob erratically
+    if (!inp.down('jump') && !inp.down('crouch') && Math.abs(h.y) < 0.22) {
+      v.y = damp(v.y, v.y * 0.2, 2.2, dt);
+    }
+
+    // Coordinated banked rolling into turns (spring-damped, zero jerky snaps)
+    const rawTurn = clamp(inp.look.x / Math.max(dt, 0.012), -6, 6);
+    this._flyTurn = damp(this._flyTurn || 0, rawTurn, 7.5, dt);
+    const targetBank = clamp(-this._flyTurn * 0.085 - fmx * 0.16, -0.62, 0.62);
+    this.bank = damp(this.bank || 0, targetBank, 6.2, dt);
+
+    // Gentle stall handling: soft nose-down recovery instead of jarring camera punch
+    const stalled = effAlong < 11.5 && !b.onGround && alt > 1.2;
+    this.flyStall = damp(this.flyStall || 0, stalled ? 1 : 0, 4.0, dt);
+    if (stalled && !inp.down('jump')) {
+      this.pitch = damp(this.pitch, Math.min(this.pitch, -0.22), 1.4, dt);
+      v.addScaledVector(h, 6.5 * dt);
+    }
+
+    // Photographic thruster & wingtip condensation trails
+    const rv = ctx.realVfx;
+    if (boost && Math.random() < dt * 26) {
+      _v2.copy(this.center).addScaledVector(h, -1.35);
+      if (rv) rv.flash(_v2, 0.55 + Math.random() * 0.35, 0.08, [2.2, 1.4, 0.7]);
+      ctx.effects._spawn('drop', _v2, _v3.copy(h).multiplyScalar(-rand(6, 11)), { size: rand(0.025, 0.05), life: 0.28, ink: Math.random() < 0.5 ? INK.FIRE : INK.ARCANE, fill: true, gravity: 0, drag: 2, collide: null });
+    }
+    if (s > 14) for (const side of [-1, 1]) if (Math.random() < dt * 36) {
+      _v2.copy(this.center).addScaledVector(this.right, side * 1.15).addScaledVector(h, -0.65); _v2.y += 0.08;
+      ctx.effects._spawn('drop', _v2, _v3.copy(v).multiplyScalar(0.12), { size: 0.028 + s * 0.00055, life: 0.48, ink: INK.CLOUD, fill: true, gravity: 0, drag: 2.8, collide: null });
+    }
+    // High-speed rushing airflow lines (kept clean & sleek)
+    if (s > 14) {
+      const k = Math.min(1, (s - 14) / 42), n = Math.floor(dt * (36 + 180 * k) + Math.random());
       _d.copy(v).divideScalar(s);
       for (let i = 0; i < n; i++) {
-        // (mostly white air, with thin black comic speed lines that read against the sky)
-        const ang = rand(0, Math.PI * 2), rad = rand(0.9, 4.5), dark = Math.random() < 0.35;
-        _v2.copy(this.eye).addScaledVector(_d, rand(3, 12)).addScaledVector(this.right, Math.cos(ang) * rad); _v2.y += Math.sin(ang) * rad;
-        ctx.effects._spawn('stroke', _v2, _v3.copy(_d).multiplyScalar(-s * rand(0.6, 1.2)), { size: dark ? rand(0.01, 0.02) : rand(0.018, 0.035), life: rand(0.2, 0.34), ink: dark ? INK.BLACK : INK.CLOUD, fill: !dark, gravity: 0, drag: 0, stretch: 0.05 + 0.08 * k, collide: null });
+        const ang = rand(0, Math.PI * 2), rad = rand(1.1, 4.8);
+        _v2.copy(this.eye).addScaledVector(_d, rand(3.5, 13)).addScaledVector(this.right, Math.cos(ang) * rad); _v2.y += Math.sin(ang) * rad;
+        ctx.effects._spawn('stroke', _v2, _v3.copy(_d).multiplyScalar(-s * rand(0.65, 1.15)), { size: rand(0.012, 0.024), life: rand(0.18, 0.30), ink: INK.CLOUD, fill: true, gravity: 0, drag: 0, stretch: 0.045 + 0.075 * k, collide: null });
       }
-      // and drifting motes of dust and petals the flight sweeps through
-      if (Math.random() < dt * 25 * k) { _v2.copy(this.eye).addScaledVector(_d, rand(4, 10)).add(_v3.set(rand(-4, 4), rand(-3, 3), rand(-4, 4))); ctx.effects._spawn('drop', _v2, _v3.set(rand(-0.5, 0.5), rand(-0.3, 0.3), rand(-0.5, 0.5)), { size: rand(0.02, 0.04), life: 1.2, ink: Math.random() < 0.7 ? INK.CLOUD : INK.PINK, fill: true, gravity: 0.3, drag: 1, collide: null }); }
     }
     this.windT = (this.windT || 0) - dt; if (this.windT <= 0) { this.windT = 0.14; audio.wind(Math.min(1, s / 55)); }
-    // buffeting: how hard the air is fighting you. It grows with the square of airspeed, with how hard
-    // the wing is turning you (the slip it bleeds off), with braking, and shudders in a stall; now and
-    // then a gust knocks the view
-    const q = Math.min(1, (s / 50) ** 2), turnLoad = Math.min(1, slip / Math.max(dt, 1e-3) * 0.03), brake = mv.y < 0 ? -mv.y * q : 0;
-    this.buffet = damp(this.buffet || 0, Math.min(1.6, q * 0.9 + turnLoad * 0.8 + brake * 0.6 + (boost ? 0.35 : 0) + this.flyStall * 0.7), 6, dt);
-    if (Math.random() < dt * (0.5 + 2.5 * q)) { const g = rand(0.3, 1) * (0.4 + q); this.recoilPitch.kick(rand(-1, 1) * g * 0.35); this.recoilYaw.kick(rand(-1, 1) * g * 0.2); if (q > 0.4) ctx.input.rumble(0.25 * g, 0.15 * g, 90); }
-    // slamming into a wall at speed hurts; smooth auto-landing when skimming ALT <= 0.45m or holding DOWN
-    if (b.hitWall && s > 26) { ctx.effects.shakeAmt += 0.8; this.takeDamage(Math.min(60, (s - 26) * 1.6), null); this.landDip.kick(-4); v.multiplyScalar(0.4); }
-    const lowSkim = b.pos.y <= 0.45 && (inp.down('crouch') || along < 12);
-    if (lowSkim || (b.onGround && Math.hypot(v.x, v.z) < 12)) {
+
+    // Smooth continuous aerodynamic swell (no random snapping recoilPitch/recoilYaw jerks!)
+    const q = Math.min(1, (s / 54) ** 2), turnLoad = Math.min(1, (slip / Math.max(dt, 1e-3)) * 0.02);
+    this.buffet = damp(this.buffet || 0, Math.min(0.65, q * 0.32 + turnLoad * 0.25 + (boost ? 0.16 : 0) + this.flyStall * 0.28), 6, dt);
+
+    // Wall glancing deflection vs hard slam
+    if (b.hitWall && s > 28) {
+      const wallDot = Math.abs(v.dot(b.wallNormal || _v2.set(0, 1, 0))) / Math.max(s, 1);
+      if (wallDot > 0.55) {
+        ctx.effects.shakeAmt += 0.55;
+        this.takeDamage(Math.min(48, (s - 28) * 1.4), null);
+        this.landDip.kick(-3);
+        v.multiplyScalar(0.5);
+      } else {
+        v.multiplyScalar(0.86); // gentle wall skim
+      }
+    }
+
+    // Seamless auto-land when intentionally descending close to ground or slowing below skim threshold
+    const lowSkim = alt <= 0.42 && (inp.down('crouch') || effAlong < 10.5);
+    if (lowSkim || (b.onGround && Math.hypot(v.x, v.z) < 11.0)) {
       this._endFlight();
-      this.landDip.kick(-3);
-      v.multiplyScalar(0.55);
-      audio.land(0.75);
-      ctx.effects.strokeBurst(b.pos.clone().add(_v2.set(0, 0.2, 0)), INK.CLOUD, 10, 4, { life: 0.35, size: 0.04 });
+      this.landDip.kick(-2.2);
+      v.multiplyScalar(0.62);
+      audio.land(0.65);
+      if (rv) rv.smokePlume(b.pos.clone().add(_v2.set(0, 0.2, 0)), 1.6, 0.65, { vy: 0.9, shade: 0.62, a: 0.45 });
+      ctx.effects.strokeBurst(b.pos.clone().add(_v2.set(0, 0.2, 0)), INK.CLOUD, 10, 4, { life: 0.32, size: 0.036 });
     }
   }
   _startSlide(hs) {
@@ -643,8 +707,8 @@ export class Player {
       if (!this.flying) this.buffet = damp(this.buffet, 0, 4, dt);
       const t = this._t || 0, a = this.buffet || 0;
       const n = (f1, p1, f2, p2, f3, p3) => Math.sin(t * f1 + p1) * 0.55 + Math.sin(t * f2 + p2) * 0.3 + Math.sin(t * f3 + p3) * 0.15;
-      bp = n(11.3, 0, 19.7, 1.7, 37.1, 4.2) * 0.018 * a; by = n(9.1, 2.3, 17.3, 0.4, 31.7, 5.1) * 0.013 * a; br = n(6.7, 1.1, 13.9, 3.3, 27.3, 0.7) * 0.032 * a;
-      bx = n(14.2, 0.9, 23.1, 2.8, 43.7, 1.4) * 0.045 * a; bv = n(12.6, 3.7, 21.4, 0.2, 39.9, 2.6) * 0.05 * a;
+      bp = n(7.1, 0, 12.7, 1.7, 23.1, 4.2) * 0.008 * a; by = n(5.9, 2.3, 11.3, 0.4, 19.7, 5.1) * 0.006 * a; br = n(4.7, 1.1, 9.9, 3.3, 17.3, 0.7) * 0.024 * a;
+      bx = n(8.2, 0.9, 14.1, 2.8, 25.7, 1.4) * 0.018 * a; bv = n(7.6, 3.7, 13.4, 0.2, 22.9, 2.6) * 0.022 * a;
     }
     if (this.grappleStrikeT > 0) this.grappleStrikeT = Math.max(0, this.grappleStrikeT - dt);
     cam.position.copy(this.eye).addScaledVector(this.right, bobX + bx + (Math.random() - 0.5) * shk * 0.07); cam.position.y += bv + (Math.random() - 0.5) * shk * 0.07;

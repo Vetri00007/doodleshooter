@@ -4,23 +4,25 @@
 // upturned multi-tiered pagoda roofs), 160-instance dual-layer Cleave & Dismantle slash storm, and 0.15s ticks.
 // Also preserves Infinite Void and Solar Citadel aspects, Kill-to-Extend (+2s), and early Collapse blast.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeInkMaterial, makeFlameMaterial, INK } from './render.js';
 import { getTextures } from './textures.js';
 import { buildHumanoid } from './enemies.js';
-import { buildSharedMissileMesh } from './weapons_extra.js';
 import { rand, clamp } from './util.js';
 import { audio } from './audio.js';
 
 export const DOMAIN_R = 35, DOMAIN_TIME = 30, DOMAIN_MAX_TIME = 42, DOMAIN_COOLDOWN = 40;
 export const DOMAIN_STYLES = {
-  shrine: { name: 'Malevolent Shrine', sub: 'Fukuma Mizushi · Cleave & Missile Rain', theme: 0, duration: 10, maxTime: 18, slow: 0.65, critMul: 1.0, moteInk: INK.RED, ringInk: INK.RED, casterInk: INK.RED },
+  shrine: { name: 'Malevolent Shrine', sub: 'Fukuma Mizushi · Cleave & Missile Deluge', theme: 0, duration: 10, maxTime: 18, slow: 0.65, critMul: 1.0, moteInk: INK.RED, ringInk: INK.RED, casterInk: INK.RED },
   void: { name: 'Infinite Void', sub: 'Time Freeze · Crit Surge', theme: 1, duration: 30, maxTime: 42, slow: 0.22, critMul: 1.45, moteInk: INK.BOLT, ringInk: INK.ARCANE, casterInk: INK.ARCANE },
   solar: { name: 'Solar Citadel', sub: 'Regen · Fast Castle Repair', theme: 2, duration: 30, maxTime: 42, slow: 0.5, critMul: 1.1, moteInk: INK.GOLD, ringInk: INK.GOLD, casterInk: INK.GOLD },
 };
 const CUT = 2.6;                        // fast cinematic Enmaten seal + Shrine rise sequence
 const OPEN_AT = 0.8, OPEN_DUR = 1.0;    // Stage 1 (0-0.8s) seal -> Stage 2 (0.8-1.8s) Shrine rises & 35m expands
-const SLASH_COUNT = 180;
-const RAIN_POOL = 20;
+const SLASH_COUNT = 160;
+export const RAIN_INST = 1000;
+const RAIN_BATCH = 18;
+const SCAR_INST = 420;
 
 // Deterministic boustrophedon (lawnmower) sweep covering the 35m Domain circle inch by inch
 export function buildRainGrid(maxR = DOMAIN_R - 2.5, step = 4.6) {
@@ -38,10 +40,32 @@ export function buildRainGrid(maxR = DOMAIN_R - 2.5, step = 4.6) {
   }
   return pts;
 }
-const RAIN_GRID = buildRainGrid(DOMAIN_R - 2.5, 4.6);
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const RAIN_GRID = buildRainGrid(DOMAIN_R - 2.5, 2.2);
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _negY = new THREE.Vector3(0, -1, 0);
 const _dummy = new THREE.Object3D();
+const _qDir = new THREE.Quaternion();
+const _sc = new THREE.Vector3();
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - Math.pow(1 - t, 3);
+
+function buildMissileBodyGeo() {
+  const parts = [];
+  const cyl = new THREE.CylinderGeometry(0.11, 0.13, 1.35, 6);
+  cyl.translate(0, 0, 0);
+  parts.push(cyl.toNonIndexed());
+  const nose = new THREE.ConeGeometry(0.11, 0.56, 6);
+  nose.translate(0, 0.95, 0);
+  parts.push(nose.toNonIndexed());
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.BoxGeometry(0.03, 0.36, 0.28);
+    fin.rotateY((i * Math.PI) / 2);
+    fin.translate(0, -0.52, 0);
+    parts.push(fin.toNonIndexed());
+  }
+  for (const p of parts) { p.deleteAttribute('uv'); }
+  const merged = mergeGeometries(parts, false);
+  merged.computeVertexNormals();
+  return merged;
+}
 
 function crescentGeo(w, h) {
   const s = new THREE.Shape();
@@ -81,102 +105,209 @@ export class Domain {
     this._rainT = 0;
     this._rainIdx = 0;
     this._rainHits = 0;
+    this._scarIdx = 0;
+    this._activeMissiles = 0;
     this._buildShrine();
     this._initSlashPool(SLASH_COUNT);
-    this._initRainPool(RAIN_POOL);
+    this._initRainPool(RAIN_INST);
   }
   _initRainPool(count) {
-    this._rainPool = Array.from({ length: count }, () => {
-      const mesh = buildSharedMissileMesh(false, true);
-      mesh.scale.setScalar(1.35);
-      mesh.visible = false;
-      this.ctx.scene.add(mesh);
-      return { mesh, active: false, start: new THREE.Vector3(), target: new THREE.Vector3(), t: 0, dur: 0.72, trailT: 0 };
-    });
+    const bodyGeo = buildMissileBodyGeo();
+    const bodyMat = makeInkMaterial({ ink: INK.STEEL, noTex: true });
+    this._rainBodyMesh = new THREE.InstancedMesh(bodyGeo, bodyMat, count);
+    this._rainBodyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._rainBodyMesh.frustumCulled = false;
+    this._rainBodyMesh.userData.noShadow = true;
+    this._rainBodyMesh.visible = false;
+    this._rainBodyMesh.count = 0;
+    this.ctx.scene.add(this._rainBodyMesh);
+
+    const trailGeo = new THREE.CylinderGeometry(0.035, 0.24, 1.0, 5, 1, true);
+    trailGeo.translate(0, -0.5, 0);
+    const trailMat = makeInkMaterial({ ink: INK.FIRE, fill: true, side: THREE.DoubleSide });
+    this._rainTrailMesh = new THREE.InstancedMesh(trailGeo, trailMat, count);
+    this._rainTrailMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+    this._rainTrailMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._rainTrailMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this._rainTrailMesh.frustumCulled = false;
+    this._rainTrailMesh.userData.noShadow = true;
+    this._rainTrailMesh.visible = false;
+    this._rainTrailMesh.count = 0;
+    this.ctx.scene.add(this._rainTrailMesh);
+
+    // Pooled persistent ground crater/scorch scars
+    const scarGeo = new THREE.CircleGeometry(1.0, 10);
+    scarGeo.rotateX(-Math.PI / 2);
+    const scarMat = makeInkMaterial({ ink: INK.BLACK, fill: true, side: THREE.DoubleSide });
+    this._scarMesh = new THREE.InstancedMesh(scarGeo, scarMat, SCAR_INST);
+    this._scarMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._scarMesh.frustumCulled = false;
+    this._scarMesh.userData.noShadow = true;
+    this._scarMesh.visible = false;
+    this._scarMesh.count = 0;
+    this.ctx.scene.add(this._scarMesh);
+
+    this._rainPool = Array.from({ length: count }, () => ({
+      active: false, sx: 0, sy: 0, sz: 0, tx: 0, ty: 0, tz: 0,
+      t: 0, dur: 0.65, scale: 1.0, trailLen: 14, colInk: INK.FIRE, airburst: false, outer: false,
+    }));
+    this._rainFree = 0;
   }
   _clearRain() {
     if (!this._rainPool) return;
-    for (const r of this._rainPool) { r.active = false; r.mesh.visible = false; }
+    for (const r of this._rainPool) r.active = false;
     this._rainT = 0;
+    this._activeMissiles = 0;
+    this._scarIdx = 0;
+    if (this._rainBodyMesh) { this._rainBodyMesh.count = 0; this._rainBodyMesh.visible = false; }
+    if (this._rainTrailMesh) { this._rainTrailMesh.count = 0; this._rainTrailMesh.visible = false; }
+    if (this._scarMesh) { this._scarMesh.count = 0; this._scarMesh.visible = false; }
   }
-  _launchRainMissile() {
+  _stampScar(x, y, z, r) {
+    if (!this._scarMesh) return;
+    const i = this._scarIdx % SCAR_INST;
+    this._scarIdx++;
+    _dummy.position.set(x, y + 0.055, z);
+    _dummy.rotation.set(0, rand(0, Math.PI * 2), 0);
+    _dummy.scale.set(r, 1, r * rand(0.82, 1.18));
+    _dummy.updateMatrix();
+    this._scarMesh.setMatrixAt(i, _dummy.matrix);
+    this._scarMesh.count = Math.min(SCAR_INST, this._scarIdx);
+    this._scarMesh.visible = true;
+    this._scarMesh.instanceMatrix.needsUpdate = true;
+  }
+  _launchRainMissile(outer = false) {
     if (!this._rainPool || !RAIN_GRID.length) return;
-    const slot = this._rainPool.find((r) => !r.active);
-    if (!slot) return;
-    let gx = 0, gz = 0, wx = 0, wz = 0;
-    const camP = this.ctx.camera ? this.ctx.camera.position : this.center;
-    for (let tries = 0; tries < 6; tries++) {
-      [gx, gz] = RAIN_GRID[this._rainIdx % RAIN_GRID.length];
-      this._rainIdx++;
-      const cosY = Math.cos(this._shrineYaw), sinY = Math.sin(this._shrineYaw);
-      wx = this.center.x + gx * cosY - gz * sinY;
-      wz = this.center.z + gx * sinY + gz * cosY;
-      const dx = wx - camP.x, dz = wz - camP.z;
-      if (dx * dx + dz * dz >= 20.25) break;
+    let slot = null;
+    for (let k = 0; k < 24; k++) {
+      const idx = (this._rainFree + k) % this._rainPool.length;
+      if (!this._rainPool[idx].active) { slot = this._rainPool[idx]; this._rainFree = (idx + 1) % this._rainPool.length; break; }
     }
-    const gy = this.ctx.world ? this.ctx.world.groundBelow(wx, this.center.y + 18, wz, 50) : this.center.y;
-    slot.target.set(wx, gy < -4 ? this.center.y : gy + 0.25, wz);
-    slot.start.set(wx + rand(-4.5, 4.5), slot.target.y + 42, wz + rand(-4.5, 4.5));
+    if (!slot) return;
+    const camP = this.ctx.camera ? this.ctx.camera.position : this.center;
+    let wx = this.center.x, wz = this.center.z;
+    if (outer) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = DOMAIN_R + rand(1.0, 22.0);
+      wx = this.center.x + Math.cos(a) * rad;
+      wz = this.center.z + Math.sin(a) * rad;
+    } else {
+      const cosY = Math.cos(this._shrineYaw), sinY = Math.sin(this._shrineYaw);
+      for (let tries = 0; tries < 8; tries++) {
+        const [gx, gz] = RAIN_GRID[this._rainIdx % RAIN_GRID.length];
+        this._rainIdx++;
+        const jx = gx + rand(-0.9, 0.9), jz = gz + rand(-0.9, 0.9);
+        wx = this.center.x + jx * cosY - jz * sinY;
+        wz = this.center.z + jx * sinY + jz * cosY;
+        const dx = wx - camP.x, dz = wz - camP.z;
+        if (dx * dx + dz * dz >= 23.04) break;
+      }
+    }
+    const gy = outer ? this.center.y : (this.ctx.world ? this.ctx.world.groundBelow(wx, this.center.y + 18, wz, 50) : this.center.y);
+    slot.tx = wx; slot.ty = gy < -4 ? this.center.y : gy + 0.18; slot.tz = wz;
+    const slant = rand(8.0, 22.0);
+    slot.sx = wx + Math.cos(this._shrineYaw + 0.45) * slant + rand(-6, 6);
+    slot.sy = slot.ty + rand(52, 88);
+    slot.sz = wz + Math.sin(this._shrineYaw + 0.45) * slant + rand(-6, 6);
     slot.t = 0;
-    slot.dur = 0.56;
-    slot.trailT = 0;
+    slot.dur = rand(0.55, 1.05);
+    slot.scale = outer ? rand(1.1, 1.8) : rand(0.92, 1.62);
+    slot.trailLen = rand(12.0, 26.0);
+    slot.colInk = Math.random() < 0.45 ? INK.FIRE : Math.random() < 0.72 ? INK.ORANGE : INK.RED;
+    slot.airburst = Math.random() < 0.16;
+    slot.outer = outer;
     slot.active = true;
-    slot.mesh.position.copy(slot.start);
-    slot.mesh.lookAt(slot.target);
-    slot.mesh.visible = true;
   }
   _updateRain(dt) {
     if (!this._rainPool) return;
-    const ctx = this.ctx, fx = ctx.spellfx, P = ctx.player;
+    const ctx = this.ctx, fx = ctx.spellfx, rv = ctx.realVfx, P = ctx.player;
     if (this.state === 'active' && !this.remote) {
       if (P) P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 2.0);
       this._rainT -= dt;
       if (this._rainT <= 0) {
-        this._rainT = 0.085;
-        this._launchRainMissile();
-        this._launchRainMissile();
+        this._rainT = 0.05;
+        for (let b = 0; b < RAIN_BATCH; b++) this._launchRainMissile(b >= RAIN_BATCH - 5);
       }
     }
-    for (const r of this._rainPool) {
+    let instN = 0;
+    const tc = this._rainTrailMesh.instanceColor.array;
+    const pool = this._rainPool;
+    for (let i = 0; i < pool.length; i++) {
+      const r = pool[i];
       if (!r.active) continue;
       r.t += dt;
       const k = clamp(r.t / r.dur, 0, 1);
-      r.mesh.position.lerpVectors(r.start, r.target, k * k);
-      if (r.mesh.userData.exhaust) r.mesh.userData.exhaust.scale.setScalar(0.9 + Math.random() * 0.6);
-      r.trailT -= dt;
-      if (r.trailT <= 0) {
-        r.trailT = 0.045;
-        ctx.effects._spawn('drop', r.mesh.position, _v2.set(rand(-0.5, 0.5), rand(0.4, 1.2), rand(-0.5, 0.5)), {
-          size: 0.14, life: 0.45, ink: Math.random() < 0.5 ? INK.FIRE : INK.RED, fill: true, gravity: -0.6, drag: 1.5, collide: null, grow: 1.9, shrink: true,
-        });
+      const ek = k * k;
+      const px = r.sx + (r.tx - r.sx) * ek;
+      const py = r.sy + (r.ty - r.sy) * ek;
+      const pz = r.sz + (r.tz - r.sz) * ek;
+
+      if (r.airburst && k > 0.35) {
+        r.airburst = false;
+        if (rv) rv.flash({ x: px, y: py, z: pz }, 2.2, 0.1, [2.8, 1.6, 0.65]);
       }
+
       if (k >= 1) {
         r.active = false;
-        r.mesh.visible = false;
         this._rainHits++;
-        const p = r.target;
-        const heavy = this._rainHits % 4 === 0;
-        if (heavy && ctx.effects.boom) ctx.effects.boom(p, 4.4);
-        else ctx.effects.blast(p, 3.6);
-        if (heavy) audio.jerichoBlast ? audio.jerichoBlast(p) : audio.explosion(p);
-        else if (this._rainHits % 2 === 0) audio.explosion(p);
-        if (fx) {
-          fx.ring(p.clone(), heavy ? 7.2 : 4.8, heavy ? 0.45 : 0.3);
-          if (heavy) fx.smoke.burst(p, 5, { hot: 0.7, size: 0.36, rise: 3.4, life: 1.2, radius: 1.2 });
+        if (!r.outer) this._stampScar(r.tx, r.ty, r.tz, rand(0.9, 1.9));
+        _v.set(r.tx, r.ty, r.tz);
+        const hero = this._rainHits % 10 === 0;
+        if (hero && !r.outer) {
+          if (ctx.effects.boom) ctx.effects.boom(_v, 4.8);
+          if (fx) fx.ring(_v.clone(), 8.4, 0.48);
+          if (audio.jerichoBlast) audio.jerichoBlast(_v); else audio.explosion(_v);
+          ctx.effects.shakeAmt = Math.min(1.0, ctx.effects.shakeAmt + 0.24);
+        } else if (rv) {
+          rv.miniBlast(_v, r.outer ? 1.45 : rand(0.85, 1.35), this._rainHits % 5 === 0);
+          if (this._rainHits % 6 === 0 && !r.outer) audio.explosion(_v);
+        } else if (this._rainHits % 6 === 0) {
+          ctx.effects.blast(_v, 3.6);
         }
-        if (ctx.effects.flashLight && this._rainHits % 2 === 0) {
-          ctx.effects.flashLight(p, [1.0, 0.36, 0.14], heavy ? 20 : 12, heavy ? 5.2 : 3.2, 0.24);
+        if (ctx.effects.flashLight && this._rainHits % 8 === 0 && !r.outer) {
+          ctx.effects.flashLight(_v, [1.0, 0.38, 0.14], 20, 4.8, 0.22);
         }
-        ctx.effects.decal(p, _up, INK.BLACK, rand(1.1, 1.85), 'splat');
-        if (ctx.destroy && ctx.level && ctx.level.vox && this._rainHits % 2 === 0) {
-          ctx.destroy(p.clone(), 1.55, { push: 13, debris: 0.28, maxDebris: 12, chunky: false, hot: 0.65, quiet: true });
+        if (!r.outer && this._rainHits % 4 === 0) {
+          if (ctx.destroy && ctx.level && ctx.level.vox && this._rainHits % 8 === 0) {
+            ctx.destroy(_v.clone(), 1.55, { push: 14, debris: 0.22, maxDebris: 10, chunky: false, hot: 0.65, quiet: true });
+          }
+          if (ctx.blastBreakables) ctx.blastBreakables(_v, 4.8);
+          if (ctx.enemies) ctx.enemies.blastEnemies(_v, 6.2, hero ? 280 : 185, null, 'jericho');
         }
-        if (ctx.blastBreakables) ctx.blastBreakables(p, 4.6);
-        if (ctx.enemies) {
-          ctx.enemies.blastEnemies(p, 5.8, heavy ? 260 : 190, null, 'jericho');
-        }
-        ctx.effects.shakeAmt = Math.min(0.9, ctx.effects.shakeAmt + (heavy ? 0.2 : 0.08));
+        continue;
       }
+
+      // Compute missile orientation along descent vector (nose points toward target)
+      _v.set(r.tx - r.sx, r.ty - r.sy, r.tz - r.sz).normalize();
+      _qDir.setFromUnitVectors(_up, _v);
+      _dummy.position.set(px, py, pz);
+      _dummy.quaternion.copy(_qDir);
+      _dummy.scale.setScalar(r.scale);
+      _dummy.updateMatrix();
+      this._rainBodyMesh.setMatrixAt(instN, _dummy.matrix);
+
+      // Trail cone extends opposite missile direction from tail
+      _v2.set(px - _v.x * 0.65 * r.scale, py - _v.y * 0.65 * r.scale, pz - _v.z * 0.65 * r.scale);
+      const tLen = r.trailLen * (0.65 + 0.55 * k);
+      _dummy.position.copy(_v2);
+      _dummy.scale.set(r.scale * (0.85 + 0.35 * Math.sin(this._rainHits + i)), tLen, r.scale);
+      _dummy.updateMatrix();
+      this._rainTrailMesh.setMatrixAt(instN, _dummy.matrix);
+      tc[instN * 3] = r.colInk;
+      tc[instN * 3 + 1] = 1;
+      tc[instN * 3 + 2] = 0;
+      instN++;
+    }
+    this._activeMissiles = instN;
+    this._rainBodyMesh.count = instN;
+    this._rainTrailMesh.count = instN;
+    const vis = instN > 0;
+    this._rainBodyMesh.visible = vis;
+    this._rainTrailMesh.visible = vis;
+    if (vis) {
+      this._rainBodyMesh.instanceMatrix.needsUpdate = true;
+      this._rainTrailMesh.instanceMatrix.needsUpdate = true;
+      this._rainTrailMesh.instanceColor.needsUpdate = true;
     }
   }
   get meta() { return DOMAIN_STYLES[this.style] || DOMAIN_STYLES.shrine; }
@@ -363,11 +494,11 @@ export class Domain {
   }
 
   _initSlashPool(count) {
-    // Exact anime 3-layer razor-thin Cleave & Dismantle ribbons: blazing white-hot core + vivid crimson edge + crisp black outline
-    const whiteGeo = crescentGeo(6.8, 0.09);
-    const coreGeo = crescentGeo(7.3, 0.21);
-    const outGeo = crescentGeo(7.9, 0.36);
-    const whiteMat = makeInkMaterial({ ink: INK.BOLT, fill: true, side: THREE.DoubleSide });
+    // Sleek anime 3-layer razor-thin Cleave & Dismantle arcs (crimson + white core + slim dark rim)
+    const whiteGeo = crescentGeo(6.4, 0.055);
+    const coreGeo = crescentGeo(6.8, 0.11);
+    const outGeo = crescentGeo(7.2, 0.165);
+    const whiteMat = makeInkMaterial({ ink: INK.CLOUD, fill: true, side: THREE.DoubleSide });
     const coreMat = makeInkMaterial({ ink: INK.RED, fill: true, side: THREE.DoubleSide });
     const outMat = makeInkMaterial({ ink: INK.BLACK, fill: true, side: THREE.DoubleSide });
 
@@ -405,18 +536,18 @@ export class Domain {
         for (let tries = 0; tries < 6; tries++) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.sqrt(Math.random()) * rad;
-          s.pos.set(cx + Math.cos(a) * d, cy + 0.5 + Math.random() * 9.0, cz + Math.sin(a) * d);
-          if (s.pos.distanceToSquared(camP) >= 50.0) break;
+          s.pos.set(cx + Math.cos(a) * d, cy + 0.7 + Math.random() * 10.0, cz + Math.sin(a) * d);
+          if (s.pos.distanceToSquared(camP) >= 108.0) break;
         }
         // Tight anime diagonal/horizontal/vertical crisscross slashes
         const snap = Math.random() < 0.5;
         s.rot.set(snap ? 0 : (Math.random() - 0.5) * Math.PI, Math.random() * Math.PI * 2, snap ? (Math.floor(Math.random() * 4) * Math.PI) / 4 : (Math.random() - 0.5) * Math.PI);
-        s.scale = 0.85 + Math.random() * 1.15;
+        s.scale = 0.72 + Math.random() * 0.95;
         s.life = 0.08 + Math.random() * 0.09;
       } else {
         s.life -= dt;
       }
-      const nearCam = s.pos.distanceToSquared(camP) < 46.0;
+      const nearCam = s.pos.distanceToSquared(camP) < 100.0;
       _dummy.position.copy(s.pos);
       _dummy.rotation.copy(s.rot);
       const sc = (s.life > 0 && !nearCam) ? s.scale : 0;

@@ -29,6 +29,9 @@ function makeFlash(parent, x, y, z, scale, ink = INK.ORANGE) {
 }
 let _muzzleLight = null;
 function pulseMuzzleLight(ctx, pos, color, intensity = 4.0, radius = 8, life = 0.05) {
+  if (ctx.realVfx) {
+    ctx.realVfx.flash(pos, Math.min(2.2, Math.max(0.65, radius * 0.13)), Math.max(0.06, life * 1.1), [color[0] * 2.4, color[1] * 2.2, color[2] * 2.0]);
+  }
   if (!ctx.renderer || !ctx.renderer.addLight) return;
   if (_muzzleLight && !_muzzleLight.dead) {
     _muzzleLight.pos.copy(pos); _muzzleLight.color = color; _muzzleLight.intensity = intensity; _muzzleLight.radius = radius; _muzzleLight.life = life; _muzzleLight.max = life;
@@ -45,8 +48,12 @@ class ViewModel {
     this.recoil = new Spring3(260, 18); this.recoilRot = new Spring3(220, 16);
     this.swayPos = new THREE.Vector3(); this.swayRot = new THREE.Vector3();
     this.aimAmt = 0; this.sprintAmt = 0; this.equipT = 0;
-    // shared looks for the first-person models: leather gloves, oak, steel and gold
-    this.glove = makeInkMaterial({ ink: INK.LEATHER }); this.wood = makeInkMaterial({ ink: INK.ORANGE }); this.steel = makeInkMaterial({ ink: INK.STEEL }); this.gold = makeInkMaterial({ ink: INK.GOLD });
+    // shared PBR looks for all first-person models: stitched leather gloves, carved timber, forged steel and gold
+    const T = getTextures();
+    this.glove = makeInkMaterial({ ink: INK.LEATHER, view: true, ...(T ? { albedo: T.tacticalLeather.albedo, normalMap: T.tacticalLeather.normal } : {}) });
+    this.wood = makeInkMaterial({ ink: INK.ORANGE, view: true, ...(T ? { albedo: T.tacticalLeather.albedo, normalMap: T.tacticalLeather.normal } : {}) });
+    this.steel = makeInkMaterial({ ink: INK.STEEL, view: true, ...(T ? { albedo: T.forgedSteel.albedo, normalMap: T.forgedSteel.normal } : {}) });
+    this.gold = makeInkMaterial({ ink: INK.GOLD, view: true, ...(T ? { albedo: T.titaniumPod.albedo, normalMap: T.titaniumPod.normal } : {}) });
   }
   setSight(x, y, z, dist) { this.aimPos.set(-x * this.scale, -y * this.scale, -z * this.scale - dist); }
   equip() { this.equipT = 0; this.root.visible = true; }
@@ -1741,7 +1748,9 @@ export class LaserGun extends Spell {
   }
   build() {
     const g = this.root, steel = this.steel, gold = this.gold;
-    const dark = makeInkMaterial({ ink: INK.BLACK });
+    const T = getTextures();
+    const body = makeInkMaterial({ ink: INK.STEEL, view: true, ...(T ? { albedo: T.titaniumPod.albedo, normalMap: T.titaniumPod.normal } : {}) });
+    const dark = makeInkMaterial({ ink: INK.BLACK, view: true, ...(T ? { albedo: T.forgedSteel.albedo, normalMap: T.forgedSteel.normal } : {}) });
     // Dual-core native glowing materials (r=-1 in G-buffer -> crisp bloom, zero outline clutter!)
     this._whiteCoreMat = makeInkMaterial({ ink: INK.CLOUD, fill: true });
     this._sheathMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
@@ -1749,28 +1758,43 @@ export class LaserGun extends Spell {
     this._cellMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
     this._lanceAuraMat = makeFlameMaterial({ core: INK.GOLD, mid: INK.FIRE, tip: INK.RED, scroll: 6.2, erode: 0.25 });
 
-    // Sculpted sci-fi chassis, heatsink fins, twin prismatic magnetic rails, holosight
-    bx(0.074, 0.1, 0.7, 0, -0.01, -0.14, dark, g);
-    bx(0.088, 0.04, 0.44, 0, 0.025, -0.36, steel, g);
-    for (let i = 0; i < 5; i++) bx(0.1, 0.016, 0.02, 0, 0.025, -0.22 - i * 0.068, gold, g);
+    // Sculpted PBR sci-fi railgun receiver, armored shrouds, rotary plasma drum & twin magnetic rails
+    bx(0.088, 0.115, 0.68, 0, -0.012, -0.14, body, g);
+    bx(0.098, 0.036, 0.48, 0, 0.036, -0.34, dark, g);
+    // Beveled angled side armor plates & vents
     for (const sx of [-1, 1]) {
-      bx(0.015, 0.046, 0.36, sx * 0.04, 0.012, -0.58, steel, g);
-      bx(0.013, 0.03, 0.28, sx * 0.044, -0.01, -0.16, this._cellMat, g);
+      const sh = bx(0.018, 0.068, 0.44, sx * 0.048, -0.015, -0.26, steel, g);
+      sh.rotation.z = sx * 0.18;
+      bx(0.018, 0.048, 0.42, sx * 0.042, 0.012, -0.60, body, g);
+      bx(0.011, 0.022, 0.36, sx * 0.047, 0.012, -0.58, this._cellMat, g);
+      bx(0.012, 0.026, 0.24, sx * 0.056, -0.012, -0.16, this._cellMat, g);
+      for (let k = 0; k < 4; k++) bx(0.016, 0.032, 0.022, sx * 0.052, 0.035, -0.18 - k * 0.075, gold, g);
     }
-    cyl(0.032, 0.18, 0, 0.012, -0.7, gold, g, 'z', 8);
-    // Holosight frame
-    bx(0.058, 0.008, 0.08, 0, 0.056, -0.22, steel, g);
-    for (const sx of [-1, 1]) bx(0.008, 0.044, 0.04, sx * 0.025, 0.078, -0.22, steel, g);
-    bx(0.046, 0.007, 0.04, 0, 0.1, -0.22, steel, g);
-    sph(0.007, 0, 0.078, -0.22, this._cellMat, g, 5);
-    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.012, -0.82); g.add(this.muzzle);
-    this._flashG = makeFlash(g, 0, 0.012, -0.82, 1.05, INK.BOLT);
+    // Glowing recessed plasma core strip along top rail & heatsink coils
+    bx(0.028, 0.012, 0.38, 0, 0.056, -0.52, this._cellMat, g);
+    for (let i = 0; i < 6; i++) {
+      cyl(0.046, 0.016, 0, 0.012, -0.46 - i * 0.056, i % 2 === 0 ? gold : dark, g, 'z', 10);
+    }
+    // Underslung cylindrical capacitor drum cell
+    cyl(0.048, 0.22, 0, -0.072, -0.26, dark, g, 'z', 12);
+    cyl(0.051, 0.04, 0, -0.072, -0.26, this._cellMat, g, 'z', 12);
+    for (const cz of [-0.17, -0.35]) cyl(0.054, 0.022, 0, -0.072, cz, gold, g, 'z', 12);
+    // Heavy slotted muzzle crown
+    cyl(0.04, 0.16, 0, 0.012, -0.74, gold, g, 'z', 10);
+    cyl(0.028, 0.06, 0, 0.012, -0.81, this._cellMat, g, 'z', 10);
+    // Elevated tactical holosight shroud
+    bx(0.064, 0.01, 0.11, 0, 0.06, -0.21, dark, g);
+    for (const sx of [-1, 1]) bx(0.01, 0.048, 0.06, sx * 0.028, 0.084, -0.21, steel, g);
+    bx(0.064, 0.01, 0.06, 0, 0.108, -0.21, dark, g);
+    sph(0.008, 0, 0.084, -0.21, this._cellMat, g, 6);
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.012, -0.85); g.add(this.muzzle);
+    this._flashG = makeFlash(g, 0, 0.012, -0.85, 1.05, INK.BOLT);
     this._chargeOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 1), this._whiteCoreMat);
-    this._chargeOrb.position.set(0, 0.012, -0.82);
+    this._chargeOrb.position.set(0, 0.012, -0.85);
     this._chargeOrb.visible = false;
     g.add(this._chargeOrb);
-    hand(this.glove, 0.03, -0.08, 0.16, g, [0.45, -0.6, 1]);
-    hand(this.glove, -0.03, -0.07, -0.28, g, [-0.35, -0.9, 0.9]);
+    hand(this.glove, 0.03, -0.09, 0.16, g, [0.45, -0.6, 1]);
+    hand(this.glove, -0.03, -0.08, -0.28, g, [-0.35, -0.9, 0.9]);
 
     // Pre-allocated pooled world meshes (ZERO per-frame geometry/mesh allocation!)
     const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
@@ -1935,6 +1959,10 @@ export class LaserGun extends Spell {
     if (hitW && this.sparkT <= 0) {
       this.sparkT = 0.04;
       ctx.effects.strokeBurst(hitW.point, INK.FIRE, 10, 15, { life: 0.26, size: 0.046 });
+      if (ctx.realVfx) {
+        ctx.realVfx.fireball(hitW.point, 2.6, 0.36, { r: 2.8, g: 1.5, b: 0.55 });
+        ctx.realVfx.smokePlume(hitW.point, 2.4, 1.0, { vy: 3.2, shade: 0.32, a: 0.65 });
+      }
       if (ctx.effects.flashLight) ctx.effects.flashLight(hitW.point, _solarColor, 16, 5.2, 0.12);
       ctx.spellfx && ctx.spellfx.smoke.spawn(hitW.point, { hot: 0.78, size: 0.3, rise: 3.4, life: 0.9 });
     }

@@ -219,16 +219,18 @@ void main() {
     vec3 N0 = n; vec3 q1p = cross(q1, N0), q0p = cross(N0, q0);
     vec3 T = q1p * st0.x + q0p * st1.x, B = q1p * st0.y + q0p * st1.y;
     float det = max(dot(T, T), dot(B, B)); float sc = det == 0.0 ? 0.0 : inversesqrt(det);
-    vec3 mn = texture2D(tNormal, vUv).xyz * 2.0 - 1.0; mn.xy *= 0.22;   // just a hint of relief: the toon light stays flat
+    vec3 mn = texture2D(tNormal, vUv).xyz * 2.0 - 1.0; mn.xy *= 0.85;   // photographic relief for armor, cloth folds & straps
     vec3 pn = normalize(T * (mn.x * sc) + B * (mn.y * sc) + N0 * mn.z);
     if (sc > 0.0) n = pn;
     vec3 c = texture2D(tAlbedo, vUv).rgb;                    // sRGB bytes, decoded by the composite
-    // the shirt is the blue cloth: shift that hue band to this soldier's own colour
-    vec3 h = rgb2hsv(c);
-    float hd = abs(h.x - 0.585); float band = (1.0 - smoothstep(0.06, 0.1, hd)) * smoothstep(0.18, 0.3, h.y) * smoothstep(0.12, 0.2, h.z);
-    vec3 rec = hsv2rgb(vec3(uShirt.x, clamp(h.y * uShirt.y, 0.0, 1.0), clamp(h.z * uShirt.z, 0.0, 1.0)));
-    c = mix(c, rec, band);
-    c = mix(c, vec3(0.05, 0.04, 0.035) + c * 0.08, uChar);
+    if (uView < 0.5) {
+      // the shirt is the blue cloth: shift that hue band to this soldier's own colour
+      vec3 h = rgb2hsv(c);
+      float hd = abs(h.x - 0.585); float band = (1.0 - smoothstep(0.06, 0.1, hd)) * smoothstep(0.18, 0.3, h.y) * smoothstep(0.12, 0.2, h.z);
+      vec3 rec = hsv2rgb(vec3(uShirt.x, clamp(h.y * uShirt.y, 0.0, 1.0), clamp(h.z * uShirt.z, 0.0, 1.0)));
+      c = mix(c, rec, band);
+      c = mix(c, vec3(0.05, 0.04, 0.035) + c * 0.08, uChar);
+    }
     if (fill < 0.5) { vec3 b = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5); ink = -(1.0 + b.r * 65536.0 + b.g * 256.0 + b.b); }
   }
   #endif
@@ -332,12 +334,12 @@ export async function loadMaterials(base = './assets/mat/', size = 1024) {
   matShared.tMatC.value = await pack('color'); matShared.tMatN.value = await pack('normal');
   const L = (n) => MAT_FILES.indexOf(n);
   const set = (ink, layer, scale, tint = [1, 1, 1], top = null) => { matShared.uMatLayer.value[ink] = L(layer); matShared.uMatTop.value[ink] = top ? L(top) : -1; matShared.uMatScale.value[ink] = scale; matShared.uMatTint.value[ink].set(...tint); };
-  set(INK.BLUE, 'bricks', 2.0, [0.92, 0.86, 0.8], 'flag'); set(INK.STEEL, 'granite', 3.0, [0.85, 0.85, 0.9]); set(INK.ORANGE, 'wood', 1.8, [1.25, 1.2, 1.15]); set(INK.LEATHER, 'dirt', 3.0);
+  set(INK.BLUE, 'bricks', 2.0, [0.92, 0.86, 0.8], 'flag'); set(INK.STEEL, 'iron', 2.2, [0.96, 1.0, 1.06]); set(INK.ORANGE, 'wood', 1.8, [1.22, 1.16, 1.08]); set(INK.LEATHER, 'dirt', 3.0);
   set(VINK.PATH, 'cobble', 2.4, [1.05, 1.02, 0.97]); set(VINK.PATH_EDGE, 'dirt', 2.6, [0.92, 0.88, 0.82]);
   matShared.uMoss.value = L('moss'); matShared.uRough.value = L('granite');
   set(INK.RED, 'roof', 2.2); set(INK.GREEN, 'grass', 4.0, [0.82, 0.95, 0.78]);   // (the ground under the grass: a dark mossy forest floor)
   set(INK.FOLIAGE, 'leaves', 2.2); set(INK.BLACK, 'dirt', 2.5, [0.38, 0.34, 0.32]); set(INK.FIRE, 'granite', 2.0, [1.7, 0.75, 0.32]);
-  set(INK.GOLD, 'plaster', 2.5, [1.15, 0.95, 0.55]); set(INK.PINK, 'plaster', 2.5, [1.1, 0.75, 0.85]); set(INK.CLOUD, 'plaster', 2.5); set(INK.WATER, 'iron', 2.0, [0.5, 0.7, 1.0]);
+  set(INK.GOLD, 'iron', 2.4, [1.28, 1.04, 0.52]); set(INK.PINK, 'plaster', 2.5, [1.1, 0.75, 0.85]); set(INK.CLOUD, 'plaster', 2.5); set(INK.WATER, 'iron', 2.0, [0.55, 0.78, 1.08]);
   matShared.uMatOn.value = 1;
 }
 export function setInk(mat, ink) { mat.uniforms.uInk.value = ink; mat.inkId = ink; }
@@ -715,22 +717,51 @@ void main() {
     base *= mix(1.0, ao, 0.35);
     // smoke scatters light: soft and mostly lit through, a little warmer on the sunny side
     if (id == 20) base = alb * (vec3(0.72, 0.7, 0.68) + uSunCol * 0.45 * wrapL);
-    // specular sheen: sharper on hammered/oxidized metal and damp stone patches
-    vec3 hv = normalize(uSun - dir); float nh = max(dot(wn, hv), 0.0001);
-    float gloss = max(L.a > 0.0 ? L.a : 0.12, wetK * 0.60);
-    float specExp = (id == 10 || id == 11) ? 76.0 : (wetK > 0.1 ? 64.0 : (L.a > 0.0 ? 58.0 : 24.0));
-    float specK = (id == 10 || id == 11) ? max(microSpec, 0.62) : 1.0;
-    base += uSunCol * pow(nh, specExp) * gloss * 0.58 * specK * sh;
-    if (wetK > 0.08) {
-      vec3 skyRef = skyBase(reflect(dir, wn));
-      float wf = pow(1.0 - max(dot(wn, -dir), 0.0), 3.0);
-      base += skyRef * wetK * (0.12 + 0.34 * wf) * ao;
+    // Physically-based Cook-Torrance GGX specular + Schlick Fresnel + procedural sky IBL reflections
+    vec3 Vd = normalize(-dir);
+    vec3 Hv = normalize(uSun + Vd);
+    float ndv = max(dot(wn, Vd), 0.001);
+    float ndh = max(dot(wn, Hv), 0.0);
+    float vdh = max(dot(Vd, Hv), 0.0);
+    float ndlP = max(ndl, 0.001);
+    bool isMetal = (id == 10 || id == 11 || id == 2);
+    float rough = isMetal ? clamp(0.42 - microSpec * 0.24 + patina * 0.32, 0.14, 0.72)
+      : (id == 16 || id == 19) ? 0.14
+      : (id == 8 || id == 23) ? 0.16
+      : (wetK > 0.1) ? clamp(0.68 - wetK * 0.50, 0.18, 0.68)
+      : (id == 6 || albedo) ? 0.66
+      : (id == 9) ? 0.56
+      : (id == 3) ? 0.72
+      : 0.84;
+    float aG = rough * rough;
+    float a2 = aG * aG;
+    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / max(3.14159 * denom * denom, 1e-4);
+    float kG = (rough + 1.0); kG = (kG * kG) * 0.125;
+    float Gv = ndv / (ndv * (1.0 - kG) + kG);
+    float Gl = ndlP / (ndlP * (1.0 - kG) + kG);
+    float metallic = isMetal ? (id == 2 ? 0.72 : 0.92) : 0.0;
+    vec3 F0 = mix(vec3(0.04), alb, metallic);
+    float fv = 1.0 - vdh; float fv2 = fv * fv;
+    vec3 F = F0 + (1.0 - F0) * (fv2 * fv2 * fv);
+    vec3 specBRDF = (D * Gv * Gl * F) / max(4.0 * ndv * ndlP, 0.001);
+    base = mix(base, base * (1.0 - metallic * 0.55), metallic);
+    base += uSunCol * min(specBRDF, vec3(6.0)) * ndlP * sh * (isMetal ? 0.92 : max(L.a, 0.14 + wetK * 0.65) * 0.85);
+    // Procedural IBL sky reflection (reflects animated clouds/horizon/sun — or blood eclipse inside Shrine)
+    float reflAmt = isMetal ? (1.0 - rough * 0.75) * 0.52 : max(wetK * 0.45, (id == 16 || id == 19 || id == 8) ? 0.28 : 0.0);
+    if (reflAmt > 0.04) {
+      vec3 Rdir = reflect(-Vd, wn);
+      float fe = 1.0 - ndv; float fe2 = fe * fe;
+      vec3 Fenv = F0 + (max(vec3(1.0 - rough), F0) - F0) * (fe2 * fe2 * fe);
+      vec3 domEnv = mix(vec3(0.36, 0.02, 0.036), vec3(0.08, 0.006, 0.014), clamp(Rdir.y * 1.6, 0.0, 1.0)) + vec3(1.3, 0.14, 0.16) * pow(max(dot(Rdir, normalize(vec3(0.1, 0.48, -0.88))), 0.0), 10.0);
+      vec3 envC = uDom > 0.92 ? domEnv : (uDom > 0.05 ? mix(skyBase(Rdir), domEnv, uDom) : skyBase(Rdir));
+      base += envC * Fenv * reflAmt * ao;
     }
     // crisp atmospheric rim light on upright silhouettes (makes characters & armor pop in shadow)
     float fres = 1.0 - clamp(nV.z, 0.0, 1.0); rimK = smoothstep(0.52, 0.60, fres);
     float upright = 1.0 - smoothstep(0.55, 0.9, abs(wn.y));
-    base += mix(uSkyTop, vec3(0.95, 0.92, 0.86), albedo ? 0.35 : 0.1) * pow(fres, 2.6) * (0.12 + upright * (albedo ? 0.22 : 0.08)) * ao;
-    if (id == 16 || id == 19) base += vec3(0.5, 0.25, 0.3) * smoothstep(0.82, 0.86, dot(wn, normalize(vec3(0.0, 1.0, 0.0) - dir))) * 0.18;
+    base += mix(uSkyTop, vec3(0.95, 0.92, 0.86), albedo ? 0.35 : 0.1) * pow(fres, 2.6) * (0.12 + upright * (albedo ? 0.24 : 0.09)) * ao;
+    if (id == 16 || id == 19) base += vec3(0.5, 0.25, 0.3) * smoothstep(0.82, 0.86, dot(wn, normalize(vec3(0.0, 1.0, 0.0) - dir))) * 0.22;
     col = base;
   }
   // ---- inside a domain the world is redrawn in themed ink (Shrine crimson, Void indigo, Solar gold);
@@ -881,6 +912,9 @@ uniform float uFlash;
 uniform float uSlow;
 uniform float uLowHp;
 uniform float uCine;
+uniform float uShock;
+uniform float uShockT;
+uniform vec2 uShockUv;
 uniform vec3 uSunCol;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 ghost(vec2 uv, vec2 c, float r, vec3 tint, float soft) {
@@ -908,18 +942,27 @@ vec3 flare(vec2 uv, vec2 sun, float vis) {
   return f * vis;
 }
 void main() {
-  vec2 vc = (vUv - 0.5) * vec2(uAspect, 1.0); float vr = length(vc);
-  vec2 caOff = (vUv - 0.5) * (0.0022 * vr * vr * uCine);
+  vec2 uv = vUv;
+  if (uShock > 0.005) {
+    vec2 sVec = (vUv - uShockUv) * vec2(uAspect, 1.0);
+    float sDist = length(sVec);
+    float sRad = 0.06 + uShockT * 0.95;
+    float sBand = exp(-pow((sDist - sRad) / 0.075, 2.0));
+    vec2 sDir = sDist > 1e-4 ? sVec / sDist : vec2(0.0);
+    uv = clamp(vUv - sDir * (sin((sDist - sRad) * 65.0) * sBand * 0.018 * uShock), 0.002, 0.998);
+  }
+  vec2 vc = (uv - 0.5) * vec2(uAspect, 1.0); float vr = length(vc);
+  vec2 caOff = (uv - 0.5) * (0.0022 * vr * vr * uCine);
   vec3 col;
   if (uCine > 0.01) {
-    col.r = texture2D(tColor, clamp(vUv + caOff, 0.001, 0.999)).r;
-    col.g = texture2D(tColor, vUv).g;
-    col.b = texture2D(tColor, clamp(vUv - caOff, 0.001, 0.999)).b;
+    col.r = texture2D(tColor, clamp(uv + caOff, 0.001, 0.999)).r;
+    col.g = texture2D(tColor, uv).g;
+    col.b = texture2D(tColor, clamp(uv - caOff, 0.001, 0.999)).b;
   } else {
-    col = texture2D(tColor, vUv).rgb;
+    col = texture2D(tColor, uv).rgb;
   }
-  col += texture2D(tBloom1, vUv).rgb * 0.31 + texture2D(tBloom2, vUv).rgb * 0.40;
-  col += texture2D(tRays, vUv).rgb * vec3(1.0, 0.84, 0.56) * 0.52;
+  col += texture2D(tBloom1, uv).rgb * 0.34 + texture2D(tBloom2, uv).rgb * 0.42;
+  col += texture2D(tRays, uv).rgb * vec3(1.0, 0.84, 0.56) * 0.52;
   float vis = texture2D(tVis, vec2(0.5)).r * uSunOn;
   if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.52;
   // filmic tone curve (soft shoulder, no hard clip), then teal-and-amber chiaroscuro grade
@@ -1004,8 +1047,10 @@ export class InkRenderer {
     this.fin = quad(finalFrag, {
       tColor: { value: this.rtColor.texture }, tBloom1: { value: this.rtB1a.texture }, tBloom2: { value: this.rtB2a.texture }, tRays: { value: this.rtRays.texture }, tVis: { value: this.rtVis.texture },
       uSunUv: { value: new THREE.Vector2() }, uSunOn: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 },
-      uHurt: { value: 0 }, uFlash: { value: 0 }, uSlow: { value: 0 }, uLowHp: { value: 0 }, uCine: { value: 0.6 }, uSunCol: this.comp.m.uniforms.uSunCol,
+      uHurt: { value: 0 }, uFlash: { value: 0 }, uSlow: { value: 0 }, uLowHp: { value: 0 }, uCine: { value: 0.6 },
+      uShock: { value: 0 }, uShockT: { value: 0 }, uShockUv: { value: new THREE.Vector2(0.5, 0.5) }, uSunCol: this.comp.m.uniforms.uSunCol,
     });
+    this._shock = 0; this._shockT = 0; this._shockUv = new THREE.Vector2(0.5, 0.5); this.realVfx = null;
     const cu = this.comp.m.uniforms; cu.tShadowD.value = this._ddt; cu.uShadowMatD.value = this.shadowMatrixD; cu.uShadowTexelD.value = new THREE.Vector2(1 / this._DM, 1 / this._DM);
     this._clear = new THREE.Color(1, 0, 0);
     this._sp = new THREE.Vector3(); this._sv = new THREE.Vector4(); this._hid = [];
@@ -1094,7 +1139,28 @@ export class InkRenderer {
     b.tSrc.value = src.texture; b.uDir.value.set(1 / src.width, 0); this._pass(this.blur, tmp);
     b.tSrc.value = tmp.texture; b.uDir.value.set(0, 1 / tmp.height); this._pass(this.blur, dst);
   }
+  setRealVfx(rv) { this.realVfx = rv; }
+  triggerShock(worldPos, strength = 0.8) {
+    if (!this.camera) return;
+    this._sv.set(worldPos.x, worldPos.y, worldPos.z, 1).applyMatrix4(this.camera.matrixWorldInverse).applyMatrix4(this.camera.projectionMatrix);
+    if (this._sv.w > 0.1) {
+      const su = (this._sv.x / this._sv.w) * 0.5 + 0.5;
+      const sv = (this._sv.y / this._sv.w) * 0.5 + 0.5;
+      if (su > -0.4 && su < 1.4 && sv > -0.4 && sv < 1.4) {
+        this._shockUv.set(Math.max(0, Math.min(1, su)), Math.max(0, Math.min(1, sv)));
+      } else this._shockUv.set(0.5, 0.5);
+    } else this._shockUv.set(0.5, 0.5);
+    this._shock = Math.min(1.0, Math.max(this._shock || 0, strength));
+    this._shockT = 0;
+  }
   render(time, fx = {}) {
+    const dtR = Math.min(0.05, Math.max(0.001, time - (this._prevRenderT || time)));
+    this._prevRenderT = time;
+    if (this._shock > 0.001) {
+      this._shockT += dtR * 1.95;
+      this._shock = Math.max(0, this._shock - dtR * 1.85);
+      if (this._shockT >= 1.15) { this._shock = 0; this._shockT = 0; }
+    }
     shared.uTime.value = time;
     const cam = this.camera, r = this.renderer;
     // world matrices once a frame: the scene is drawn up to three times (cached shadow, dynamic shadow,
@@ -1144,6 +1210,8 @@ export class InkRenderer {
     this._uploadLights(u, cam);
     u.uInvProj.value.copy(cam.projectionMatrixInverse); u.uInvView.value.copy(cam.matrixWorld); u.uViewM.value.copy(cam.matrixWorldInverse); u.uProjM.value.copy(cam.projectionMatrix); u.uCamPos.value.setFromMatrixPosition(cam.matrixWorld);
     this._pass(this.comp, this.rtColor);
+    // 3b. forward photographic soft-particle VFX pass (depth-tested onto rtColor before HDR bloom)
+    if (this.realVfx) this.realVfx.render(cam, this.rtColor, u.tDepth.value, this.rtColor.width, this.rtColor.height, u.uDom.value);
     // 4. bloom, two levels (reduced blur passes on Low quality)
     const lowQ = this.qualityPreset === 'low';
     const bu = this.bright.m.uniforms; bu.tSrc.value = this.rtColor.texture; bu.uTexel.value.set(1 / this.rtColor.width, 1 / this.rtColor.height);
@@ -1156,6 +1224,7 @@ export class InkRenderer {
     // 6. final
     const f = this.fin.m.uniforms; f.uSunUv.value.set(su, sv); f.uSunOn.value = Math.min(1, onScreen * 1.8); f.uTime.value = time;
     f.uHurt.value = fx.hurt || 0; f.uFlash.value = fx.flash || 0; f.uSlow.value = fx.slow || 0; f.uLowHp.value = fx.lowHp || 0;
+    f.uShock.value = this._shock || 0; f.uShockT.value = this._shockT || 0; f.uShockUv.value.copy(this._shockUv);
     this._pass(this.fin, null);
   }
 }
