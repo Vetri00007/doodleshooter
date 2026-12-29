@@ -308,6 +308,25 @@ class Sfx {
     this.tone({ freq: 54, freqEnd: 18, dur: 1.5, gain: 0.72, type: 'sine', pos });
     this.noise({ dur: 1.4, gain: 0.85, type: 'lowpass', freq: 920, freqEnd: 95, pos });
   }
+  tenRingsFire(pos = null) {
+    this.tone({ freq: 620, freqEnd: 1480, dur: 0.14, gain: 0.24, type: 'triangle', pos });
+    this.tone({ freq: 1180, freqEnd: 520, dur: 0.18, gain: 0.18, type: 'sine', pos });
+    this.noise({ dur: 0.12, gain: 0.3, type: 'bandpass', freq: 2400, freqEnd: 950, q: 2.2, pos });
+  }
+  tenRingsSlam(pos = null) {
+    this.tone({ freq: 196, freqEnd: 58, dur: 0.75, gain: 0.78, type: 'sawtooth', pos });
+    [392, 587.3, 880, 1174.6].forEach((f, i) => this.tone({ freq: f, freqEnd: f * 0.94, dur: 0.65, gain: 0.12, type: 'sine', delay: i * 0.02, pos }));
+    this.noise({ dur: 0.55, gain: 0.62, type: 'bandpass', freq: 1800, freqEnd: 280, q: 1.0, pos });
+  }
+  webShoot() {
+    this.noise({ dur: 0.085, gain: 0.42, type: 'highpass', freq: 2800, freqEnd: 900 });
+    this.noise({ dur: 0.16, gain: 0.34, type: 'bandpass', freq: 4200, freqEnd: 1400, q: 3.0 });
+    this.tone({ freq: 1650, freqEnd: 520, dur: 0.11, gain: 0.16, type: 'sine' });
+  }
+  webZip() {
+    this.noise({ dur: 0.22, gain: 0.44, type: 'bandpass', freq: 900, freqEnd: 3600, q: 1.4 });
+    this.tone({ freq: 340, freqEnd: 1120, dur: 0.18, gain: 0.18, type: 'triangle' });
+  }
   // another player's weapon, heard from where they stand: a bit hotter than a bot's so it cuts through
   remoteShot(kind, pos) {
     if (kind === 'shotgun') this.fireBlast(pos);

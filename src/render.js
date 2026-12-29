@@ -762,13 +762,15 @@ void main() {
         // Exact anime shallow blood-dark reflective water mirror on Shrine floor with ripples
         if (domVoid < 0.1 && domSolar < 0.1) {
           float distM = length(q);
-          float rip = sin(distM * 3.8 - uDomT * 5.2) * exp(-distM * 0.06) * 0.5 + 0.5;
-          float nW = vnoise(wp.xz * 1.6 + vec2(uDomT * 0.35, -uDomT * 0.28));
-          vec3 refN = normalize(vec3((nW - 0.5) * 0.14 + (rip - 0.5) * 0.08, 1.0, (vnoise(wp.xz * 2.1 - uDomT * 0.25) - 0.5) * 0.14));
-          vec3 skyR = domainSky(reflect(dir, refN)).rgb;
+          float rip = sin(distM * 3.8 - uDomT * 5.2) * exp(-distM * 0.055) * 0.5 + 0.5;
+          float nW = sin(wp.x * 1.9 + uDomT * 0.85) * cos(wp.z * 1.7 - uDomT * 0.65) * 0.5 + 0.5;
+          vec3 rd = reflect(dir, normalize(vec3((nW - 0.5) * 0.12, 1.0, (rip - 0.5) * 0.12)));
+          float eDot = max(dot(rd, normalize(vec3(uSun.x * 0.25, 0.50, uSun.z * 0.25 - 0.85))), 0.0);
+          vec3 skyR = mix(vec3(0.42, 0.024, 0.038), vec3(0.07, 0.006, 0.012), clamp(rd.y * 1.8, 0.0, 1.0));
+          skyR += vec3(1.55, 0.16, 0.18) * pow(eDot, 12.0) + vec3(0.85, 0.06, 0.09) * uDomFlash * 0.35;
           float fresW = pow(1.0 - max(dot(wn, -dir), 0.0), 2.8);
-          col = mix(col, vec3(0.14, 0.012, 0.024) + skyR * (0.28 + 0.55 * fresW), domIn * 0.54);
-          col += vec3(0.95, 0.12, 0.16) * pow(rip, 6.0) * domIn * 0.14;
+          col = mix(col, vec3(0.12, 0.01, 0.02) + skyR * (0.30 + 0.52 * fresW), domIn * 0.52);
+          col += vec3(0.95, 0.12, 0.16) * pow(rip, 6.0) * domIn * 0.16;
         }
         float lw = 0.003 + d * 0.00005, lines = 0.0;
         for (int k = 0; k < 5; k++) { float rr = k == 0 ? 0.12 : k == 1 ? 0.28 : k == 2 ? 0.52 : k == 3 ? 0.78 : 0.965; lines = max(lines, 1.0 - smoothstep(lw, lw * 2.5, abs(r - rr))); }
@@ -844,22 +846,22 @@ const raysFrag = /* glsl */`
 precision highp float; varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uSunUv; uniform float uOn;
 void main() {
   if (uOn <= 0.0) { gl_FragColor = vec4(0.0); return; }
-  vec2 delta = (vUv - uSunUv) / 56.0 * 0.92; vec2 uv = vUv; float sum = 0.0, decay = 1.0;
-  for (int i = 0; i < 56; i++) { uv -= delta; sum += texture2D(tSrc, clamp(uv, 0.001, 0.999)).a * decay; decay *= 0.965; }
-  gl_FragColor = vec4(vec3(sum / 56.0 * uOn), 1.0);
+  vec2 delta = (vUv - uSunUv) / 26.0 * 0.92; vec2 uv = vUv; float sum = 0.0, decay = 1.0;
+  for (int i = 0; i < 26; i++) { uv -= delta; sum += texture2D(tSrc, clamp(uv, 0.001, 0.999)).a * decay; decay *= 0.928; }
+  gl_FragColor = vec4(vec3(sum / 26.0 * uOn), 1.0);
 }`;
 // ---------------- sun visibility for the flare: a 1x1 average of depth samples ----------------
 const visFrag = /* glsl */`
 precision highp float; uniform sampler2D tDepth; uniform vec2 uSunUv; uniform float uAspect;
 void main() {
   float s = 0.0;
-  for (int y = 0; y < 7; y++) for (int x = 0; x < 7; x++) {
-    vec2 o = (vec2(float(x), float(y)) / 6.0 - 0.5) * vec2(0.022 / uAspect, 0.022);
+  for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) {
+    vec2 o = (vec2(float(x), float(y)) / 4.0 - 0.5) * vec2(0.022 / uAspect, 0.022);
     vec2 uv = uSunUv + o;
     float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
     s += inside * step(0.99999, texture2D(tDepth, uv).x);
   }
-  gl_FragColor = vec4(s / 49.0, 0.0, 0.0, 1.0);
+  gl_FragColor = vec4(s / 25.0, 0.0, 0.0, 1.0);
 }`;
 // ---------------- final ----------------
 const finalFrag = /* glsl */`
@@ -957,10 +959,10 @@ export class InkRenderer {
     this.rtShadow = new THREE.WebGLRenderTarget(SM, SM, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: sdt, depthBuffer: true });
     this.shadowCam = new THREE.OrthographicCamera(-80, 80, 80, -80, 10, 560);
     this.staticDirty = true;                    // the cached level shadow map needs redrawing
-    // the dynamic shadow map: only things that move, in a 70 m box that follows the camera
-    const DM = 1024, DR = 35; const ddt = new THREE.DepthTexture(DM, DM); ddt.format = THREE.DepthFormat; ddt.type = THREE.FloatType;
+    const isCompact = (typeof window !== 'undefined') && (window.innerWidth <= 960 || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
+    const DM = isCompact ? 512 : 1024, DR = 35; const ddt = new THREE.DepthTexture(DM, DM); ddt.format = THREE.DepthFormat; ddt.type = THREE.FloatType;
     this.rtShadowD = new THREE.WebGLRenderTarget(DM, DM, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: ddt, depthBuffer: true });
-    this.shadowCamD = new THREE.OrthographicCamera(-DR, DR, DR, -DR, 10, 560); this.shadowMatrixD = new THREE.Matrix4(); this._dmTexel = (2 * DR) / DM;
+    this.shadowCamD = new THREE.OrthographicCamera(-DR, DR, DR, -DR, 10, 560); this.shadowMatrixD = new THREE.Matrix4(); this._DR = DR; this._dmTexel = (2 * DR) / DM;
     this._ddt = ddt; this._DM = DM;
     // adaptive resolution: drops the render scale when frames run long, creeps back when there is room
     this.quality = 1; this.qualityPreset = 'balanced'; this.qualityMin = 0.6; this.qualityMax = 1.0; this.fps = 60;
@@ -1010,15 +1012,23 @@ export class InkRenderer {
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
+  _setDynShadowSize(dm) {
+    if (this._DM === dm) return;
+    this._DM = dm;
+    this._dmTexel = (2 * this._DR) / dm;
+    this.rtShadowD.setSize(dm, dm);
+    this.comp.m.uniforms.uShadowTexelD.value.set(1 / dm, 1 / dm);
+  }
   setQualityPreset(preset = 'balanced') {
     const p = preset === 'low' || preset === 'high' ? preset : 'balanced';
     this.qualityPreset = p;
     this.comp.m.uniforms.uAoOn.value = p === 'low' ? 0 : 1;
-    this.fin.m.uniforms.uCine.value = p === 'low' ? 0.0 : (p === 'high' ? 1.0 : 0.6);
+    this.fin.m.uniforms.uCine.value = p === 'high' ? 1.0 : 0.0;
+    this._setDynShadowSize(p === 'high' ? 1024 : 512);
     const dpr = window.devicePixelRatio || 1;
     if (p === 'low') { this.pixelRatio = Math.min(dpr, 0.85); this.qualityMin = 0.55; this.qualityMax = 0.78; this.quality = 0.72; }
     else if (p === 'high') { this.pixelRatio = Math.min(dpr, 1.5); this.qualityMin = 0.8; this.qualityMax = 1.0; this.quality = 1.0; }
-    else { this.pixelRatio = Math.min(dpr, 1.15); this.qualityMin = 0.6; this.qualityMax = 1.0; this.quality = 0.95; }
+    else { this.pixelRatio = Math.min(dpr, 1.0); this.qualityMin = 0.55; this.qualityMax = 1.0; this.quality = 0.88; }
     this.resize();
   }
   resize() {

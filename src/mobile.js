@@ -334,6 +334,7 @@ export function isInCancelZone(px, py, rect, margin = 1.25) {
 export function getScenarioLayout(s = {}) {
   const wk = s.weaponKind || 'flame';
   const isSword = wk === 'katana';
+  const isTenRings = wk === 'tenrings';
   const isCrossbow = wk === 'crossbow';
   const isLaser = wk === 'laser';
   const isMelee = isSword || wk === 'quake' || wk === 'reaper';
@@ -350,12 +351,13 @@ export function getScenarioLayout(s = {}) {
   else if (flying) scenario = 'flight';
   else if (grappling) scenario = 'grapple';
   else if (isSword) scenario = 'sword';
-  else if (isCrossbow) scenario = 'crossbow';
+  else if (isTenRings || isCrossbow) scenario = 'crossbow';
   else if (isLaser) scenario = 'laser';
   else if (isMelee) scenario = 'sword';
 
   let fireLabel = 'CAST';
   if (isSword) fireLabel = domainActive ? '1000' : 'SLASH';
+  else if (isTenRings) fireLabel = domainActive ? 'RAIN' : 'RING';
   else if (isCrossbow) fireLabel = domainActive ? 'RAIN' : 'BOLT';
   else if (isLaser) fireLabel = domainActive ? 'ORBIT' : 'BEAM';
   else if (wk === 'flame') fireLabel = domainActive ? 'METEOR' : 'FLAME';
@@ -370,7 +372,7 @@ export function getScenarioLayout(s = {}) {
 
   const blockLabels = {
     flame: 'WAVE', storm: 'CLAP', void: 'WELL', katana: 'BLOCK',
-    crossbow: 'VOLLEY', laser: 'LANCE', quake: 'SLAM', glaive: 'ORBIT',
+    tenrings: 'SLAM', crossbow: 'VOLLEY', laser: 'LANCE', quake: 'SLAM', glaive: 'ORBIT',
     starbow: 'RAIN', reaper: 'PULL', mortar: 'CLUST', jericho: 'SALVO',
   };
   const blockLabel = blockLabels[wk] || 'ALT';
@@ -380,7 +382,7 @@ export function getScenarioLayout(s = {}) {
   return {
     scenario,
     isSword,
-    isCrossbow,
+    isCrossbow: isCrossbow || isTenRings,
     isLaser,
     flying,
     grappling,
@@ -405,26 +407,26 @@ export function getScenarioLayout(s = {}) {
     showGrenade: !flying,
     sprintLabel: flying ? 'BOOST' : 'SPRINT',
     flyLabel: flying ? 'LAND' : 'FLY',
-    jumpLabel: flying ? 'UP' : grappling ? 'LAUNCH' : 'JUMP',
+    jumpLabel: flying ? 'UP' : grappling ? 'ZIP!' : 'JUMP',
     crouchLabel: flying ? 'DOWN' : (s.onGround === false ? 'DASH' : (s.sliding ? 'SLIDE' : s.crouching ? 'STAND' : 'SLIDE')),
-    grappleLabel: grappling ? 'REEL' : 'HOOK',
+    grappleLabel: grappling ? 'SWING' : 'WEB',
     grappleState: grappling ? 'attached' : s.grappleTarget === 1 ? 'target' : 'idle',
     nadeEmpty: (s.grenades ?? 0) <= 0,
     nadeCount: Math.max(0, s.grenades ?? 0),
     stalled: !!s.stalled,
     airspeed: Math.round(s.airspeed || 0),
     altitude: Math.max(0, Math.round(s.altitude || 0)),
-    manaLow: !isMelee && !isCrossbow && !domainActive && !!s.manaLow,
+    manaLow: !isMelee && !isCrossbow && !isTenRings && !domainActive && !!s.manaLow,
   };
 }
 
 // Local offline-safe SVG logos sourced from game-icons.net (CC BY 3.0) & Lucide (ISC) via Iconify.
 // Rendered through CSS mask-image so icons tint dynamically with button state (gold/cyan/violet/crimson).
 const iconHtml = (name) => `<i class="mob-ico" aria-hidden="true" style="--ico:url('./assets/icons/${name}.svg')"></i>`;
-const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'crossbow', 'laser', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'jericho', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
+const ICON_NAMES = ['flame', 'bolt', 'orb', 'slash', 'tenrings', 'crossbow', 'laser', 'quake', 'glaive', 'starbow', 'reaper', 'mortar', 'jericho', 'arsenal', 'block', 'jump', 'up', 'down', 'crouch', 'slide', 'dash', 'fly', 'domain', 'grapple', 'grenade', 'focus', 'cancel', 'pause', 'music', 'score', 'full', 'edit', 'lock'];
 const ICONS = Object.fromEntries(ICON_NAMES.map((n) => [n, iconHtml(n)]));
 
-const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', crossbow: 'XBOW', laser: 'LASER', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR', jericho: 'JERICHO' };
+const WEAPON_SHORT = { flame: 'FIRE', storm: 'STORM', void: 'VOID', katana: 'BLADE', tenrings: 'RINGS', crossbow: 'XBOW', laser: 'LASER', quake: 'QUAKE', glaive: 'GLAIVE', starbow: 'STAR', reaper: 'REAP', mortar: 'MORTAR', jericho: 'JERICHO' };
 const RING_CIRC = 2 * Math.PI * 44; // r=44 in 100x100 viewBox
 const LAYOUT_STORAGE_KEY = 'doodle_hud_layout';
 
@@ -599,8 +601,8 @@ export class MobileControls {
           <span class="ico">${ICONS.domain}</span><span class="lbl">DOMAIN</span>
         </button>
 
-        <button type="button" class="mob-btn mob-grapple" id="mobGrapple" data-btn="grapple" data-cust="grapple" aria-label="Grapple Hook">
-          <span class="ico">${ICONS.grapple}</span><span class="lbl">HOOK</span>
+        <button type="button" class="mob-btn mob-grapple" id="mobGrapple" data-btn="grapple" data-cust="grapple" aria-label="Web Shooter">
+          <span class="ico">${ICONS.grapple}</span><span class="lbl">WEB</span>
         </button>
 
         <button type="button" class="mob-btn mob-melee" id="mobMelee" data-btn="melee" data-cust="melee" aria-label="Quick Slash">
@@ -712,9 +714,9 @@ export class MobileControls {
     this.el.edPreset.value = this.hudPreset;
     // Ensure weapon slots exist so user can drag the Weapon Bar even if opened from Start screen
     if (this.el.weapons.children.length === 0) {
-      this.el.weapons.innerHTML = ['FIRE', 'STORM', 'VOID', 'BLADE', 'XBOW', 'LASER'].map((nm, i) => `
+      this.el.weapons.innerHTML = ['FIRE', 'STORM', 'VOID', 'BLADE', 'RINGS', 'LASER', 'JERICHO'].map((nm, i) => `
         <button type="button" data-slot="${i}" class="mob-wslot${i === 0 ? ' active' : ''}">
-          <span class="wn">${i + 1}</span><span class="wname">${nm}</span><span class="wammo">${i === 3 ? '∞' : '100'}</span>
+          <span class="wn">${i + 1}</span><span class="wname">${nm}</span><span class="wammo">${i === 3 || i === 4 ? '∞' : '100'}</span>
         </button>`).join('');
     }
     this._selectEditItem(this._editSelected || 'fire');
@@ -1475,7 +1477,7 @@ export class MobileControls {
     if (c.scenario !== sc.scenario) this.el.wrap.dataset.scenario = sc.scenario;
 
     if (c.fireLabel !== sc.fireLabel || c.isSword !== sc.isSword || c.weaponKind !== snap.weaponKind) {
-      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', crossbow: 'crossbow', laser: 'laser', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', jericho: 'jericho', flame: 'flame' };
+      const icoMap = { katana: 'slash', storm: 'bolt', void: 'orb', tenrings: 'tenrings', crossbow: 'crossbow', laser: 'laser', quake: 'quake', glaive: 'glaive', starbow: 'starbow', reaper: 'reaper', mortar: 'mortar', jericho: 'jericho', flame: 'flame' };
       const ico = ICONS[icoMap[snap.weaponKind] || 'flame'];
       this.el.fire.querySelector('.ico').innerHTML = ico;
       this.el.fire.querySelector('.lbl').textContent = sc.fireLabel;

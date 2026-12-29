@@ -757,8 +757,8 @@ function buildCastle(B, arena = false) {
       spots.push([x, z]);
     }
     const blade = (h, a) => new THREE.ConeGeometry(0.07, h, 3).translate(0, h / 2, 0).rotateZ(a);
-    const tuftGeo = mergeGeometries([blade(0.55, 0), blade(0.42, 0.45).rotateY(1.1), blade(0.46, -0.4).rotateY(2.3), blade(0.36, 0.6).rotateY(4.0), blade(0.4, -0.55).rotateY(5.2)].map((g) => g.toNonIndexed()), false);
-    const flowerGeo = mergeGeometries([new THREE.CylinderGeometry(0.015, 0.015, 0.32, 3).translate(0, 0.16, 0).toNonIndexed(), new THREE.IcosahedronGeometry(0.075, 0).scale(1, 0.6, 1).translate(0, 0.33, 0).toNonIndexed()], false);
+    const tuftGeo = mergeGeometries([blade(0.55, 0), blade(0.42, 0.45).rotateY(1.1), blade(0.46, -0.4).rotateY(2.3), blade(0.36, 0.6).rotateY(4.0), blade(0.4, -0.55).rotateY(5.2)].map((g) => (g.index ? g.toNonIndexed() : g)), false);
+    const flowerGeo = mergeGeometries([new THREE.CylinderGeometry(0.015, 0.015, 0.32, 3).translate(0, 0.16, 0), new THREE.IcosahedronGeometry(0.075, 0).scale(1, 0.6, 1).translate(0, 0.33, 0)].map((g) => (g.index ? g.toNonIndexed() : g)), false);
     const nT = spots.length, nF = Math.floor(nT / 6);
     const tufts = new THREE.InstancedMesh(tuftGeo, makeInkMaterial({ ink: INK.TUFT, sway: true, side: THREE.DoubleSide }), nT);
     const flowers = new THREE.InstancedMesh(flowerGeo, makeInkMaterial({ ink: INK.GOLD, sway: true }), nF);

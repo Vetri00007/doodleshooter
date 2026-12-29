@@ -7,18 +7,38 @@ import * as THREE from 'three';
 import { makeInkMaterial, makeFlameMaterial, INK } from './render.js';
 import { getTextures } from './textures.js';
 import { buildHumanoid } from './enemies.js';
+import { buildSharedMissileMesh } from './weapons_extra.js';
 import { rand, clamp } from './util.js';
 import { audio } from './audio.js';
 
 export const DOMAIN_R = 35, DOMAIN_TIME = 30, DOMAIN_MAX_TIME = 42, DOMAIN_COOLDOWN = 40;
 export const DOMAIN_STYLES = {
-  shrine: { name: 'Malevolent Shrine', sub: 'Fukuma Mizushi · Cleave & Dismantle', theme: 0, duration: 10, maxTime: 18, slow: 0.65, critMul: 1.0, moteInk: INK.RED, ringInk: INK.RED, casterInk: INK.RED },
+  shrine: { name: 'Malevolent Shrine', sub: 'Fukuma Mizushi · Cleave & Missile Rain', theme: 0, duration: 10, maxTime: 18, slow: 0.65, critMul: 1.0, moteInk: INK.RED, ringInk: INK.RED, casterInk: INK.RED },
   void: { name: 'Infinite Void', sub: 'Time Freeze · Crit Surge', theme: 1, duration: 30, maxTime: 42, slow: 0.22, critMul: 1.45, moteInk: INK.BOLT, ringInk: INK.ARCANE, casterInk: INK.ARCANE },
   solar: { name: 'Solar Citadel', sub: 'Regen · Fast Castle Repair', theme: 2, duration: 30, maxTime: 42, slow: 0.5, critMul: 1.1, moteInk: INK.GOLD, ringInk: INK.GOLD, casterInk: INK.GOLD },
 };
 const CUT = 2.6;                        // fast cinematic Enmaten seal + Shrine rise sequence
 const OPEN_AT = 0.8, OPEN_DUR = 1.0;    // Stage 1 (0-0.8s) seal -> Stage 2 (0.8-1.8s) Shrine rises & 35m expands
 const SLASH_COUNT = 180;
+const RAIN_POOL = 20;
+
+// Deterministic boustrophedon (lawnmower) sweep covering the 35m Domain circle inch by inch
+export function buildRainGrid(maxR = DOMAIN_R - 2.5, step = 4.6) {
+  const pts = [];
+  const lim = Math.floor(maxR / step) * step;
+  let row = 0;
+  for (let z = -lim; z <= lim + 0.01; z += step) {
+    const xs = [];
+    for (let x = -lim; x <= lim + 0.01; x += step) {
+      if (x * x + z * z <= maxR * maxR) xs.push(x);
+    }
+    if (row % 2 === 1) xs.reverse();
+    for (const x of xs) pts.push([x, z]);
+    row++;
+  }
+  return pts;
+}
+const RAIN_GRID = buildRainGrid(DOMAIN_R - 2.5, 4.6);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _dummy = new THREE.Object3D();
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -58,8 +78,106 @@ export class Domain {
     this._scarT = 0;
     this._shrineYaw = 0;
     this._shrineLight = null;
+    this._rainT = 0;
+    this._rainIdx = 0;
+    this._rainHits = 0;
     this._buildShrine();
     this._initSlashPool(SLASH_COUNT);
+    this._initRainPool(RAIN_POOL);
+  }
+  _initRainPool(count) {
+    this._rainPool = Array.from({ length: count }, () => {
+      const mesh = buildSharedMissileMesh(false, true);
+      mesh.scale.setScalar(1.35);
+      mesh.visible = false;
+      this.ctx.scene.add(mesh);
+      return { mesh, active: false, start: new THREE.Vector3(), target: new THREE.Vector3(), t: 0, dur: 0.72, trailT: 0 };
+    });
+  }
+  _clearRain() {
+    if (!this._rainPool) return;
+    for (const r of this._rainPool) { r.active = false; r.mesh.visible = false; }
+    this._rainT = 0;
+  }
+  _launchRainMissile() {
+    if (!this._rainPool || !RAIN_GRID.length) return;
+    const slot = this._rainPool.find((r) => !r.active);
+    if (!slot) return;
+    let gx = 0, gz = 0, wx = 0, wz = 0;
+    const camP = this.ctx.camera ? this.ctx.camera.position : this.center;
+    for (let tries = 0; tries < 6; tries++) {
+      [gx, gz] = RAIN_GRID[this._rainIdx % RAIN_GRID.length];
+      this._rainIdx++;
+      const cosY = Math.cos(this._shrineYaw), sinY = Math.sin(this._shrineYaw);
+      wx = this.center.x + gx * cosY - gz * sinY;
+      wz = this.center.z + gx * sinY + gz * cosY;
+      const dx = wx - camP.x, dz = wz - camP.z;
+      if (dx * dx + dz * dz >= 20.25) break;
+    }
+    const gy = this.ctx.world ? this.ctx.world.groundBelow(wx, this.center.y + 18, wz, 50) : this.center.y;
+    slot.target.set(wx, gy < -4 ? this.center.y : gy + 0.25, wz);
+    slot.start.set(wx + rand(-4.5, 4.5), slot.target.y + 42, wz + rand(-4.5, 4.5));
+    slot.t = 0;
+    slot.dur = 0.56;
+    slot.trailT = 0;
+    slot.active = true;
+    slot.mesh.position.copy(slot.start);
+    slot.mesh.lookAt(slot.target);
+    slot.mesh.visible = true;
+  }
+  _updateRain(dt) {
+    if (!this._rainPool) return;
+    const ctx = this.ctx, fx = ctx.spellfx, P = ctx.player;
+    if (this.state === 'active' && !this.remote) {
+      if (P) P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 2.0);
+      this._rainT -= dt;
+      if (this._rainT <= 0) {
+        this._rainT = 0.085;
+        this._launchRainMissile();
+        this._launchRainMissile();
+      }
+    }
+    for (const r of this._rainPool) {
+      if (!r.active) continue;
+      r.t += dt;
+      const k = clamp(r.t / r.dur, 0, 1);
+      r.mesh.position.lerpVectors(r.start, r.target, k * k);
+      if (r.mesh.userData.exhaust) r.mesh.userData.exhaust.scale.setScalar(0.9 + Math.random() * 0.6);
+      r.trailT -= dt;
+      if (r.trailT <= 0) {
+        r.trailT = 0.045;
+        ctx.effects._spawn('drop', r.mesh.position, _v2.set(rand(-0.5, 0.5), rand(0.4, 1.2), rand(-0.5, 0.5)), {
+          size: 0.14, life: 0.45, ink: Math.random() < 0.5 ? INK.FIRE : INK.RED, fill: true, gravity: -0.6, drag: 1.5, collide: null, grow: 1.9, shrink: true,
+        });
+      }
+      if (k >= 1) {
+        r.active = false;
+        r.mesh.visible = false;
+        this._rainHits++;
+        const p = r.target;
+        const heavy = this._rainHits % 4 === 0;
+        if (heavy && ctx.effects.boom) ctx.effects.boom(p, 4.4);
+        else ctx.effects.blast(p, 3.6);
+        if (heavy) audio.jerichoBlast ? audio.jerichoBlast(p) : audio.explosion(p);
+        else if (this._rainHits % 2 === 0) audio.explosion(p);
+        if (fx) {
+          fx.ring(p.clone(), heavy ? 7.2 : 4.8, heavy ? 0.45 : 0.3);
+          if (heavy) fx.smoke.burst(p, 5, { hot: 0.7, size: 0.36, rise: 3.4, life: 1.2, radius: 1.2 });
+        }
+        if (ctx.effects.flashLight && this._rainHits % 2 === 0) {
+          ctx.effects.flashLight(p, [1.0, 0.36, 0.14], heavy ? 20 : 12, heavy ? 5.2 : 3.2, 0.24);
+        }
+        ctx.effects.decal(p, _up, INK.BLACK, rand(1.1, 1.85), 'splat');
+        if (ctx.destroy && ctx.level && ctx.level.vox && this._rainHits % 2 === 0) {
+          ctx.destroy(p.clone(), 1.55, { push: 13, debris: 0.28, maxDebris: 12, chunky: false, hot: 0.65, quiet: true });
+        }
+        if (ctx.blastBreakables) ctx.blastBreakables(p, 4.6);
+        if (ctx.enemies) {
+          ctx.enemies.blastEnemies(p, 5.8, heavy ? 260 : 190, null, 'jericho');
+        }
+        ctx.effects.shakeAmt = Math.min(0.9, ctx.effects.shakeAmt + (heavy ? 0.2 : 0.08));
+      }
+    }
   }
   get meta() { return DOMAIN_STYLES[this.style] || DOMAIN_STYLES.shrine; }
   get active() { return this.state === 'active'; }
@@ -380,7 +498,7 @@ export class Domain {
     if (this.canCollapse) return this.collapse();
     const ctx = this.ctx, P = ctx.player;
     if (!this.canOpen() || !P.alive) { if (this.cd > 0 && this.state === 'idle') ctx.hud.tip(`Domain recharging · ${Math.ceil(this.cd)}s`, 1.2); return false; }
-    this.remote = false; this.state = 'cutscene'; this.t = 0; this.age = 0; this.r = 0; this.k = 0; this._perkT = 0.15; this._repairT = 0.5; this._scarT = 0.3;
+    this.remote = false; this.state = 'cutscene'; this.t = 0; this.age = 0; this.r = 0; this.k = 0; this._perkT = 0.15; this._repairT = 0.5; this._scarT = 0.3; this._rainT = 0.05; this._rainIdx = 0; this._rainHits = 0;
     this.center.copy(P.body.pos);
     this._shrineYaw = P.yaw;
     this.eye0 = P.eye.clone(); this.yaw0 = P.yaw; this.pitch0 = P.pitch;
@@ -402,7 +520,7 @@ export class Domain {
     ], false, 'centripetal');
     this._buildCaster(B, P.yaw);
     this._placeShrine(B, P.yaw);
-    P.rig.visible = false; if (P.rope) P.rope.visible = false; if (P.hookMesh) P.hookMesh.visible = false; if (P.weapon.stopCast) P.weapon.stopCast();
+    P.rig.visible = false; if (P.rope) P.rope.visible = false; if (P.rope2) P.rope2.visible = false; if (P.hookMesh) P.hookMesh.visible = false; if (P.weapon.stopCast) P.weapon.stopCast();
     ctx.hud.cinema(true); audio.domainOpen();
     if (ctx.onSpell) ctx.onSpell('domain', { c: this.center.toArray().map((v) => +v.toFixed(2)), s: this.style });
     return true;
@@ -538,6 +656,7 @@ export class Domain {
       } else if (!this.remote) {
         this._tickAspectPerks(rdt);
       }
+      this._updateRain(rdt);
       this._updateSlashes(rdt, isShrine);
       for (let i = 0; i < 3; i++) {
         const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * this.r;
@@ -550,12 +669,14 @@ export class Domain {
       this.r = DOMAIN_R * (1 - easeOut(k));
       this.k = 1 - k * k;
       if (isShrine) this.shrine.position.y = this.shrineBaseY * ease(k);
+      this._updateRain(rdt);
       this._updateSlashes(rdt, isShrine && k < 0.6);
       if (k >= 1) {
         this.state = 'idle';
         this.cd = this.remote ? 0 : DOMAIN_COOLDOWN;
         this.r = 0; this.k = 0;
         this.root.visible = false;
+        this._clearRain();
         if (this._shrineLight) { this._shrineLight.dead = true; this._shrineLight = null; }
         ctx.hud.setDomain(null);
         audio.domainHum(false);
@@ -612,6 +733,7 @@ export class Domain {
     this.blasted = false; this.title1 = this.title2 = false;
     this.timeScaleEnemies = 1; this.critMul = 1;
     this.root.visible = false;
+    this._clearRain();
     this.slashMesh.visible = false;
     this.slashOutlineMesh.visible = false;
     if (this.slashWhiteMesh) this.slashWhiteMesh.visible = false;

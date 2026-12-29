@@ -103,9 +103,11 @@ export class Earthbreaker extends ExtraBase {
     const p = P.body.pos.clone();
     audio.quakeSlam ? audio.quakeSlam(p) : audio.crash(p, 0.95);
     ctx.effects.shakeAmt += 0.65; ctx.input.haptic('crit');
-    fx.ring(p.clone().add(_w.set(0, 0.2, 0)), 6.5, 0.45);
-    fx.ring(p.clone().add(_w.set(0, 0.5, 0)), 4.6, 0.3);
-    ctx.effects.strokeBurst(p.clone().add(_w.set(0, 0.5, 0)), INK.ORANGE, 34, 15, { life: 0.42, size: 0.055 });
+    fx.ring(p.clone().add(_w.set(0, 0.2, 0)), 7.2, 0.48);
+    fx.ring(p.clone().add(_w.set(0, 0.5, 0)), 5.0, 0.34);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(p, [1.0, 0.58, 0.16], 16, 5.4, 0.28);
+    if (fx.smoke) fx.smoke.burst(p, 8, { hot: 0.35, size: 0.42, rise: 2.2, life: 1.1, radius: 1.8 });
+    ctx.effects.strokeBurst(p.clone().add(_w.set(0, 0.5, 0)), INK.ORANGE, 36, 16, { life: 0.44, size: 0.058 });
     for (const e of ctx.enemies.enemies) {
       if (!e.alive || e.center.distanceTo(p) > 6.4) continue;
       const d = e.center.clone().sub(p).setY(0.35).normalize();
@@ -120,11 +122,15 @@ export class Earthbreaker extends ExtraBase {
     this.cd = Math.max(0, this.cd - dt);
     this.slamCd = Math.max(0, this.slamCd - dt);
     if (this.slamAir) {
-      if (P.body.onGround) { this.slamAir = false; this._seismicSlam(); }
+      if (this.slamTimer > 0) {
+        this.slamTimer -= dt;
+        if (this.slamTimer <= 0) P.body.vel.y = Math.min(P.body.vel.y, -24);
+      }
+      if (P.body.onGround) { this.slamAir = false; this.slamTimer = 0; this._seismicSlam(); }
     }
     if (st.aim && !st.blockFire && this.slamCd <= 0) {
-      if (!P.body.onGround) { P.body.vel.y = Math.min(P.body.vel.y, -26); this.slamAir = true; this.slamCd = 2.8; }
-      else { P.body.vel.y = Math.max(P.body.vel.y, 8.2); P.body.onGround = false; this.slamAir = true; this.slamCd = 2.8; setTimeout(() => { if (this.slamAir) P.body.vel.y = -24; }, 140); }
+      if (!P.body.onGround) { P.body.vel.y = Math.min(P.body.vel.y, -26); this.slamAir = true; this.slamTimer = 0; this.slamCd = 2.8; }
+      else { P.body.vel.y = Math.max(P.body.vel.y, 8.2); P.body.onGround = false; this.slamAir = true; this.slamTimer = 0.14; this.slamCd = 2.8; }
       this.recoilRot.kick(-10, 0, 2);
     }
     if (this.swingT > 0) {
@@ -192,7 +198,9 @@ export class AstralChakrams extends ExtraBase {
             if (!e.alive || hitSet.has(e) || e.center.distanceTo(mesh.position) > 1.25) continue;
             hitSet.add(e); hits++;
             ctx.enemies.damage(e, 68, { point: e.center.clone(), dir: dir.clone(), part: 'torso', source: 'glaive', crit: false });
-            ctx.effects.strokeBurst(e.center, INK.GOLD, 12, 9, { life: 0.28, size: 0.04 });
+            ctx.effects.strokeBurst(e.center, INK.GOLD, 16, 11, { life: 0.3, size: 0.045 });
+            fx.ring(e.center.clone(), 2.4, 0.22);
+            if (ctx.effects.flashLight) ctx.effects.flashLight(e.center, [1.0, 0.82, 0.28], 9, 3.6, 0.14);
             // ricochet to next enemy within 8m
             let next = null, nd = 8.2;
             for (const o of ctx.enemies.enemies) { if (!o.alive || hitSet.has(o)) continue; const d = o.center.distanceTo(mesh.position); if (d < nd) { nd = d; next = o; } }
@@ -292,7 +300,8 @@ export class Starbow extends ExtraBase {
     const maxD = hitW ? hitW.dist : 180;
     const endPt = hitW ? hitW.point.clone() : o.clone().addScaledVector(d, maxD);
     this.muzzle.getWorldPosition(_w);
-    ctx.effects.tracer(_w, endPt, INK.GOLD, 0.045 + 0.045 * c, 0.22);
+    ctx.effects.tracer(_w, endPt, INK.GOLD, 0.058 + 0.058 * c, 0.26);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(_w, [1.0, 0.84, 0.36], 11, 4.4, 0.16);
     // Pierce EVERY enemy in line; 3x bonus damage against flying Sky Dragons
     let rem = maxD, start = o.clone(), ignore = null;
     for (let k = 0; k < 6; k++) {
@@ -302,7 +311,8 @@ export class Starbow extends ExtraBase {
       const baseDmg = 95 + 185 * c;
       const dmg = Math.round(baseDmg * (he.part === 'head' ? 1.8 : 1) * (isDragon ? 3 : 1));
       ctx.enemies.damage(he.enemy, dmg, { point: he.point.clone(), dir: d.clone(), part: he.part, source: 'starbow', crit: he.part === 'head' || isDragon });
-      ctx.effects.strokeBurst(he.point, INK.GOLD, 16, 11, { life: 0.3, size: 0.045 });
+      ctx.effects.strokeBurst(he.point, INK.GOLD, 18, 12, { life: 0.32, size: 0.048 });
+      ctx.spellfx && ctx.spellfx.ring(he.point.clone(), isDragon ? 4.4 : 2.6, 0.24);
       ignore = he.enemy; rem -= he.dist; start.copy(he.point).addScaledVector(d, 0.25);
       if (rem <= 0.5) break;
     }
@@ -316,7 +326,8 @@ export class Starbow extends ExtraBase {
     const target = hitW ? hitW.point.clone() : P.eye.clone().addScaledVector(P.forward, 20);
     target.y = Math.max(0.2, target.y);
     let left = 12, t = 0;
-    fx.ring(target.clone().add(_w.set(0, 0.2, 0)), 6.2, 1.8);
+    fx.ring(target.clone().add(_w.set(0, 0.2, 0)), 6.6, 1.8);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(target, [1.0, 0.82, 0.32], 16, 4.8, 0.38);
     fx.add({
       update: (dt) => {
         t -= dt;
@@ -324,8 +335,9 @@ export class Starbow extends ExtraBase {
           t = 0.16; left--;
           const p = target.clone().add(_w2.set(rand(-4.8, 4.8), 0, rand(-4.8, 4.8)));
           const s = p.clone().add(_w3.set(rand(-2, 2), 28, rand(-2, 2)));
-          ctx.effects.tracer(s, p, INK.GOLD, 0.075, 0.28);
-          ctx.effects.strokeBurst(p, INK.GOLD, 10, 8, { life: 0.25, size: 0.04 });
+          ctx.effects.tracer(s, p, INK.GOLD, 0.095, 0.3);
+          ctx.effects.strokeBurst(p, INK.GOLD, 12, 9, { life: 0.28, size: 0.044 });
+          fx.ring(p.clone(), 2.8, 0.22);
           audio.bladeRain && audio.bladeRain(p);
           for (const e of ctx.enemies.enemies) {
             if (e.alive && e.center.distanceTo(p) < 3.6) ctx.enemies.damage(e, 58, { point: e.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'starbow', crit: false });
@@ -414,8 +426,11 @@ export class SoulScythe extends ExtraBase {
           if (ctx.domain && ctx.domain.cd > 0) ctx.domain.cd = Math.max(0, ctx.domain.cd - (ctx.domain.cdMax || 35) * 0.025);
         }
         if (hits.length) {
+          const hp = P.eye.clone().addScaledVector(P.forward, 2.0);
+          ctx.effects.strokeBurst(hp, INK.RED, 18, 12, { life: 0.28, size: 0.046 });
+          if (ctx.effects.flashLight) ctx.effects.flashLight(hp, [1.0, 0.16, 0.26], 11, 4.2, 0.18);
           audio.reaperSwing ? audio.reaperSwing(P.eye) : audio.katanaHit();
-          ctx.game.hitstop(0.06, 0.2); ctx.effects.shakeAmt += 0.14;
+          ctx.game.hitstop(0.06, 0.2); ctx.effects.shakeAmt += 0.16;
         }
       }
     } else if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0) {
@@ -472,10 +487,12 @@ export class ArcaneMortar extends ExtraBase {
     const v = P.forward.clone().multiplyScalar(21).add(_w2.set(0, 5.5, 0));
     let t = 0, split = false;
     const explode = (pos, dmg = 165, r = 5.6) => {
-      ctx.effects.explosion(pos, r * 0.6, cluster ? INK.ORANGE : INK.GREEN);
-      fx.ring(pos.clone(), r * 1.1, 0.35);
+      ctx.effects.explosion(pos, r * 0.68, cluster ? INK.ORANGE : INK.GREEN);
+      fx.ring(pos.clone(), r * 1.18, 0.38);
+      if (fx.smoke) fx.smoke.burst(pos, 7, { hot: 0.55, size: 0.36, rise: 3.0, life: 1.3, radius: r * 0.25 });
+      if (ctx.effects.flashLight) ctx.effects.flashLight(pos, cluster ? [1.0, 0.55, 0.18] : [0.38, 1.0, 0.48], 14, 4.8, 0.26);
       audio.explosion(pos);
-      ctx.enemies.blastEnemies(pos, r, dmg, null);
+      ctx.enemies.blastEnemies(pos, r, dmg, null, 'mortar');
     };
     fx.add({
       update: (dt) => {
@@ -535,6 +552,48 @@ export class ArcaneMortar extends ExtraBase {
 // Stage 2: Mid-air separation splits it into 18 micro-munitions fanning radially in an umbrella arc.
 // Stage 3: Delayed cascading shockwave blanketing a 22m AoE zone with fiery craters, rubble & knockback.
 // Secondary (SALVO): Fires a quick 3-warhead spread (6 mini-missiles each = 18 rapid carpet hits).
+let _missileAssets = null;
+export function getMissileAssets() {
+  if (_missileAssets) return _missileAssets;
+  const T = getTextures();
+  _missileAssets = {
+    mGeo: new THREE.CylinderGeometry(0.068, 0.095, 0.78, 8).rotateX(Math.PI / 2),
+    tipGeo: new THREE.ConeGeometry(0.07, 0.28, 8).rotateX(-Math.PI / 2),
+    finGeo: new THREE.BoxGeometry(0.32, 0.014, 0.19),
+    flameGeo: new THREE.ConeGeometry(0.07, 0.34, 6).rotateX(Math.PI / 2),
+    subGeo: new THREE.CylinderGeometry(0.032, 0.042, 0.34, 6).rotateX(Math.PI / 2),
+    subTipGeo: new THREE.ConeGeometry(0.034, 0.13, 6).rotateX(-Math.PI / 2),
+    subFinGeo: new THREE.BoxGeometry(0.14, 0.008, 0.085),
+    subFlameGeo: new THREE.ConeGeometry(0.034, 0.16, 6).rotateX(Math.PI / 2),
+    bodyMat: makeInkMaterial({ ink: INK.STEEL, ...(T ? { albedo: T.titaniumPod.albedo, normalMap: T.titaniumPod.normal } : {}) }),
+    goldMat: makeInkMaterial({ ink: INK.GOLD }),
+    glowMat: makeInkMaterial({ ink: INK.FIRE, fill: true }),
+    crimsonMat: makeInkMaterial({ ink: INK.RED, fill: true }),
+  };
+  return _missileAssets;
+}
+export function buildSharedMissileMesh(isSub = false, crimson = false) {
+  const A = getMissileAssets();
+  const scale = isSub ? 0.44 : 1.0;
+  const grp = new THREE.Group();
+  grp.add(new THREE.Mesh(isSub ? A.subGeo : A.mGeo, A.bodyMat));
+  const tip = new THREE.Mesh(isSub ? A.subTipGeo : A.tipGeo, crimson ? A.crimsonMat : A.goldMat);
+  tip.position.z = -0.46 * scale; grp.add(tip);
+  const fGeo = isSub ? A.subFinGeo : A.finGeo;
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.Mesh(fGeo, A.goldMat);
+    f.position.z = 0.28 * scale;
+    f.rotation.z = (i * Math.PI) / 2;
+    grp.add(f);
+  }
+  const ex = new THREE.Mesh(isSub ? A.subFlameGeo : A.flameGeo, crimson ? A.crimsonMat : A.glowMat);
+  ex.position.z = 0.44 * scale;
+  grp.add(ex);
+  grp.userData.noShadow = true;
+  grp.userData.exhaust = ex;
+  return grp;
+}
+
 export class JerichoMissile extends ExtraBase {
   constructor(ctx) {
     super(ctx, {
@@ -632,41 +691,10 @@ export class JerichoMissile extends ExtraBase {
       }
     }
   }
-  _buildMissileMesh(geo, tipGeo, finGeo, flameGeo, bodyMat, goldMat, glowMat, scale = 1) {
-    const grp = new THREE.Group();
-    grp.add(new THREE.Mesh(geo, bodyMat));
-    const tip = new THREE.Mesh(tipGeo, goldMat);
-    tip.position.z = -0.46 * scale; grp.add(tip);
-    for (let i = 0; i < 4; i++) {
-      const f = new THREE.Mesh(finGeo, goldMat);
-      f.position.z = 0.28 * scale;
-      f.rotation.z = (i * Math.PI) / 2;
-      grp.add(f);
-    }
-    const ex = new THREE.Mesh(flameGeo, glowMat);
-    ex.position.z = 0.44 * scale;
-    grp.add(ex);
-    grp.userData.noShadow = true;
-    grp.userData.exhaust = ex;
-    return grp;
-  }
   _spawnJericho(salvo, ult, yawOffset = 0, pitchBoost = 0) {
     const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
     if (P) P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 7.0); // Never crushed by own Jericho debris
-    const T = getTextures();
-    const mGeo = new THREE.CylinderGeometry(0.068, 0.095, 0.78, 10).rotateX(Math.PI / 2);
-    const tipGeo = new THREE.ConeGeometry(0.07, 0.28, 10).rotateX(-Math.PI / 2);
-    const finGeo = new THREE.BoxGeometry(0.32, 0.014, 0.19);
-    const flameGeo = new THREE.ConeGeometry(0.07, 0.34, 8).rotateX(Math.PI / 2);
-    const subGeo = new THREE.CylinderGeometry(0.032, 0.042, 0.34, 8).rotateX(Math.PI / 2);
-    const subTipGeo = new THREE.ConeGeometry(0.034, 0.13, 8).rotateX(-Math.PI / 2);
-    const subFinGeo = new THREE.BoxGeometry(0.14, 0.008, 0.085);
-    const subFlameGeo = new THREE.ConeGeometry(0.034, 0.16, 6).rotateX(Math.PI / 2);
-
-    const bodyMat = makeInkMaterial({ ink: INK.STEEL, ...(T ? { albedo: T.titaniumPod.albedo, normalMap: T.titaniumPod.normal } : {}) });
-    const mMat = makeInkMaterial({ ink: INK.GOLD });
-    const glowMat = makeInkMaterial({ ink: INK.FIRE, fill: true });
-    const warhead = this._buildMissileMesh(mGeo, tipGeo, finGeo, flameGeo, bodyMat, mMat, glowMat, 1.0);
+    const warhead = buildSharedMissileMesh(false, false);
 
     const start = new THREE.Vector3();
     this.muzzle.getWorldPosition(start);
@@ -683,14 +711,7 @@ export class JerichoMissile extends ExtraBase {
     const vel = dir.clone().multiplyScalar(speed);
     const splitAt = salvo ? 0.36 : 0.52;
     const subCount = salvo ? 6 : 18;
-    let t = 0, smokeT = 0, aliveSubs = 0;
-
-    const disposeShared = () => {
-      if (aliveSubs <= 0) {
-        bodyMat.dispose(); mMat.dispose(); glowMat.dispose();
-        subGeo.dispose(); subTipGeo.dispose(); subFinGeo.dispose(); subFlameGeo.dispose();
-      }
-    };
+    let t = 0, smokeT = 0;
 
     const doSplit = (origin) => {
       audio.jerichoSplit(origin);
@@ -707,10 +728,9 @@ export class JerichoMissile extends ExtraBase {
       const targets = ctx.enemies.enemies.filter((e) => e.alive && e.center.distanceTo(origin) < 38);
       const impacts = [];
       let boomTriggered = false, boomFired = false;
-      aliveSubs = subCount;
 
       for (let i = 0; i < subCount; i++) {
-        const sub = this._buildMissileMesh(subGeo, subTipGeo, subFinGeo, subFlameGeo, bodyMat, i % 2 === 0 ? glowMat : mMat, glowMat, 0.44);
+        const sub = buildSharedMissileMesh(true, i % 2 === 0);
         sub.position.copy(origin);
         ctx.scene.add(sub);
 
@@ -794,7 +814,7 @@ export class JerichoMissile extends ExtraBase {
             }
             return true;
           },
-          dispose: () => { ctx.scene.remove(sub); aliveSubs--; disposeShared(); },
+          dispose: () => { ctx.scene.remove(sub); },
         });
       }
     };
@@ -823,7 +843,7 @@ export class JerichoMissile extends ExtraBase {
         }
         return true;
       },
-      dispose: () => { ctx.scene.remove(warhead); mGeo.dispose(); tipGeo.dispose(); finGeo.dispose(); flameGeo.dispose(); disposeShared(); },
+      dispose: () => { ctx.scene.remove(warhead); },
     });
   }
   _fire(salvo, ult) {

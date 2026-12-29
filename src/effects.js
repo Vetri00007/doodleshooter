@@ -236,38 +236,38 @@ export class Effects {
   // outward, embers rising, black smoke rolling up after it, and a scorched decal on whatever is below.
   boom(pos, radius = 5) {
     const k = radius / 5;
-    for (let i = 0; i < 5; i++) {
-      _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.6));
-      this._spawn('drop', pos, _v, { size: rand(2.1, 3.2) * k, life: rand(0.32, 0.48), ink: i === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -2.2, drag: 3.4, collide: null, grow: 3.3, shrink: true });
+    for (let i = 0; i < 4; i++) {
+      _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.4));
+      this._spawn('drop', pos, _v, { size: rand(0.85, 1.35) * k, life: rand(0.26, 0.4), ink: i === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -2.0, drag: 3.4, collide: null, grow: 1.9, shrink: true });
     }
-    for (let i = 0; i < 28; i++) {
-      _v.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 8.2));
-      this._spawn('drop', pos, _v, { size: rand(0.85, 1.85) * k, life: rand(0.38, 0.68), ink: i % 5 === 0 ? INK.BLACK : i % 3 === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -3.2, drag: 4.2, collide: null, grow: 2.9, shrink: true });
+    for (let i = 0; i < 18; i++) {
+      _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 7.5));
+      this._spawn('drop', pos, _v, { size: rand(0.45, 0.85) * k, life: rand(0.32, 0.56), ink: i % 5 === 0 ? INK.BLACK : i % 3 === 0 ? INK.FIRE : INK.ORANGE, fill: true, gravity: -2.8, drag: 4.2, collide: null, grow: 1.9, shrink: true });
     }
     // hot sparks & rising embers
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 20; i++) {
       _v.set(rand(-1, 1), rand(0.2, 1.2), rand(-1, 1)).normalize().multiplyScalar(rand(5, 15) * k);
-      this._spawn('stroke', pos, _v, { size: rand(0.03, 0.065) * k, life: rand(0.55, 1.15), ink: i % 2 ? INK.FIRE : INK.GOLD, fill: true, gravity: -1.8, stretch: 0.045, drag: 2.4, collide: null });
+      this._spawn('stroke', pos, _v, { size: rand(0.03, 0.06) * k, life: rand(0.5, 1.0), ink: i % 2 ? INK.FIRE : INK.GOLD, fill: true, gravity: -1.8, stretch: 0.045, drag: 2.4, collide: null });
     }
     // thick ink strokes flung outward, a few black ones for weight
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 42; i++) {
       _v.set(rand(-1, 1), rand(-0.15, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(14, 34) * k);
-      this._spawn('stroke', pos, _v, { size: rand(0.09, 0.2) * k, life: rand(0.3, 0.55), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.09, drag: 2.2, collide: null });
+      this._spawn('stroke', pos, _v, { size: rand(0.075, 0.16) * k, life: rand(0.28, 0.5), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.09, drag: 2.2, collide: null });
     }
     // black soot that splatters onto whatever it lands on
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 18; i++) {
       _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(3, 10) * k);
-      this._spawn('drop', pos, _v, { size: rand(0.06, 0.14), life: rand(0.8, 1.6), ink: INK.BLACK, collide: 'decal', gravity: 16, decalSize: rand(3, 7) * k });
+      this._spawn('drop', pos, _v, { size: rand(0.05, 0.12), life: rand(0.75, 1.4), ink: INK.BLACK, collide: 'decal', gravity: 16, decalSize: rand(3, 6.5) * k });
     }
     // a rising column of billowing dark soot smoke puffs
-    for (let i = 0; i < 20; i++) {
-      _v.set(rand(-1, 1), rand(0.8, 2.2), rand(-1, 1)).multiplyScalar(rand(1.2, 3.6));
-      this._spawn('drop', pos, _v, { size: rand(0.38, 0.78) * k, life: rand(1.25, 2.3), ink: i % 3 === 0 ? INK.SMOKE : INK.BLACK, fill: false, gravity: -2.4, drag: 2.2, collide: null, grow: 3.8, shrink: true });
+    for (let i = 0; i < 12; i++) {
+      _v.set(rand(-1, 1), rand(0.8, 2.2), rand(-1, 1)).multiplyScalar(rand(1.2, 3.2));
+      this._spawn('drop', pos, _v, { size: rand(0.28, 0.52) * k, life: rand(1.0, 1.9), ink: i % 3 === 0 ? INK.SMOKE : INK.BLACK, fill: false, gravity: -2.4, drag: 2.2, collide: null, grow: 2.2, shrink: true });
     }
     // hot flying shrapnel/rock embers bouncing off ground
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 10; i++) {
       _v.set(rand(-1, 1), rand(0.45, 1.35), rand(-1, 1)).normalize().multiplyScalar(rand(8, 20) * k);
-      this._spawn('stroke', pos, _v, { size: rand(0.05, 0.11) * k, life: rand(0.7, 1.4), ink: i % 2 ? INK.FIRE : INK.BLACK, collide: 'decal', gravity: 24, stretch: 0.055, drag: 0.65, decalSize: rand(1.6, 3.2) * k });
+      this._spawn('stroke', pos, _v, { size: rand(0.045, 0.09) * k, life: rand(0.65, 1.25), ink: i % 2 ? INK.FIRE : INK.BLACK, collide: 'decal', gravity: 24, stretch: 0.055, drag: 0.65, decalSize: rand(1.6, 3.2) * k });
     }
     this.flashLight(pos, [1.0, 0.56, 0.18], 18 * k, 5.2 * Math.min(1.8, k), 0.34);
     this.bloodPool(pos, radius * 0.85, INK.BLACK); this.shakeAmt = Math.min(1.8, this.shakeAmt + 0.78);
@@ -283,10 +283,10 @@ export class Effects {
   // a lighter blast for chains of many: the fireball, a ring of strokes and a little smoke
   blast(pos, radius = 4) {
     const k = radius / 5;
-    for (let i = 0; i < 3; i++) { _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.6)); this._spawn('drop', pos, _v, { size: rand(2.0, 3.0) * k, life: rand(0.3, 0.45), ink: i ? INK.ORANGE : INK.FIRE, fill: true, gravity: -2, drag: 3.2, collide: null, grow: 3.2, shrink: true }); }
-    for (let i = 0; i < 10; i++) { _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 8)); this._spawn('drop', pos, _v, { size: rand(0.85, 1.7) * k, life: rand(0.35, 0.58), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, fill: true, gravity: -3, drag: 4, collide: null, grow: 2.8, shrink: true }); }
-    for (let i = 0; i < 18; i++) { _v.set(rand(-1, 1), rand(-0.1, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(14, 32) * k); this._spawn('stroke', pos, _v, { size: rand(0.1, 0.2) * k, life: rand(0.3, 0.5), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.09, drag: 2.2, collide: null }); }
-    for (let i = 0; i < 6; i++) { _v.set(rand(-1, 1), rand(0.8, 2.0), rand(-1, 1)).multiplyScalar(rand(1.2, 3.4)); this._spawn('drop', pos, _v, { size: rand(0.4, 0.8) * k, life: rand(1.0, 1.8), ink: INK.BLACK, fill: false, gravity: -2, drag: 2.4, collide: null, grow: 3.6, shrink: true }); }
+    for (let i = 0; i < 3; i++) { _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.3, 1.4)); this._spawn('drop', pos, _v, { size: rand(0.75, 1.2) * k, life: rand(0.24, 0.38), ink: i ? INK.ORANGE : INK.FIRE, fill: true, gravity: -2, drag: 3.2, collide: null, grow: 1.85, shrink: true }); }
+    for (let i = 0; i < 8; i++) { _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 7.2)); this._spawn('drop', pos, _v, { size: rand(0.38, 0.72) * k, life: rand(0.28, 0.48), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, fill: true, gravity: -2.8, drag: 4, collide: null, grow: 1.8, shrink: true }); }
+    for (let i = 0; i < 14; i++) { _v.set(rand(-1, 1), rand(-0.1, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(14, 32) * k); this._spawn('stroke', pos, _v, { size: rand(0.08, 0.16) * k, life: rand(0.25, 0.45), ink: i % 4 === 0 ? INK.BLACK : INK.ORANGE, gravity: 8, stretch: 0.09, drag: 2.2, collide: null }); }
+    for (let i = 0; i < 5; i++) { _v.set(rand(-1, 1), rand(0.8, 2.0), rand(-1, 1)).multiplyScalar(rand(1.2, 3.0)); this._spawn('drop', pos, _v, { size: rand(0.24, 0.46) * k, life: rand(0.85, 1.5), ink: INK.BLACK, fill: false, gravity: -2, drag: 2.4, collide: null, grow: 2.0, shrink: true }); }
   }
   fountain(pos, dir, dur = 0.8, ink = INK.BLOOD) { this._spawn('emitter', pos, dir, { life: dur, ink, rate: 40, size: 0.05 }); }
   // An arterial spurt that rides on a stump: it follows the object as the body falls or runs, sprays
@@ -312,7 +312,8 @@ export class Effects {
   _spawn(kind, pos, vel, o = {}) {
     const ink = o.ink ?? INK.BLOOD;
     // past the budget, loose droplets are simply not made (emitters and big effects still are)
-    if (this.particles.length > 2400 && kind !== 'emitter' && (o.size ?? 0.05) < 0.08) return { kind, life: 0 };
+    if (this.particles.length > 1650 && kind !== 'emitter' && (o.size ?? 0.05) < 0.14) return { kind, life: 0 };
+    if (this.particles.length > 1200 && kind !== 'emitter' && (o.size ?? 0.05) < 0.075) return { kind, life: 0 };
     const p = { kind, pos: pos.clone(), vel: vel ? vel.clone() : null, life: o.life ?? 1, maxLife: o.life ?? 1, size: o.size ?? 0.05, ink, fill: o.fill ?? glows(ink), gravity: o.gravity ?? 20, drag: o.drag ?? 0, collide: o.collide ?? null, stretch: o.stretch ?? 0.03, len: o.len ?? 0, axis: o.axis ?? null, decalSize: o.decalSize ?? 3, shrink: o.shrink ?? true, rate: o.rate ?? 0, acc: 0, grow: o.grow ?? 0 };
     this.particles.push(p); return p;
   }
@@ -321,7 +322,7 @@ export class Effects {
     mesh.position.copy(pos); this.scene.add(mesh);
     const d = { mesh, vel: vel.clone(), ang: angVel.clone(), life: o.life ?? 10, radius: o.radius ?? 0.18, blood: o.blood ?? false, rest: false, bloodT: 0, bounces: 0, baseScale: mesh.scale.clone() };
     this.debrisList.push(d); if (d.blood) this.gibsAlive++;
-    if (this.debrisList.length > 360) { const old = this.debrisList.shift(); this.scene.remove(old.mesh); if (old.blood) this.gibsAlive--; }
+    if (this.debrisList.length > 240) { const old = this.debrisList.shift(); this.scene.remove(old.mesh); if (old.blood) this.gibsAlive--; }
     return d;
   }
 

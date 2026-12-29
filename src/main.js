@@ -648,6 +648,7 @@ enemies.onKill = (e, info, over) => {
   if (info.source === 'starbow') { label = 'Astral pierce'; pts += 60; }
   if (info.source === 'reaper') { label = 'Soul reaped'; pts += 45; }
   if (info.source === 'mortar') { label = 'Blasted!'; pts += 40; }
+  if (info.source === 'tenrings') { label = info.crit ? 'Ten Rings Crit!' : 'Ten Rings Strike'; pts += 55; }
   if (info.source === 'jericho') { label = 'Jericho Strike'; pts += 65; }
   if (info.source === 'cleave') { label = 'Void Slash · split in two'; pts += 100; }
   if (info.source === 'fall') label = 'Fell into the abyss';
@@ -738,7 +739,7 @@ function updateFocus(dt) {
 }
 
 // ---------------- free for all: spawning, death, scoring ----------------
-const HOW = { flame: "Dragon's Breath", storm: 'Storm Rod', void: 'Void Orb', katana: 'Runeblade', sniper: 'Heavy Crossbow', frost: 'Frost Sentinel', laser: 'Laser Gun', cleave: 'Void Slash', grenade: 'Fireball', deflect: 'their own arrow' };
+const HOW = { flame: "Dragon's Breath", storm: 'Storm Rod', void: 'Void Orb', katana: 'Runeblade', tenrings: 'Ten Rings', sniper: 'Ten Rings', frost: 'Frost Sentinel', laser: 'Laser Gun', cleave: 'Void Slash', grenade: 'Fireball', deflect: 'their own ring' };
 const howWord = (src) => HOW[src] || null;
 const spawnSpots = () => (level.arenaSpawns && level.arenaSpawns.length ? level.arenaSpawns : level.spawns);
 function arenaSpawn() {

@@ -1,7 +1,7 @@
 // Modular Weapon Registry for all 11 Kingdom of Dawn weapons.
 // Drives the 6-slot bottom hotbar, the 11-slot Radial Weapon Wheel (0.25x slow-mo),
 // and optional Wave unlock milestones (bypassed when "Unlock All Weapons" is ON).
-import { DragonBreath, StormRod, VoidOrb, Runeblade, HeavyCrossbow, LaserGun } from './weapons.js';
+import { DragonBreath, StormRod, VoidOrb, Runeblade, TenRings, LaserGun } from './weapons.js';
 import { Earthbreaker, AstralChakrams, Starbow, SoulScythe, ArcaneMortar, JerichoMissile } from './weapons_extra.js';
 
 export const WEAPON_REGISTRY = [
@@ -9,7 +9,27 @@ export const WEAPON_REGISTRY = [
   { id: 'storm', name: 'Storm Rod', short: 'STORM', category: 'elemental', slotGroup: 1, damage: '14 Chain / 135 Clap', manaCost: 30, ammoType: 'mana', cooldown: 0.1, fireMode: 'chain', icon: 'bolt', unlockWave: 1, build: (ctx) => new StormRod(ctx) },
   { id: 'void', name: 'Void Orb', short: 'VOID', category: 'arcane', slotGroup: 2, damage: '52 Bolt / 200-520 Well', manaCost: 12, ammoType: 'mana', cooldown: 0.35, fireMode: 'charge', icon: 'orb', unlockWave: 1, build: (ctx) => new VoidOrb(ctx) },
   { id: 'katana', name: 'Runeblade', short: 'BLADE', category: 'melee', slotGroup: 3, damage: '75-101 Combo + Wave', manaCost: 0, ammoType: 'none', cooldown: 0.32, fireMode: 'melee', icon: 'slash', unlockWave: 1, build: (ctx) => new Runeblade(ctx) },
-  { id: 'crossbow', name: 'Heavy Crossbow', short: 'XBOW', category: 'ranged', slotGroup: 4, damage: '115 / 288 HS (x2.5)', manaCost: 0, ammoType: 'mag-8', cooldown: 0.38, fireMode: 'semi', icon: 'crossbow', unlockWave: 1, build: (ctx) => new HeavyCrossbow(ctx) },
+  {
+    id: 'tenrings',
+    name: 'Ten Rings',
+    short: 'RINGS',
+    category: 'mystic',
+    slotGroup: 4,
+    damage: '108 x3 Ricochet (2.5x HS) / 185 Slam',
+    manaCost: 0,
+    ammoType: 'none',
+    cooldown: 0.21,
+    fireMode: 'ring',
+    icon: 'tenrings',
+    unlockWave: 1,
+    perks: [
+      'Dual-Wrist Ten Rings: 5 forged-gold mystic rings orbit each forearm in real time.',
+      'Ricochet Volley: Zero-recoil energy rings bounce across up to 3 enemies with 2.5x headshot crits.',
+      'Ten-Ring Whip Slam (Alt-Fire): Hurls all 10 rings downrange, staggering hordes & shattering cover.',
+      'Domain Resonance: Inside Domain Expansion, every shot calls giant golden rings from the sky.',
+    ],
+    build: (ctx) => new TenRings(ctx),
+  },
   {
     id: 'laser',
     name: 'Laser Gun',
@@ -60,4 +80,4 @@ export const WEAPON_REGISTRY = [
 ];
 
 export const WEAPON_MAP = Object.fromEntries(WEAPON_REGISTRY.map((w) => [w.id, w]));
-export const DEFAULT_QUICKBAR_IDS = ['flame', 'storm', 'void', 'katana', 'crossbow', 'laser', 'jericho'];
+export const DEFAULT_QUICKBAR_IDS = ['flame', 'storm', 'void', 'katana', 'tenrings', 'laser', 'jericho'];

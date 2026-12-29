@@ -261,30 +261,30 @@ export class HUD {
 
 export const KB_KEYS = { fire: 'LMB', aim: 'RMB', block: 'RMB', jump: 'Space', sprint: 'Shift', slide: 'C', dash: 'C', grapple: 'Q', melee: 'F', reload: 'R', grenade: 'B', domain: 'G', focus: 'LMB + RMB (or X)', next: 'Wheel', pause: 'Esc', confirm: 'Space', score: 'Tab' };
 export const PAD_KEYS = { fire: 'R2', aim: 'L2', block: 'L2', jump: '✕', sprint: 'L3', slide: '○', dash: '○', grapple: 'L1', melee: 'R1', reload: '□', grenade: 'R3', focus: 'L2 + R2', next: '△', pause: 'Options', confirm: '✕', score: 'Create' };
-export const TOUCH_KEYS = { fire: 'CAST', aim: 'BLOCK', block: 'BLOCK', jump: 'JUMP', sprint: 'STICK UP', slide: 'SLIDE', dash: 'DASH', grapple: 'HOOK', melee: 'CUT', reload: 'MANA', grenade: 'FRAG', focus: 'EXEC', fly: 'FLY', domain: 'DOMAIN', next: 'WEAPON BAR', pause: 'PAUSE', confirm: 'TAP SCREEN', score: 'SCORE' };
+export const TOUCH_KEYS = { fire: 'CAST', aim: 'BLOCK', block: 'BLOCK', jump: 'JUMP', sprint: 'STICK UP', slide: 'SLIDE', dash: 'DASH', grapple: 'WEB', melee: 'CUT', reload: 'MANA', grenade: 'FRAG', focus: 'EXEC', fly: 'FLY', domain: 'DOMAIN', next: 'WEAPON BAR', pause: 'PAUSE', confirm: 'TAP SCREEN', score: 'SCORE' };
 export const CONTROLS_HTML = `
 <div class="cols">
   <div><div class="colhead">Mouse + Keyboard</div>
     <div><b>WASD</b> move &nbsp; <b>Mouse</b> look &nbsp; <b>Shift</b> sprint</div>
-    <div><b>LMB</b> cast (hold) / swing &nbsp; <b>RMB</b> raise sword to block</div>
+    <div><b>LMB</b> cast (hold) / swing &nbsp; <b>RMB</b> block / alt-fire / Ring Slam</div>
     <div><b>Space</b> jump (again on a wall = wall jump)</div>
     <div><b>Space</b> again in the air = double jump</div>
-    <div><b>Z</b> or <b>Space</b> twice in the air = fly (<b>W</b> thrust · <b>Shift</b> boost · <b>S</b> brake · you fly where you look)</div>
+    <div><b>Z</b> or <b>Space</b> twice in the air = fly (<b>W</b> thrust · <b>Shift</b> boost · <b>S</b> brake)</div>
     <div><b>C</b> slide on the ground · dash in the air</div>
-    <div><b>Q / E</b> grapple: tap to swing, hold to reel in, jump to launch</div>
+    <div><b>Q / E</b> Web-Shooter: swing, hold to reel in, jump to Web-Zip</div>
     <div><b>F</b> quick Runeblade swing &nbsp; <b>M</b> music &nbsp; mana refills on its own</div>
-    <div>Runeblade: <b>hold LMB 5 seconds</b> for the Void Slash</div>
+    <div>Runeblade: <b>hold LMB 2.8 seconds</b> for the Void Slash (shielded)</div>
     <div><b>B</b> fireball · hold to throw further</div>
     <div><b>Tab</b> scoreboard (online) &nbsp; <b>Esc</b> pause</div>
-    <div><b>G</b> (or <b>Left + Right Alt</b>) Sukuna Domain Expansion · Malevolent Shrine</div>
+    <div><b>G</b> (or <b>Left + Right Alt</b>) Malevolent Shrine + Missile Rain</div>
     <div><b>LMB + RMB</b> dash strike when Focus is full</div>
-    <div><b>1-6 / Wheel</b> quick bar · <b>I / ~</b> Arsenal Radial Wheel (11 weapons, 0.25x slow-mo)</div>
+    <div><b>1-7 / Wheel</b> quick bar · <b>I / ~</b> Arsenal Radial Wheel (12 weapons, 0.25x slow-mo)</div>
   </div>
   <div><div class="colhead">PS5 Controller</div>
     <div><b>Left stick</b> move &nbsp; <b>Right stick</b> look &nbsp; <b>L3</b> sprint</div>
-    <div><b>R2</b> cast (hold) / swing &nbsp; <b>L2</b> block / scope / Frost Nova</div>
+    <div><b>R2</b> cast (hold) / swing &nbsp; <b>L2</b> block / Lance / Ring Slam</div>
     <div><b>✕</b> jump &nbsp; <b>○</b> slide · air dash</div>
-    <div><b>L1</b> grapple (hold to reel in, ✕ to launch)</div>
+    <div><b>L1</b> Web-Shooter (hold to reel in, ✕ to Web-Zip)</div>
     <div><b>L2 + R2</b> dash strike when Focus is full</div>
     <div><b>R1</b> quick Runeblade swing, then back to your spell</div>
     <div><b>△</b> next weapon</div>
@@ -295,12 +295,12 @@ export const CONTROLS_HTML = `
   <div class="touchonly"><div class="colhead">Mobile Touch (Scenario-Adaptive)</div>
     <div><b>Left zone</b> dynamic joystick · push up to <b>Sprint / Boost Lock</b></div>
     <div><b>Right zone</b> smooth look / flight steering (optional <b>Gyro</b>)</div>
-    <div><b>FLAME / STORM / ORB / SLASH / BOLT / LASER</b> drag to track targets</div>
-    <div><b>BLOCK / SCOPE / LANCE</b> weapon secondary action · <b>CUT</b> quick slash</div>
+    <div><b>FIRE / STORM / ORB / BLADE / RINGS / LASER / JERICHO</b> drag to aim</div>
+    <div><b>WAVE / CLAP / BLOCK / SLAM / LANCE / SALVO</b> weapon secondary action</div>
     <div><b>FLY / LAND</b> wingsuit toggle (<b>UP</b> climb · <b>DOWN</b> dive · <b>BOOST</b> lock)</div>
-    <div><b>HOOK / REEL</b> grapple swing · <b>LAUNCH</b> boost detach</div>
-    <div><b>DOMAIN</b> expand (tap again after 3s to <b>BLAST</b> Collapse!)</div>
+    <div><b>WEB / SWING</b> Spider-Man Web-Shooter · <b>ZIP!</b> slingshot boost</div>
+    <div><b>DOMAIN</b> Malevolent Shrine + Missile Rain (tap again after 3s to <b>BLAST</b>!)</div>
     <div><b>Fireball</b> hold to arc &amp; aim · drag to <b>×</b> to cancel</div>
-    <div><b>EXEC</b> Focus dash strike (solo) · <b>Weapon bar</b> tap slots 1-6</div>
+    <div><b>EXEC</b> Focus dash strike (solo) · <b>Weapon bar</b> tap slots 1-7</div>
   </div>
 </div>`;

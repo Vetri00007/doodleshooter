@@ -1,6 +1,7 @@
 // First-person weapons: three spells (Dragon's Breath, Storm Rod, Void Orb) and the Runeblade.
 import * as THREE from 'three';
 import { makeInkMaterial, makeFlameMaterial, INK, shared } from './render.js';
+import { getTextures } from './textures.js';
 import { FlameStream } from './spellfx.js';
 import { SEE_THROUGH } from './physics.js';
 import { rand, clamp, damp, lerp, choose, Spring3, TAU } from './util.js';
@@ -276,6 +277,7 @@ export class DragonBreath extends Spell {
     // the staff bucks and shudders while it breathes
     this.root.position.x += rand(-0.004, 0.004); this.root.position.y += rand(-0.004, 0.004) + 0.006; this.root.rotation.x += 0.05;
     const fwd = P.forward; this.muzzle.getWorldPosition(_w);
+    if (Math.random() < dt * 16) pulseMuzzleLight(ctx, _w, [1.0, 0.48, 0.14], 4.8, 10, 0.08);
     this.streams.forEach((s, i) => {
       const j = i ? 1.7 : 0.7; _w2.copy(fwd).multiplyScalar(i ? rand(16, 20) : 21);
       _w2.x += rand(-j, j); _w2.y += rand(-j * 0.5, j); _w2.z += rand(-j, j); _w2.addScaledVector(P.body.vel, 0.7);
@@ -298,6 +300,7 @@ export class DragonBreath extends Spell {
       for (const e of ctx.enemies.enemies) {
         if (!e.alive || !touch(e.center, 0.45 * e.T.scale)) continue;
         ctx.enemies.damage(e, 11, { point: e.center.clone(), dir: fwd.clone(), part: 'torso', source: 'flame', dot: e.burnT > 0 }); ctx.enemies.ignite(e, 4, 26);
+        ctx.effects.strokeBurst(e.center, INK.FIRE, 4, 7, { life: 0.2, size: 0.03 });
       }
       this._hurtPlayers((t) => touch(t.center, 0.5), 7);
       if (ctx.level.breakables) for (const br of ctx.level.breakables) if (br.alive && touch(br.pos, 0.6)) ctx.breakHit(br, br.kind === 'hay' || br.kind === 'dummy' ? 12 : 3, br.pos.clone(), fwd.clone());
@@ -357,8 +360,10 @@ export class StormRod extends Spell {
           audio.skyStrike(pt); ctx.effects.shakeAmt += 0.55; ctx.input.haptic('crit');
           const sky = pt.clone().add(_w2.set(rand(-2, 2), 34, rand(-2, 2)));
           fx.bolt(sky, pt, 0.24, 0.14, 0.45, 5);
-          fx.ring(pt.clone().add(_w3.set(0, 0.3, 0)), 7.2, 0.4);
-          ctx.effects.strokeBurst(pt, INK.BOLT, 32, 16, { life: 0.4, size: 0.05 });
+          fx.ring(pt.clone().add(_w3.set(0, 0.3, 0)), 7.8, 0.42);
+          fx.ring(pt.clone().add(_w3.set(0, 1.8, 0)), 5.0, 0.3);
+          if (ctx.effects.flashLight) ctx.effects.flashLight(pt, [0.42, 0.85, 1.0], 18, 6.2, 0.28);
+          ctx.effects.strokeBurst(pt, INK.BOLT, 34, 17, { life: 0.42, size: 0.052 });
           for (const e of ctx.enemies.enemies) {
             if (!e.alive || e.center.distanceTo(pt) > 6.2) continue;
             ctx.enemies.damage(e, 135, { point: e.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'storm', crit: false });
@@ -501,7 +506,9 @@ export class VoidOrb extends Spell {
         if (Math.random() < 0.7) ctx.effects._spawn('drop', m.position, _w2.set(rand(-0.5, 0.5), rand(-0.5, 0.5), rand(-0.5, 0.5)), { size: 0.03, life: 0.22, ink: INK.ARCANE, fill: true, gravity: 0, drag: 1, collide: null });
         if (tgt && tgt.center.distanceTo(m.position) < 0.85 * tgt.T.scale + 0.2) {
           ctx.enemies.damage(tgt, 52, { point: m.position.clone(), dir: _w3.clone(), part: 'torso', source: 'void', crit: false });
-          ctx.effects.strokeBurst(m.position, INK.ARCANE, 12, 8, { life: 0.26, size: 0.04 });
+          ctx.effects.strokeBurst(m.position, INK.ARCANE, 16, 10, { life: 0.28, size: 0.044 });
+          fx.ring(m.position.clone(), 2.6, 0.24);
+          if (ctx.effects.flashLight) ctx.effects.flashLight(m.position, [0.68, 0.28, 1.0], 10, 4.0, 0.18);
           return false;
         }
         return !hitW && t < 1.8;
@@ -581,6 +588,7 @@ export function spawnVoidOrb(ctx, pos, vel, c, remote, power = 1, wellDur = null
     fx.ring(p, R * 1.5, big ? 0.9 : 0.55); fx.ring(_w.copy(p).add(_w2.set(0, 0.3, 0)), R * 0.8, 0.35); if (big) { fx.ring(_w.copy(p).add(_w2.set(0, 4, 0)), R * 1.1, 0.7); if (ctx.domain) ctx.domain.pulse(1.4); for (let i = 0; i < 40; i++) { _w.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize(); fx.smoke.spawn(_w2.copy(p).addScaledVector(_w, rand(1, 4)), { arcane: true, vel: _w.multiplyScalar(rand(10, 22)), size: rand(0.4, 0.8), grow: 2.4, rise: 1, life: rand(1.6, 3), spread: 0.4 }); } }
     for (let i = 0; i < 55; i++) { _w.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize(); fx.smoke.spawn(_w2.copy(p).addScaledVector(_w, rand(0.2, 1.2)), { arcane: Math.random() < 0.6, vel: _w.multiplyScalar(rand(3, 10)), size: rand(0.18, 0.4), grow: 2.4, rise: 1.2, life: rand(1.2, 2.6), spread: 0.5 }); }
     ctx.effects.strokeBurst(p, INK.ARCANE, 60, 18, { life: 0.5, size: 0.06 }); ctx.effects.strokeBurst(p, INK.BOLT, 30, 24, { life: 0.35, size: 0.04 });
+    if (ctx.effects.flashLight) ctx.effects.flashLight(p, [0.68, 0.25, 1.0], big ? 28 : 16, big ? 7.0 : 4.8, 0.36);
     const gnd = ctx.world.raycast(p, _w.set(0, -1, 0), R, SEE_THROUGH); if (gnd) ctx.effects.decal(gnd.point, gnd.normal, INK.BLACK, R * 0.55, 'splat');
     ctx.effects.shakeAmt += 0.9 * Math.max(0.2, 1 - dP / (R * 3)); ctx.input.rumble(0.9, 0.9, 260); audio.voidBlast(p);
   };
@@ -793,6 +801,8 @@ export class Longsword extends ViewModel {
     if (any) {
       if (heal > 0 && P.alive) P.hp = Math.min(P.maxHp, P.hp + Math.min(28, heal));
       if (this.addRuneCharge) this.addRuneCharge(0.28);
+      if (ctx.effects.flashLight) ctx.effects.flashLight(P.eye.clone().addScaledVector(P.forward, 1.5), isHeavy || this.ignitedT > 0 ? [0.68, 0.34, 1.0] : [0.42, 0.8, 1.0], 9, 3.8, 0.14);
+      ctx.effects.strokeBurst(P.eye.clone().addScaledVector(P.forward, 1.6), this.ignitedT > 0 ? INK.BOLT : INK.ARCANE, isHeavy ? 14 : 8, 9, { life: 0.24, size: 0.036 });
       audio.katanaHit(); ctx.game.hitstop(isHeavy ? 0.085 : 0.07, 0.12); ctx.effects.shakeAmt += isHeavy ? 0.18 : 0.12; ctx.input.rumble(0.7, 0.4, 90); this.recoil.kick(0, 0, 1.5);
     }
   }
@@ -1291,6 +1301,292 @@ export class HeavyCrossbow extends ViewModel {
   }
 }
 
+// ============================== SHANG-CHI TEN RINGS ==============================
+// Replaces slot #5 (Crossbow/Archer) with 10 orbiting mystic forged-iron/gold rings
+// (5 around each forearm). Zero-recoil pinpoint ring volleys ricochet across 3 foes
+// (2.5x headshot crit), and Secondary unleashes a 10-Ring Mystic Whip/Slam shockwave!
+let _tenRingAssets = null;
+function getTenRingAssets() {
+  if (_tenRingAssets) return _tenRingAssets;
+  const ringGeo = new THREE.TorusGeometry(0.24, 0.042, 7, 20);
+  const coreGeo = new THREE.TorusGeometry(0.24, 0.018, 5, 16);
+  _tenRingAssets = {
+    ringGeo,
+    coreGeo,
+    goldMat: makeInkMaterial({ ink: INK.GOLD, fill: true }),
+    boltMat: makeInkMaterial({ ink: INK.BOLT, fill: true }),
+    fireMat: makeInkMaterial({ ink: INK.FIRE, fill: true }),
+  };
+  return _tenRingAssets;
+}
+function spawnTenRingRain(ctx) {
+  const fx = ctx.spellfx;
+  const A = getTenRingAssets();
+  const list = ultTargets(ctx).slice(0, 6);
+  if (!list.length) list.push(null, null, null);
+  for (const e of list) {
+    const end = e ? e.center.clone() : pickUltTarget(ctx).point;
+    const m = new THREE.Mesh(A.ringGeo, A.goldMat);
+    m.scale.setScalar(2.8);
+    m.userData.noShadow = true;
+    m.position.set(end.x + rand(-4, 4), end.y + 32, end.z + rand(-4, 4));
+    m.rotation.x = Math.PI * 0.5;
+    ctx.scene.add(m);
+    let t = 0;
+    fx.add({
+      update: (dt) => {
+        t += dt;
+        const k = clamp(t / 0.36, 0, 1);
+        m.position.y = lerp(end.y + 32, end.y, k * k);
+        m.rotation.z += dt * 18;
+        if (k >= 1) {
+          fx.ring(_w.copy(end).setY(Math.max(0.25, end.y - 0.5)), 5.8, 0.36);
+          ctx.effects.strokeBurst(end, INK.GOLD, 16, 12, { life: 0.32, size: 0.048 });
+          for (const tg of ctx.enemies.enemies) {
+            if (!tg.alive || tg.center.distanceTo(end) > 5.0) continue;
+            ctx.enemies.damage(tg, 210, { point: tg.center.clone(), dir: _up.clone().negate(), part: 'torso', source: 'tenrings', crit: true });
+          }
+          return false;
+        }
+        return true;
+      },
+      dispose: () => { ctx.scene.remove(m); },
+    });
+  }
+}
+
+export class TenRings extends ViewModel {
+  constructor(ctx) {
+    super(ctx);
+    this.name = 'Ten Rings';
+    this.short = 'RINGS';
+    this.icon = 'tenrings';
+    this.hint = 'Zero mana · 10 mystic rings ricochet x3 (2.5x HS) · Secondary Ring Whip Slam';
+    this.kind = 'tenrings';
+    this.isGun = false;
+    this.isSpell = false;
+    this.isMag = false;
+    this.noAds = true;
+    this.cd = 0;
+    this.slamCd = 0;
+    this._spin = 0;
+    this._handIdx = 0;
+    this._ringFlashT = 0;
+    this.basePos.set(0.0, -0.22, -0.34);
+    this.baseRot.set(0.05, 0, 0);
+    this.aimPos.copy(this.basePos);
+    this.build();
+  }
+  get spreadPx() { return 0; }
+  resetSpell() { this.cd = 0; this.slamCd = 0; this._ringFlashT = 0; }
+  refill() {}
+  build() {
+    const g = this.root;
+    const T = getTextures();
+    const bracerMat = makeInkMaterial({ ink: INK.LEATHER, view: true, ...(T ? { albedo: T.tacticalLeather.albedo, normalMap: T.tacticalLeather.normal } : {}) });
+    const ringSteel = makeInkMaterial({ ink: INK.GOLD, view: true, ...(T ? { albedo: T.forgedSteel.albedo, normalMap: T.forgedSteel.normal } : {}) });
+    const ringDark = makeInkMaterial({ ink: INK.BLACK, view: true, ...(T ? { albedo: T.forgedSteel.albedo, normalMap: T.forgedSteel.normal } : {}) });
+    this._ringGlowMat = makeInkMaterial({ ink: INK.FIRE, fill: true, view: true });
+    this._blueGlowMat = makeInkMaterial({ ink: INK.BOLT, fill: true, view: true });
+    this.arms = [];
+    this.rings = [];
+    // Dual forearms (left + right martial-arts stance), 5 orbiting forged-gold mystic rings on each = 10 total!
+    for (const sx of [-1, 1]) {
+      const armG = new THREE.Group();
+      armG.position.set(sx * 0.25, -0.02, -0.1);
+      armG.rotation.set(0.18, sx * -0.16, sx * -0.12);
+      g.add(armG);
+      // Stitched leather forearm bracer + fist
+      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.054, 0.42, 8), bracerMat);
+      fore.rotation.x = Math.PI * 0.5; fore.position.set(0, 0, 0.05); armG.add(fore);
+      const fist = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 7), this.glove);
+      fist.position.set(0, 0.006, -0.17); armG.add(fist);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.045, 8), this.gold);
+      cuff.rotation.x = Math.PI * 0.5; cuff.position.set(0, 0, -0.09); armG.add(cuff);
+      const armRings = [];
+      for (let i = 0; i < 5; i++) {
+        const rg = new THREE.Group();
+        rg.position.set(0, 0, -0.05 + i * 0.062);
+        const outer = new THREE.Mesh(new THREE.TorusGeometry(0.084 + (i % 2) * 0.007, 0.015, 7, 22), i % 2 === 0 ? ringSteel : ringDark);
+        const inner = new THREE.Mesh(new THREE.TorusGeometry(0.072 + (i % 2) * 0.006, 0.0045, 5, 18), i % 2 === 0 ? this._ringGlowMat : this._blueGlowMat);
+        rg.add(outer, inner);
+        armG.add(rg);
+        armRings.push({ g: rg, baseZ: -0.05 + i * 0.062, side: sx, idx: i });
+        this.rings.push(armRings[armRings.length - 1]);
+      }
+      this.arms.push({ g: armG, side: sx, kick: 0 });
+    }
+    this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.02, -0.58); g.add(this.muzzle);
+    this._flashG = makeFlash(g, 0, 0.02, -0.54, 1.35, INK.GOLD);
+    this._flashT = 0;
+  }
+  _fireRing(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.cd = ult ? 0.14 : 0.21;
+    const arm = this.arms[this._handIdx % 2];
+    this._handIdx++;
+    arm.kick = 1.0;
+    this._ringFlashT = 0.08;
+    audio.tenRingsFire(P.eye);
+    ctx.input.haptic('tap');
+    this.recoil.kick(arm.side * 0.08, 0.05, 0.24);
+    const o = P.eye, d = P.forward.clone();
+    this.muzzle.getWorldPosition(_w);
+    const start = _w.clone().addScaledVector(P.right, arm.side * 0.18);
+    if (this._flashG) {
+      this._flashG.position.set(arm.side * 0.2, 0.02, -0.44);
+      this._flashG.visible = true;
+      this._flashG.rotation.z = rand(0, TAU);
+      this._flashG.scale.setScalar(rand(0.95, 1.45));
+      this._flashT = 0.065;
+    }
+    pulseMuzzleLight(ctx, start, [1.0, 0.72, 0.22], 4.8, 9.5, 0.08);
+
+    const A = getTenRingAssets();
+    const proj = new THREE.Group();
+    const useGold = this._handIdx % 2 === 1;
+    proj.add(new THREE.Mesh(A.ringGeo, useGold ? A.goldMat : A.boltMat));
+    proj.add(new THREE.Mesh(A.coreGeo, useGold ? A.fireMat : A.goldMat));
+    proj.position.copy(start);
+    proj.lookAt(_w2.copy(start).add(d));
+    proj.userData.noShadow = true;
+    ctx.scene.add(proj);
+
+    const vel = d.clone().multiplyScalar(68);
+    const hitSet = new Set();
+    let t = 0, bounces = 0, trailT = 0;
+    fx.add({
+      update: (dt) => {
+        t += dt;
+        const step = vel.length() * dt;
+        _w3.copy(vel).normalize();
+        const hw = ctx.world.raycast(proj.position, _w3, step + 0.28, SEE_THROUGH);
+        const he = ctx.enemies.raycast(proj.position, _w3, step + 0.55);
+        proj.position.addScaledVector(vel, dt);
+        proj.rotateZ(dt * 24);
+        proj.rotateX(dt * 6);
+        trailT -= dt;
+        if (trailT <= 0) {
+          trailT = 0.022;
+          ctx.effects._spawn('drop', proj.position, _w2.set(rand(-0.6, 0.6), rand(-0.6, 0.6), rand(-0.6, 0.6)), {
+            size: 0.048, life: 0.22, ink: useGold ? INK.GOLD : INK.BOLT, fill: true, gravity: 0, drag: 2.2, collide: null,
+          });
+        }
+        if (he && he.enemy && he.enemy.alive && !hitSet.has(he.enemy)) {
+          hitSet.add(he.enemy); bounces++;
+          const crit = he.part === 'head';
+          const dmg = Math.round((ult ? 175 : 108) * (crit ? 2.5 : 1));
+          ctx.enemies.damage(he.enemy, dmg, { point: he.point.clone(), dir: _w3.clone(), part: he.part, source: 'tenrings', crit });
+          ctx.effects.strokeBurst(he.point, useGold ? INK.GOLD : INK.BOLT, crit ? 18 : 11, 12, { life: 0.28, size: 0.042 });
+          fx.ring(he.point.clone(), crit ? 3.2 : 2.1, 0.22);
+          if (ctx.effects.flashLight) ctx.effects.flashLight(he.point, [1.0, 0.72, 0.2], 9, 3.6, 0.14);
+          // Ricochet to closest next enemy within 9.5m (up to 3 total hits!)
+          let next = null, nd = 9.5;
+          for (const e of ctx.enemies.enemies) {
+            if (!e.alive || hitSet.has(e)) continue;
+            const dd = e.center.distanceTo(he.point);
+            if (dd < nd) { nd = dd; next = e; }
+          }
+          if (next && bounces < 3) {
+            vel.subVectors(next.center, proj.position).normalize().multiplyScalar(68);
+            ctx.effects.tracer(he.point, next.center, useGold ? INK.GOLD : INK.BOLT, 0.055, 0.14);
+            return true;
+          }
+          return false;
+        }
+        if (hw) {
+          ctx.effects.bulletImpact(hw.point, hw.normal, INK.GOLD);
+          ctx.effects.strokeBurst(hw.point, INK.FIRE, 10, 9, { life: 0.25, size: 0.036 });
+          fx.ring(hw.point.clone().addScaledVector(hw.normal, 0.12), 1.9, 0.22);
+          if (ctx.destroy) ctx.destroy(hw.point, 0.65, { push: 6, debris: 0.35, hot: 0.35, quiet: true });
+          return false;
+        }
+        return t < 1.35;
+      },
+      dispose: () => { ctx.scene.remove(proj); },
+    });
+    if (ult) spawnTenRingRain(ctx);
+  }
+  _ringWhipSlam(ult) {
+    const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
+    this.slamCd = ult ? 0.95 : 1.85;
+    for (const a of this.arms) a.kick = 1.6;
+    audio.tenRingsSlam(P.eye);
+    ctx.input.haptic('crit');
+    ctx.effects.shakeAmt += 0.55;
+    P.kickFov(3.2);
+    const o = P.eye.clone(), fwd = P.forward.clone();
+    const A = getTenRingAssets();
+    // Hurl all 10 mystic rings downrange in a chained sweeping arc!
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(A.ringGeo, i % 2 === 0 ? A.goldMat : A.boltMat);
+      m.scale.setScalar(1.25 + (i / 10) * 0.9);
+      m.userData.noShadow = true;
+      const dist = 2.0 + i * 1.55;
+      const pt = o.clone().addScaledVector(fwd, dist).addScaledVector(P.right, Math.sin(i * 0.8) * 0.95);
+      m.position.copy(pt);
+      m.lookAt(_w.copy(pt).add(fwd));
+      ctx.scene.add(m);
+      let life = 0.28 + i * 0.032;
+      fx.add({
+        update: (dt) => {
+          life -= dt;
+          m.rotation.z += dt * 20;
+          m.scale.multiplyScalar(1 + dt * 1.4);
+          return life > 0;
+        },
+        dispose: () => { ctx.scene.remove(m); },
+      });
+    }
+    const impact = o.clone().addScaledVector(fwd, 9.5);
+    const hitW = ctx.world.raycast(o, fwd, 18, SEE_THROUGH);
+    const slamPt = hitW ? hitW.point.clone() : impact;
+    fx.ring(slamPt.clone(), 8.8, 0.44);
+    fx.ring(slamPt.clone().add(_w.set(0, 1.4, 0)), 6.2, 0.34);
+    ctx.effects.strokeBurst(slamPt, INK.GOLD, 34, 18, { life: 0.42, size: 0.058 });
+    ctx.effects.strokeBurst(slamPt, INK.BOLT, 22, 16, { life: 0.32, size: 0.044 });
+    if (ctx.effects.flashLight) ctx.effects.flashLight(slamPt, [1.0, 0.68, 0.2], 20, 6.2, 0.32);
+    if (ctx.destroy && ctx.level && ctx.level.vox) ctx.destroy(slamPt.clone(), 2.2, { push: 16, debris: 0.45, maxDebris: 32, hot: 0.4, quiet: true });
+    if (ctx.blastBreakables) ctx.blastBreakables(slamPt, 7.2);
+    let hits = 0;
+    for (const e of ctx.enemies.enemies) {
+      if (!e.alive) continue;
+      _w2.subVectors(e.center, o);
+      const d = _w2.length();
+      if (d > 19) continue;
+      const inCone = d < 6.5 || _w2.divideScalar(d).dot(fwd) > 0.62 || e.center.distanceTo(slamPt) < 7.2;
+      if (!inCone) continue;
+      hits++;
+      const push = e.center.clone().sub(o).setY(0.32).normalize();
+      if (!e.T.boss) { e.body.vel.addScaledVector(push, 15); e.body.vel.y = Math.max(e.body.vel.y, 7.5); e.body.onGround = false; }
+      ctx.enemies.damage(e, ult ? 310 : 185, { point: e.center.clone(), dir: push, part: 'torso', source: 'tenrings', crit: true });
+    }
+    if (hits > 0 && ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop(`TEN RINGS ×${hits}!`, 'combo');
+  }
+  update(dt, st) {
+    this.cd = Math.max(0, this.cd - dt);
+    this.slamCd = Math.max(0, this.slamCd - dt);
+    this._spin += dt * (st.fire || st.aim ? 12 : 4.2);
+    if (this._ringFlashT > 0) this._ringFlashT = Math.max(0, this._ringFlashT - dt);
+    if (this._flashT > 0) { this._flashT = Math.max(0, this._flashT - dt); if (this._flashG) this._flashG.visible = this._flashT > 0; }
+    for (const r of this.rings) {
+      const surge = this._ringFlashT > 0 ? 0.08 : 0;
+      r.g.rotation.z = this._spin * r.side + r.idx * 0.9;
+      r.g.rotation.x = Math.sin(this._spin * 0.7 + r.idx) * 0.24;
+      r.g.position.z = r.baseZ - surge * (5 - r.idx) * 0.24;
+    }
+    for (const a of this.arms) {
+      a.kick = damp(a.kick, 0, 14, dt);
+      a.g.position.z = -0.1 - a.kick * 0.16;
+      a.g.rotation.x = 0.18 - a.kick * 0.34;
+    }
+    const ult = ultOn(this.ctx);
+    if (st.aim && !st.blockFire && this.slamCd <= 0) this._ringWhipSlam(ult);
+    else if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0) this._fireRing(ult);
+  }
+  stopCast() { if (this._flashG) this._flashG.visible = false; this._ringFlashT = 0; }
+}
+
 const _lStart = new THREE.Vector3(), _lEnd = new THREE.Vector3(), _lDir = new THREE.Vector3(), _lMid = new THREE.Vector3();
 const _lQuat = new THREE.Quaternion(), _lHitPt = new THREE.Vector3(), _lSndVec = new THREE.Vector3();
 const _lWallPt = new THREE.Vector3(), _lWallNrm = new THREE.Vector3(), _lTmp = new THREE.Vector3();
@@ -1638,8 +1934,9 @@ export class LaserGun extends Spell {
     this.sparkT -= dt;
     if (hitW && this.sparkT <= 0) {
       this.sparkT = 0.04;
-      ctx.effects.strokeBurst(hitW.point, INK.FIRE, 8, 13, { life: 0.24, size: 0.042 });
-      ctx.spellfx && ctx.spellfx.smoke.spawn(hitW.point, { hot: 0.75, size: 0.26, rise: 3.0, life: 0.85 });
+      ctx.effects.strokeBurst(hitW.point, INK.FIRE, 10, 15, { life: 0.26, size: 0.046 });
+      if (ctx.effects.flashLight) ctx.effects.flashLight(hitW.point, _solarColor, 16, 5.2, 0.12);
+      ctx.spellfx && ctx.spellfx.smoke.spawn(hitW.point, { hot: 0.78, size: 0.3, rise: 3.4, life: 0.9 });
     }
     this.decalT -= dt;
     if (hitW && this.decalT <= 0) {

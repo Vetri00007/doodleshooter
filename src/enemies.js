@@ -21,7 +21,7 @@ export const TYPES = {
   grunt: { hp: 100, speed: 4.4, soldier: true, weapon: 'rifle', range: 28, stop: 16, keep: 7, burst: 3, burstInt: 0.15, cool: [1.6, 2.6], dmg: 6, spread: 0.055, pspeed: 36, score: 100, scale: 1.0, name: 'Foot Soldier', hat: 'goblin', ink: INK.GOBLIN, gear: INK.LEATHER, build: { bodyW: 1, headS: 1, limbR: 0.032 } },
   rusher: { hp: 70, speed: 7.6, weapon: 'blade', lunge: 2.9, reach: 3.0, standoff: 1.9, cool: [1.0, 1.5], dmg: 15, score: 120, scale: 0.95, name: 'Berserker', hat: 'horns', ink: INK.SKIN, gear: INK.STEEL, build: { bodyW: 0.82, headS: 0.95, limbR: 0.027 } },
   heavy: { hp: 320, speed: 3.0, weapon: 'shotgun', range: 18, stop: 9, keep: 5, pellets: 7, cool: [2.4, 3.2], dmg: 5, spread: 0.13, pspeed: 32, score: 260, scale: 1.25, name: 'Ogre Crossbowman', hat: 'greathelm', ink: INK.OGRE, gear: INK.STEEL, build: { bodyW: 1.55, headS: 0.88, limbR: 0.05 } },
-  sniper: { hp: 60, speed: 3.6, soldier: true, shirtHue: 0.31, weapon: 'sniper', range: 90, stop: 90, keep: 15, aimTime: 1.7, cool: [2.8, 3.8], dmg: 22, spread: 0.006, pspeed: 95, score: 180, scale: 1.05, name: 'Longbowman', stationary: true, hat: 'hood', ink: INK.FOLIAGE, gear: INK.LEATHER, build: { bodyW: 0.78, headS: 0.92, limbR: 0.026 } },
+  sniper: { hp: 65, speed: 3.8, soldier: true, shirtHue: 0.08, weapon: 'sniper', range: 90, stop: 90, keep: 15, aimTime: 1.65, cool: [2.7, 3.6], dmg: 22, spread: 0.006, pspeed: 95, score: 200, scale: 1.06, name: 'Ten Rings Mystic', stationary: true, hat: 'hood', ink: INK.RED, gear: INK.GOLD, build: { bodyW: 0.84, headS: 0.94, limbR: 0.028 } },
   shield: { hp: 150, speed: 3.8, weapon: 'pistol', range: 20, stop: 8, keep: 4, burst: 2, burstInt: 0.2, cool: [1.8, 2.6], dmg: 5, spread: 0.06, pspeed: 34, score: 200, scale: 1.05, name: 'Shield Knight', hat: 'knight', shield: true, cape: true, capeInk: INK.RED, ink: INK.STEEL, gear: INK.STEEL, build: { bodyW: 1.2, headS: 0.9, limbR: 0.042 } },
   assassin: { hp: 110, speed: 8.8, weapon: 'daggers', lunge: 3.4, reach: 3.1, standoff: 1.7, cool: [0.85, 1.35], dmg: 17, score: 240, scale: 0.98, name: 'Shadow Assassin', hat: 'assassin', cape: true, capeInk: INK.ARCANE, glowEyes: INK.ARCANE, ink: INK.BLACK, gear: INK.ARCANE, build: { bodyW: 0.85, headS: 0.94, limbR: 0.028 } },
   paladin: { hp: 420, speed: 4.1, weapon: 'warhammer', lunge: 4.2, reach: 3.9, standoff: 2.2, cool: [2.0, 2.9], dmg: 24, score: 380, scale: 1.32, name: 'Paladin Warden', hat: 'paladin', cape: true, capeInk: INK.GOLD, glowEyes: INK.FIRE, ink: INK.STEEL, gear: INK.GOLD, build: { bodyW: 1.48, headS: 0.92, limbR: 0.048 } },
@@ -163,7 +163,14 @@ export function buildWeaponProp(gun, mat, solid, T) {
     const hd = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.62, 5), makeInkMaterial({ ink: INK.BOLT, fill: true })); hd.rotation.x = Math.PI / 2; hd.position.set(0, 0.04, 1.65); gun.add(hd);
   }
   else if (w === 'shotgun') crossbowProp(gun, mat, solid, 1.35);             // the ogre's arbalest throws a fan of bolts
-  else if (w === 'sniper') bow(gun, mat, solid, 0.62, 0.022);               // a longbow
+  else if (w === 'sniper' || w === 'tenrings') {
+    const rGold = makeInkMaterial({ ink: INK.GOLD, fill: true }), rBlue = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    for (let i = 0; i < 5; i++) {
+      const rg = new THREE.Mesh(new THREE.TorusGeometry(0.11 + (i % 2) * 0.025, 0.022, 5, 14), i % 2 === 0 ? rGold : rBlue);
+      rg.position.set(0, 0.04, 0.02 + i * 0.11);
+      gun.add(rg);
+    }
+  }
   else if (w === 'pistol') crossbowProp(gun, mat, solid, 0.7);              // the knight's hand crossbow
   else if (w === 'boss') {
     // the lich's staff: a crooked black shaft topped with a skull and a green soul gem
@@ -251,7 +258,7 @@ export function buildHumanoid(mat, solid, T) {
   shoe(leather, shinL, -0.42, bodyW); shoe(leather, shinR, -0.42, bodyW);
   for (const [k, g] of [['armL', armL], ['armR', armR], ['foreL', foreL], ['foreR', foreR], ['legL', legL], ['legR', legR], ['shinL', shinL], ['shinR', shinR]]) parts[k] = g.userData.mid;
   const gun = new THREE.Group(); gun.position.set(0, -0.29, 0.07); foreR.add(gun); buildWeaponProp(gun, gear, solid, T);
-  if (T.weapon === 'daggers') { const off = new THREE.Group(); off.position.set(0, -0.29, 0.07); foreL.add(off); buildWeaponProp(off, gear, solid, T); }
+  if (T.weapon === 'daggers' || T.weapon === 'sniper' || T.weapon === 'tenrings') { const off = new THREE.Group(); off.position.set(0, -0.29, 0.07); foreL.add(off); buildWeaponProp(off, gear, solid, T); }
   const tip = new THREE.Object3D(); tip.position.set(0, 0.05, (T.weapon === 'blade' || T.weapon === 'warhammer') ? 0.96 : T.weapon === 'boss' ? 0.4 : (T.weapon === 'frostlance' || T.weapon === 'emberstaff') ? 1.45 : 0.78); gun.add(tip);
   let cape = null;
   if (T.cape) {
@@ -1409,7 +1416,11 @@ export class EnemyManager {
       if (e.aimT > T.aimTime * 0.5 && !e.aimWarned) { e.aimWarned = true; audio.sniperAim(e.center); }
       if (e.aimT >= T.aimTime) {
         e.aimT = 0; e.aimWarned = false; e.cool = rand(T.cool[0], T.cool[1]);
-        this._fireOne(e, muzzle, e.aimPoint, T.spread, T.pspeed, T.dmg, 0.07, P); audio.sniperShot(e.center);
+        _d.subVectors(e.aimPoint, muzzle).normalize();
+        const sp = T.spread * (e.aimMul || 1); _d.x += rand(-sp, sp); _d.y += rand(-sp, sp); _d.z += rand(-sp, sp); _d.normalize();
+        this.projectiles.fire(muzzle, _d, T.pspeed, T.dmg * this.mods.damage, e, INK.GOLD, 0.14, 0);
+        ctx.effects.strokeBurst(muzzle, INK.GOLD, 8, 8, { life: 0.18, size: 0.036 });
+        audio.tenRingsFire ? audio.tenRingsFire(e.center) : audio.sniperShot(e.center);
         this._hideLaser(e); e.aimPoint = null;
       }
       return;
