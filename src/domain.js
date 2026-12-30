@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeInkMaterial, makeFlameMaterial, INK } from './render.js';
 import { getTextures } from './textures.js';
 import { buildHumanoid } from './enemies.js';
+import { buildArmoredHero, updateHeroAnim } from './player_avatar.js';
 import { rand, clamp } from './util.js';
 import { audio } from './audio.js';
 
@@ -676,16 +677,26 @@ export class Domain {
 
   _buildCaster(pos, yaw) {
     const M = this.meta;
-    const T = { weapon: 'sword', scale: 1.05, hat: 'knight', cape: true, capeInk: M.casterInk, gear: INK.GOLD, build: { bodyW: 1.1, headS: 1.0, limbR: 0.036 } };
-    const m = buildHumanoid(makeInkMaterial({ ink: INK.STEEL }), makeInkMaterial({ ink: M.ringInk, fill: true, side: THREE.DoubleSide }), T);
+    const tunic = this.style === 'void' ? [0.74, 1.45, 1.15] : this.style === 'solar' ? [0.12, 1.6, 1.3] : [0.0, 1.5, 1.05];
+    const hero = buildArmoredHero({ height: 1.9, tunic, capeInk: M.casterInk });
+    let m, J = null, cape = null;
+    if (hero) {
+      m = hero;
+      cape = hero.cape;
+      updateHeroAnim(hero, 0.016, { casting: true, speed: 0 });
+    } else {
+      const T = { weapon: 'sword', scale: 1.05, hat: 'knight', cape: true, capeInk: M.casterInk, gear: INK.GOLD, build: { bodyW: 1.1, headS: 1.0, limbR: 0.036 } };
+      m = buildHumanoid(makeInkMaterial({ ink: INK.STEEL }), makeInkMaterial({ ink: M.ringInk, fill: true, side: THREE.DoubleSide }), T);
+      J = m.J;
+      cape = J.cape;
+      // Enmaten mudra seal pose: both arms clasped together in front of chest
+      J.armL.rotation.set(-0.95, 0, -0.32); J.foreL.rotation.set(-1.35, 0, 0.25);
+      J.armR.rotation.set(-0.95, 0, 0.32); J.foreR.rotation.set(-1.35, 0, -0.25);
+    }
     m.root.position.copy(pos); m.root.rotation.y = yaw + Math.PI; this.ctx.scene.add(m.root);
-    // Enmaten mudra seal pose: both arms clasped together in front of chest
-    const J = m.J;
-    J.armL.rotation.set(-0.95, 0, -0.32); J.foreL.rotation.set(-1.35, 0, 0.25);
-    J.armR.rotation.set(-0.95, 0, 0.32); J.foreR.rotation.set(-1.35, 0, -0.25);
     const ringMat = makeFlameMaterial({ core: INK.BOLT, mid: M.ringInk, tip: M.moteInk, scroll: 4, erode: 0.45 });
     const rings = [0.25, 1.0, 1.75].map((y, i) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.9 + i * 0.25, 0.035, 6, 48), ringMat); r.position.set(0, y, 0); r.rotation.x = Math.PI / 2; m.root.add(r); return r; });
-    this.caster = { m, J, rings, ringMat, cape: J.cape };
+    this.caster = { m, hero, J, rings, ringMat, cape };
   }
 
   _dropCaster() { if (!this.caster) return; this.ctx.scene.remove(this.caster.m.root); this.caster.ringMat.dispose(); this.caster = null; }
@@ -830,7 +841,8 @@ export class Domain {
     if (C) {
       const raise = clamp((t - 0.1) / 0.5, 0, 1);
       C.rings.forEach((r, i) => { r.rotation.z += rdt * (i % 2 ? -3 : 4); r.scale.setScalar(0.5 + raise * 0.6 + Math.sin(t * 7 + i) * 0.05); });
-      if (C.cape) C.cape.rotation.x = 0.14 + Math.sin(t * 8) * 0.1 + raise * 0.35;
+      if (C.hero) updateHeroAnim(C.hero, rdt, { casting: true, speed: 0 });
+      else if (C.cape) C.cape.rotation.x = 0.14 + Math.sin(t * 8) * 0.1 + raise * 0.35;
       for (let i = 0; i < 3 * raise; i++) {
         _v.set(this.center.x + rand(-0.6, 0.6), this.center.y + 1.3, this.center.z + rand(-0.6, 0.6));
         ctx.effects._spawn('drop', _v, _v2.set(rand(-0.8, 0.8), rand(3, 8), rand(-0.8, 0.8)), { size: rand(0.03, 0.065), life: rand(0.35, 0.7), ink: Math.random() < 0.5 ? M.moteInk : M.ringInk, fill: true, gravity: 0, drag: 1, collide: null });

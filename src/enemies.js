@@ -8,6 +8,7 @@ import { makeBody, SEE_THROUGH } from './physics.js';
 import { rand, randInt, clamp, damp, wrapAngle, angleLerp, choose, alignYAxis, TAU, uploadRange } from './util.js';
 import { audio } from './audio.js';
 import { soldierAsset, buildSoldier, animateSoldier, severSoldier, placeBow, playOver, Ragdoll } from './soldier.js';
+import { hasEnemyModel, buildGlbEnemy, animateGlbEnemy } from './enemy_models.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0), _eye = new THREE.Vector3(), _goal = new THREE.Vector3();
@@ -470,8 +471,9 @@ export class EnemyManager {
     const T = TYPES[type]; const ink = T.ink ?? INK.RED;
     const mat = makeInkMaterial({ ink, shadeScale: 0, shadeBias: 1 });
     const solid = makeInkMaterial({ ink: T.ink === INK.BLACK ? INK.RED : INK.BLACK, fill: true, side: THREE.DoubleSide });
-    // the basic archers are the textured foot soldier once his model has loaded (the drawn goblin until then)
-    const model = T.soldier && soldierAsset.ready ? buildSoldier(T, id ?? this.nextId) : T.model === 'bomber' ? buildBomber(mat, solid, T) : T.model === 'blob' ? buildBomber(mat, solid, T, true) : T.model === 'flyer' ? buildFlyer(mat, solid, T) : buildHumanoid(mat, solid, T);
+    // Prefer realistic CC0 rigged GLB enemy variants; fall back cleanly while loading
+    const glb = hasEnemyModel(type) ? buildGlbEnemy(type, T, solid, buildWeaponProp) : null;
+    const model = glb ? glb : T.soldier && soldierAsset.ready ? buildSoldier(T, id ?? this.nextId) : T.model === 'bomber' ? buildBomber(mat, solid, T) : T.model === 'blob' ? buildBomber(mat, solid, T, true) : T.model === 'flyer' ? buildFlyer(mat, solid, T) : buildHumanoid(mat, solid, T);
     const hw = T.flying ? 0.45 : Math.min(0.33 * T.scale, 0.9);
     const e = { type, T, mat, root: model.root, parts: model.parts, J: model.J, tip: model.tip, face: model.face, hit: model.hit, hp: T.hp, maxHp: T.hp, alive: true, state: 'spawn', t: 0,
       body: makeBody(pos, hw, (T.flying ? 0.8 : 1.85) * T.scale, T.boss ? 1.2 : 0.6), center: new THREE.Vector3(pos.x, pos.y + (T.flying ? 0.4 : 0.9 * T.scale), pos.z), yaw: rand(0, TAU), yawT: 0, phase: rand(0, TAU), walk: 0, aimAmt: 0, flinch: 0, flashT: 0, flashOn: false,
@@ -480,8 +482,9 @@ export class EnemyManager {
       hitSpheres: model.hit.map(() => new THREE.Vector3()), fuseT: -1, shieldHp: T.shield ? 2 : 0, flyState: 'orbit', flyT: rand(0, 3), orbitDir: Math.random() < 0.5 ? 1 : -1, bossAtk: null, rootDetached: false };
     e.gear = model.gear || mat; e.solid = solid;
     // the drawn enemies keep their flat ink colours (castle textures would crawl over them as they move)
-    if (!model.soldier) model.root.traverse((o) => { const ms = o.material ? [].concat(o.material) : []; for (const m2 of ms) if (m2.defines && m2.defines.MAT_TEX) { delete m2.defines.MAT_TEX; m2.needsUpdate = true; } });
-    if (model.soldier) { e.soldier = model.soldier; e.mat = model.soldier.mat; e.rag = null; }
+    if (!model.soldier && !model.glbEnemy) model.root.traverse((o) => { const ms = o.material ? [].concat(o.material) : []; for (const m2 of ms) if (m2.defines && m2.defines.MAT_TEX) { delete m2.defines.MAT_TEX; m2.needsUpdate = true; } });
+    if (model.glbEnemy) { e.glbEnemy = model.glbEnemy; e.mat = model.mat; }
+    else if (model.soldier) { e.soldier = model.soldier; e.mat = model.soldier.mat; e.rag = null; }
     e.id = id ?? this.nextId++; this.byId.set(e.id, e);
     e.body.alwaysStep = true; if (T.flying) e.body.noSnap = true; e.root.position.copy(pos); e.root.scale.setScalar(0.001);
     this.ctx.scene.add(e.root); this.enemies.push(e); this.alive++;
@@ -706,7 +709,7 @@ export class EnemyManager {
     const d = frozen ? 2.5 : dur;
     e.frostT = Math.max(e.frostT || 0, e.T.boss ? d * 0.45 : d);
     if (frozen && !e.T.boss) { e.state = 'stunned'; e.t = 0; e.stunDur = Math.max(e.stunDur || 0, 2.5); }
-    if (!e.soldier && e.mat && e.mat.uniforms && e.mat.uniforms.uInk) {
+    if (!e.soldier && !e.glbEnemy && e.mat && e.mat.uniforms && e.mat.uniforms.uInk) {
       if (e._origInk == null) e._origInk = e.mat.uniforms.uInk.value;
       setInk(e.mat, INK.BOLT);
     }
@@ -743,17 +746,17 @@ export class EnemyManager {
         _v3.copy(e.center); _v3.x += rand(-0.3, 0.3) * e.T.scale; _v3.y += rand(-0.5, 0.6) * e.T.scale; _v3.z += rand(-0.3, 0.3) * e.T.scale;
         eff._spawn('drop', _v3, _v.set(rand(-0.5, 0.5), rand(0.2, 1.0), rand(-0.5, 0.5)), { size: rand(0.03, 0.06), life: 0.35, ink: Math.random() < 0.5 ? INK.BOLT : INK.WATER, fill: true, gravity: 1.5, drag: 1, collide: null });
       }
-      if (e.frostT <= 0 && !e.soldier && e._origInk != null) { setInk(e.mat, e._origInk); e._origInk = null; }
+      if (e.frostT <= 0 && !e.soldier && !e.glbEnemy && e._origInk != null) { setInk(e.mat, e._origInk); e._origInk = null; }
     }
     if (e.laserHotT > 0) e.laserHotT = Math.max(0, e.laserHotT - dt);
     if (e.overloadCd > 0) e.overloadCd = Math.max(0, e.overloadCd - dt);
   }
   // burnt or electrocuted to death: the body chars black and smoulders for a while
-  _char(e) { if (e.soldier) e.soldier.mat.uniforms.uChar.value = 1; setInk(e.mat, INK.BLACK); if (e.gear && e.gear !== e.mat && e.gear.uniforms) setInk(e.gear, INK.BLACK); e.smolderT = 7; }
+  _char(e) { if (e.soldier) e.soldier.mat.uniforms.uChar.value = 1; else if (e.glbEnemy && e.mat.uniforms && e.mat.uniforms.uChar) e.mat.uniforms.uChar.value = 1; setInk(e.mat, INK.BLACK); if (e.gear && e.gear !== e.mat && e.gear.uniforms) setInk(e.gear, INK.BLACK); e.smolderT = 7; }
   // ---------------- gore ----------------
   // imps, the lich and the slime bleed black ichor; everything else bleeds red
   _bloodInk(e) { return e.T.ink === INK.BLACK ? INK.BLACK : INK.BLOOD; }
-  _isHumanoid(e) { return !!e.soldier || (!e.T.model && !e.T.flying && !!e.J.legL); }
+  _isHumanoid(e) { return !!e.soldier || (!e.glbEnemy && !e.T.model && !e.T.flying && !!e.J.legL); }
   // Meat and bone where a part came off, on the piece and on the body. s is the side of the joint
   // the part sits on (-1: limbs hang down from their pivot, +1: the head and torso sit above it).
   // The joints sit inside the body's shape, so the body keeps a short stub of the part, in its own
@@ -948,7 +951,7 @@ export class EnemyManager {
       eff.gibs(e.center, dir, 30, 2.0, e.T.scale * 0.6); eff.blood(e.center, dir, 5, { ink });
       if (this._isHumanoid(e)) for (const k of ['headG', 'armL', 'armR']) this._sever(e, k, dir, 1.8);
     }
-    e.topple = e.soldier ? null : { axis: Math.random() < 0.5 ? 'x' : 'z', sign: dir.z > 0 || Math.random() < 0.5 ? 1 : -1, t: 0 };
+    e.topple = (e.soldier || e.glbEnemy) ? null : { axis: Math.random() < 0.5 ? 'x' : 'z', sign: dir.z > 0 || Math.random() < 0.5 ? 1 : -1, t: 0 };
     if (e.soldier) {
       // he goes limp where he stands, thrown by what killed him
       const r = this._rag(e); if (r.mode === 'off' || r.mode === 'blend') r.begin('dead'); else r.mode = 'dead';
@@ -986,7 +989,7 @@ export class EnemyManager {
       e.flinch = damp(e.flinch, 0, 9, dt);
       if (e.state === 'spawn') {
         const f = clamp(e.t / 0.6, 0, 1); e.root.scale.setScalar(Math.max(0.001, f * e.T.scale * (1 + Math.sin(e.t * 60) * 0.12 * (1 - f))));
-        e.root.position.copy(e.body.pos); e.root.rotation.y = e.yaw; if (e.soldier) animateSoldier(e, dt); this._syncHit(e);
+        e.root.position.copy(e.body.pos); e.root.rotation.y = e.yaw; if (e.glbEnemy) animateGlbEnemy(e, dt, 0); else if (e.soldier) animateSoldier(e, dt); this._syncHit(e);
         if (e.t >= 0.6) { e.state = 'hunt'; e.root.scale.setScalar(e.T.scale); }
         continue;
       }
@@ -1011,7 +1014,7 @@ export class EnemyManager {
           if (world.overlapsBody(e.body)) { e.body.pos.x -= ox / od * push; e.body.pos.z -= oz / od * push; }
         }
       }
-      if (e.T.flying) this._animateFlyer(e, dt); else if (e.soldier) animateSoldier(e, dt); else this._animate(e, dt, pc);
+      if (e.T.flying) this._animateFlyer(e, dt); else if (e.glbEnemy) animateGlbEnemy(e, dt, pc.distanceToSquared(e.body.pos)); else if (e.soldier) animateSoldier(e, dt); else this._animate(e, dt, pc);
       this._statusTick(e, dt);
       // open stumps keep pumping weaker spurts for as long as it lives
       if (e.stumps) for (const st of e.stumps) { st.t -= dt; if (st.t <= 0 && st.obj.parent) { st.t = rand(1.2, 2.2); this.ctx.effects.stumpSpurt(st.obj, st.axis, 1.0, 35, this._bloodInk(e)); } }
@@ -1057,7 +1060,7 @@ export class EnemyManager {
         e.yaw = angleLerp(e.snapA.yaw, e.snapB.yaw, k);
       }
       e.root.position.copy(e.body.pos); e.root.rotation.y = e.yaw;
-      if (e.T.flying) this._animateFlyer(e, dt); else if (e.soldier) animateSoldier(e, dt); else this._animate(e, dt, P.center);
+      if (e.T.flying) this._animateFlyer(e, dt); else if (e.glbEnemy) animateGlbEnemy(e, dt, P.center.distanceToSquared(e.body.pos)); else if (e.soldier) animateSoldier(e, dt); else this._animate(e, dt, P.center);
       if (e.T.weapon === 'sniper' && e.laser) e.laser.visible = e.aimAmt > 0.9;
       this._syncHit(e);
       this._updateHpBar(e);
@@ -1078,6 +1081,7 @@ export class EnemyManager {
   }
   _updateDead(e, dt) {
     e.deadT += dt;
+    if (e.glbEnemy && !e.rootDetached) animateGlbEnemy(e, dt, 0);
     if (e.rag && !e.rootDetached && !e.fading && !e.rag.asleep) { e.rag.update(dt, false); placeBow(e); }
     // a body lying over a chasm drops into the void
     if (!e.rootDetached && this.ctx.world.holes.length && (e.falling || this.ctx.world.inHole(e.body.pos, 0.2))) { e.falling = true; e.fallV = (e.fallV || 0) + 22 * dt; e.body.pos.y -= e.fallV * dt; e.root.position.y = e.body.pos.y; if (e.body.pos.y < -40) e.gone = true; }

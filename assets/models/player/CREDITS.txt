@@ -1,0 +1,6 @@
+Hero player model (hero_vanguard.glb)
+- Source: three.js official examples (examples/models/gltf/Soldier.glb)
+  https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb
+- Original character & rig: Adobe Mixamo ("Vanguard" armored soldier), exported with native Idle, Walk, Run, and TPose animations on a Mixamo humanoid skeleton (68 nodes, 7,325 body verts + 109 visor verts, 2 embedded JPEG PBR maps: albedo + normal).
+- License note: Adobe Mixamo assets are NOT CC0. They may be used inside games and interactive projects (commercial or personal), but may not be redistributed standalone as a raw asset pack.
+- Cloth cape & PBR shader integration: Kingdom of Dawn (Phase 4).

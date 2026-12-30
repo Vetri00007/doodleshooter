@@ -1,0 +1,15 @@
+Enemy 3D character models (assets/models/enemies/)
+Source: Grab3D (https://grab3d.com/)
+License: CC0 1.0 Universal (Public Domain — no login, no attribution required, commercial use allowed).
+
+Files (decimated from original 292k–300k tris via meshoptimizer + gltf-transform, Draco stripped for native Three.js GLTFLoader, embedded textures resized to 512x512 JPEG q82 for mobile performance):
+- warrior.glb    (725 KB,  9,500 tris, 24 bones, walk + run) <- Grab3D "Leather Armor Warrior"
+  https://grab3d.com/models/characters/leather-armor-warrior/
+- barbarian.glb  (907 KB,  9,500 tris, 24 bones, walk + run) <- Grab3D "Barbarian"
+- skeleton.glb   (1.09 MB, 13,500 tris, 24 bones, walk + run) <- Grab3D "Skeleton Warrior"
+  https://grab3d.com/models/characters/skeleton-warrior/
+- rogue.glb      (722 KB,  9,000 tris, 24 bones, walk + run) <- Grab3D "Hooded Rogue"
+- knight.glb     (1.09 MB, 12,408 tris, 24 bones, walk + run) <- Grab3D "Armored Knight"
+  https://grab3d.com/models/characters/armored-knight/
+
+Total: ~4.5 MB for all 5 rigged medieval enemy archetypes with albedo + normal + metallicRoughness PBR maps.

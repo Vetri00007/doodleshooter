@@ -181,17 +181,26 @@ export class RealVFX {
     this.R = renderer;
     this.scene = new THREE.Scene();
     this.ready = false;
+    this.qScale = 1.0;
     this._fireTex = makeFallbackTex('fire');
     this._smokeTex = makeFallbackTex('smoke');
     this._muzzleTex = makeFallbackTex('fire');
     this._ringTex = makeFallbackTex('ring');
 
     this.fire = makeInstancedPool(this.scene, this._fireTex, MAX_FIRE, { additive: true, soft: 1.15, order: 12 });
-    this.muzzles = makeInstancedPool(this.scene, this._muzzleTex, 260, { additive: true, soft: 0.45, order: 14 });
+    this.muzzles = makeInstancedPool(this.scene, this._muzzleTex, 380, { additive: true, soft: 0.45, order: 14 });
     this.smoke = makeInstancedPool(this.scene, this._smokeTex, MAX_SMOKE, { additive: false, smoke: true, soft: 1.85, order: 8 });
     this.rings = makeInstancedPool(this.scene, this._ringTex, MAX_RING, { additive: true, mode: 1.0, soft: 0.85, order: 11 });
 
     this._loadTextures();
+  }
+
+  setQuality(preset = 'balanced') {
+    this.qScale = preset === 'low' ? 0.45 : preset === 'high' ? 1.0 : 0.75;
+  }
+
+  _scaled(n) {
+    return Math.max(1, Math.round(n * this.qScale));
   }
 
   _loadTextures() {
@@ -227,7 +236,7 @@ export class RealVFX {
       s0: size * (opts.s0 ?? 0.42), s1: size * (opts.s1 ?? 1.48),
       rot: rand(0, Math.PI * 2), spin: rand(-0.9, 0.9),
       r: opts.r ?? 2.0, g: opts.g ?? 1.35, b: opts.b ?? 0.72,
-      a: opts.a ?? 1.0, t: 0, dur: life, drag: opts.drag ?? 1.8, stretch: opts.stretch ?? 0,
+      a: opts.a ?? 1.0, t: 0, dur: life, drag: opts.drag ?? 1.8, grav: opts.grav ?? 0, stretch: opts.stretch ?? 0,
       dx: 0, dy: 1, dz: 0,
     });
   }
@@ -240,9 +249,63 @@ export class RealVFX {
       s0: size * (opts.s0 ?? 0.45), s1: size * (opts.s1 ?? 1.75),
       rot: rand(0, Math.PI * 2), spin: rand(-0.45, 0.45),
       r: (opts.r ?? shade), g: (opts.g ?? shade * 0.96), b: (opts.b ?? shade * 0.94),
-      a: opts.a ?? 0.78, t: 0, dur: life, drag: opts.drag ?? 1.35, stretch: 0,
+      a: opts.a ?? 0.78, t: 0, dur: life, drag: opts.drag ?? 1.35, grav: opts.grav ?? 0, stretch: 0,
       dx: 0, dy: 1, dz: 0,
     });
+  }
+
+  // Sunlit stone/earth dust kick (reuses smoke pool — zero extra draw calls)
+  dustBurst(pos, radius = 2.0, count = 6, opts = {}) {
+    const n = this._scaled(count);
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, Math.PI * 2);
+      const sp = rand(1.2, 4.4) * Math.min(2.2, Math.max(0.6, radius * 0.45));
+      this.smokePlume(
+        { x: pos.x + Math.cos(a) * rand(0.1, radius * 0.25), y: pos.y + rand(0.08, 0.35), z: pos.z + Math.sin(a) * rand(0.1, radius * 0.25) },
+        (opts.size ?? 1.35) * rand(0.7, 1.25),
+        rand(0.65, 1.35),
+        {
+          vx: Math.cos(a) * sp,
+          vy: rand(0.9, 2.8),
+          vz: Math.sin(a) * sp,
+          r: opts.r ?? rand(0.56, 0.70),
+          g: opts.g ?? rand(0.49, 0.62),
+          b: opts.b ?? rand(0.39, 0.50),
+          a: opts.a ?? 0.54,
+          drag: 2.0,
+          s0: 0.45,
+          s1: 1.9,
+        }
+      );
+    }
+  }
+
+  // Velocity-stretched HDR additive metallic sparks (reuses muzzles pool — zero extra draw calls)
+  sparkBurst(pos, normal = null, count = 8, col = [3.2, 2.1, 0.85], speed = 10) {
+    const n = this._scaled(count);
+    const nx = normal ? normal.x : 0;
+    const ny = normal ? normal.y : 1;
+    const nz = normal ? normal.z : 0;
+    for (let i = 0; i < n; i++) {
+      let dx = rand(-1, 1), dy = rand(-0.2, 1.15), dz = rand(-1, 1);
+      const dl = Math.hypot(dx, dy, dz) || 1;
+      dx /= dl; dy /= dl; dz /= dl;
+      if (normal && dx * nx + dy * ny + dz * nz < 0) { dx = -dx; dy = -dy; dz = -dz; }
+      dx += nx * 0.5; dy += ny * 0.5; dz += nz * 0.5;
+      const nl = Math.hypot(dx, dy, dz) || 1;
+      const sp = rand(speed * 0.45, speed * 1.15);
+      const vx = (dx / nl) * sp, vy = (dy / nl) * sp, vz = (dz / nl) * sp;
+      const sz = rand(0.08, 0.16);
+      this._push(this.muzzles, {
+        x: pos.x, y: pos.y, z: pos.z,
+        vx, vy, vz,
+        s0: sz, s1: sz * 0.35,
+        rot: 0, spin: 0,
+        r: col[0], g: col[1], b: col[2],
+        a: 0.96, t: 0, dur: rand(0.18, 0.38), drag: 1.8, grav: 16, stretch: rand(2.6, 5.2),
+        dx: vx, dy: vy, dz: vz,
+      });
+    }
   }
 
   flash(pos, size = 1.5, life = 0.08, col = [2.6, 1.9, 0.9], dir = null, stretch = 0) {
@@ -252,7 +315,7 @@ export class RealVFX {
       s0: size * 0.85, s1: size * 1.15,
       rot: rand(0, Math.PI * 2), spin: 0,
       r: col[0], g: col[1], b: col[2],
-      a: 1.0, t: 0, dur: life, drag: 0, stretch,
+      a: 1.0, t: 0, dur: life, drag: 0, grav: 0, stretch,
       dx: dir ? dir.x : 0, dy: dir ? dir.y : 1, dz: dir ? dir.z : 0,
     });
   }
@@ -264,7 +327,7 @@ export class RealVFX {
       s0: size * 0.12, s1: size,
       rot: rand(0, Math.PI * 2), spin: 0.35,
       r: col[0], g: col[1], b: col[2],
-      a: 0.92, t: 0, dur: life, drag: 0, stretch: 0,
+      a: 0.92, t: 0, dur: life, drag: 0, grav: 0, stretch: 0,
       dx: normal ? normal.x : 0, dy: normal ? normal.y : 1, dz: normal ? normal.z : 0,
     });
   }
@@ -274,7 +337,7 @@ export class RealVFX {
     // Blinding initial flash flare
     this.flash(pos, 2.5 * k, heavy ? 0.12 : 0.08, heavy ? [3.2, 2.2, 1.1] : [2.4, 1.6, 0.8]);
     // Core multi-layered photographic fireball plumes
-    const nf = heavy ? 4 : 2;
+    const nf = this._scaled(heavy ? 5 : 2);
     for (let i = 0; i < nf; i++) {
       const p = { x: pos.x + rand(-0.6, 0.6) * k, y: pos.y + rand(0.2, 1.2) * k, z: pos.z + rand(-0.6, 0.6) * k };
       this.fireball(p, (heavy ? 3.2 : 2.3) * k * rand(0.82, 1.2), heavy ? rand(0.42, 0.72) : rand(0.28, 0.48), {
@@ -283,7 +346,7 @@ export class RealVFX {
       });
     }
     // Expanding volumetric smoke column
-    const ns = heavy ? 5 : 2;
+    const ns = this._scaled(heavy ? 6 : 3);
     for (let i = 0; i < ns; i++) {
       const p = { x: pos.x + rand(-1.0, 1.0) * k, y: pos.y + rand(0.4, 1.8) * k, z: pos.z + rand(-1.0, 1.0) * k };
       this.smokePlume(p, (heavy ? 3.6 : 2.6) * k * rand(0.85, 1.25), heavy ? rand(1.6, 2.7) : rand(0.95, 1.65), {
@@ -292,8 +355,10 @@ export class RealVFX {
         a: heavy ? 0.82 : 0.68,
       });
     }
-    // Ground condensation shockwave ring
+    // Ground condensation shockwave ring + sunlit debris dust + hot additive spark streaks
     this.shockRing(pos, (heavy ? 9.5 : 5.8) * k, heavy ? 0.56 : 0.36);
+    this.dustBurst(pos, radius, heavy ? 7 : 3, { size: 1.9 * k });
+    this.sparkBurst(pos, null, heavy ? 16 : 8, [3.4, 2.0, 0.75], (heavy ? 18 : 12) * Math.max(0.75, k));
   }
 
   // Ultra-fast lightweight missile detonation for 100x Domain missile rain
@@ -324,11 +389,13 @@ export class RealVFX {
       const p = items[i];
       p.t += dt;
       if (p.t >= p.dur) continue;
+      if (p.grav) p.vy -= p.grav * dt;
       if (p.drag > 0) {
         const d = Math.max(0, 1 - p.drag * dt);
         p.vx *= d; p.vy *= d; p.vz *= d;
       }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.stretch > 0.01 && p.grav) { p.dx = p.vx; p.dy = p.vy; p.dz = p.vz; }
       p.rot += p.spin * dt;
       items[n++] = p;
     }

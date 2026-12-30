@@ -1,0 +1,18 @@
+Kingdom of Dawn — Phase 6 Weapon GLB Credits
+=============================================
+All 7 weapon models below are released under CC0 1.0 Universal (Public Domain),
+free for commercial and non-commercial use with no attribution required and no
+account login needed. Each model was decimated for mobile real-time rendering
+(3.2k-6.1k triangles) with Draco stripped and embedded 512x512 JPEG PBR maps
+(albedo, normal, metallic-roughness) totaling 2.00 MB across all 7 weapons.
+
+From Mint.gg (https://mint.gg/free-3d-models, CC0 1.0 Universal):
+- dragon_head.glb   <- dragon-head-bust (19,332t -> 4,200t, 308 KB)
+- magic_staff.glb   <- magic-crystal-staff (19,818t -> 3,600t, 243 KB)
+- laser_blaster.glb <- sci-fi-energy-blaster-pistol (19,958t -> 4,200t, 296 KB)
+- war_hammer.glb    <- dwarven-war-hammer (19,504t -> 6,080t, 512 KB)
+- recurve_bow.glb   <- recurve-bow (19,996t -> 3,200t, 217 KB)
+
+From Grab3D (https://grab3d.com/models/weapons/, CC0 1.0 Universal):
+- runeblade.glb     <- fantasy-sword (300,010t -> 4,200t, 327 KB)
+- scythe.glb        <- scythe (6,464t -> 3,600t, 145 KB)

@@ -246,8 +246,8 @@ void main() {
       float hd = abs(h.x - 0.585); float band = (1.0 - smoothstep(0.06, 0.1, hd)) * smoothstep(0.18, 0.3, h.y) * smoothstep(0.12, 0.2, h.z);
       vec3 rec = hsv2rgb(vec3(uShirt.x, clamp(h.y * uShirt.y, 0.0, 1.0), clamp(h.z * uShirt.z, 0.0, 1.0)));
       c = mix(c, rec, band);
-      c = mix(c, vec3(0.05, 0.04, 0.035) + c * 0.08, uChar);
     }
+    if (uView < 0.5 && uChar > 0.0) c = mix(c, vec3(0.05, 0.04, 0.035) + c * 0.08, uChar);
     if (fill < 0.5) { vec3 b = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5); ink = -(1.0 + b.r * 65536.0 + b.g * 256.0 + b.b); }
   }
   #endif
@@ -1355,8 +1355,11 @@ export class InkRenderer {
       for (let i = hidden.length - 1; i >= mark; i--) hidden[i].visible = true; hidden.length = mark;
     }
     this.scene.overrideMaterial = null; for (const o of hidden) o.visible = true;
-    // 2. G-buffer
+    // 2. G-buffer (hide shadowOnly meshes such as the local player's body shadow)
+    const sOnly = [];
+    for (const o of this.scene.children) if (o.userData.shadowOnly && o.visible) { o.visible = false; sOnly.push(o); }
     r.setRenderTarget(this.rt); r.setClearColor(this._clear, 0); r.clear(true, true, false); r.render(this.scene, cam);
+    for (const o of sOnly) o.visible = true;
     this.scene.matrixWorldAutoUpdate = true;
     // where the sun is on screen (behind you = off)
     this._sp.copy(cam.position).addScaledVector(LIGHT_WORLD, 300); this._sv.set(this._sp.x, this._sp.y, this._sp.z, 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);

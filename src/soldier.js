@@ -30,8 +30,9 @@ const CLIP_FILES = {
   draw: 'standing draw arrow', recoil: 'standing aim recoil',
   react: 'standing react small from front', reactHead: 'standing react small from headshot',
   dieF: 'standing death forward 01', dieB: 'standing death backward 01', getup: 'fall a land to standing idle 01',
+  block: 'standing block', punch: 'standing melee punch', kick: 'standing melee kick', fall: 'fall a loop',
 };
-const ONE_SHOT = new Set(['draw', 'recoil', 'react', 'reactHead', 'dieF', 'dieB', 'getup']);
+const ONE_SHOT = new Set(['draw', 'recoil', 'react', 'reactHead', 'dieF', 'dieB', 'getup', 'punch', 'kick']);
 // Take the root motion out of a clip (the game moves him), but remember how fast it walked, so the
 // clip can be played at the speed he is really moving and his feet don't slide.
 function stripRoot(clip, scale) {

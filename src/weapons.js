@@ -6,6 +6,7 @@ import { FlameStream } from './spellfx.js';
 import { SEE_THROUGH } from './physics.js';
 import { rand, clamp, damp, lerp, choose, Spring3, TAU } from './util.js';
 import { audio } from './audio.js';
+import { attachWeaponGlb } from './weapon_models.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -229,20 +230,28 @@ export class DragonBreath extends Spell {
     for (const z of [0.1, 0.18, -0.4]) cyl(0.037, 0.035, 0, 0, z, this.glove, g, 'z', 7);
     for (const z of [-0.52, -0.56]) cyl(0.036, 0.018, 0, 0, z, gold, g, 'z', 8);
     const head = new THREE.Group(); head.position.set(0, 0.03, -0.7); g.add(head); this.head = head;
-    bx(0.15, 0.12, 0.2, 0, 0.02, 0, scale, head);                       // skull
-    bx(0.11, 0.075, 0.18, 0, 0.0, -0.17, scale, head);                  // snout
+    const rawHead = [];
+    rawHead.push(bx(0.15, 0.12, 0.2, 0, 0.02, 0, scale, head));                       // skull
+    rawHead.push(bx(0.11, 0.075, 0.18, 0, 0.0, -0.17, scale, head));                  // snout
     for (const sx of [-1, 1]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.2, 5), gold); horn.position.set(sx * 0.055, 0.1, 0.08); horn.rotation.set(1.9, 0, sx * -0.25); head.add(horn);
-      const brow = bx(0.05, 0.02, 0.06, sx * 0.05, 0.085, -0.04, scale, head); brow.rotation.z = sx * 0.4;
-      sph(0.018, sx * 0.058, 0.055, -0.05, eye, head, 6);
-      for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.03, 4), bone); t.position.set(sx * 0.035, -0.045, -0.2 + k * 0.05); t.rotation.x = Math.PI; head.add(t); }
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.2, 5), gold); horn.position.set(sx * 0.055, 0.1, 0.08); horn.rotation.set(1.9, 0, sx * -0.25); head.add(horn); rawHead.push(horn);
+      const brow = bx(0.05, 0.02, 0.06, sx * 0.05, 0.085, -0.04, scale, head); brow.rotation.z = sx * 0.4; rawHead.push(brow);
+      rawHead.push(sph(0.018, sx * 0.058, 0.055, -0.05, eye, head, 6));
+      for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.03, 4), bone); t.position.set(sx * 0.035, -0.045, -0.2 + k * 0.05); t.rotation.x = Math.PI; head.add(t); rawHead.push(t); }
     }
-    for (let k = 0; k < 4; k++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.06, 4), gold); sp.position.set(0, 0.1 - k * 0.01, 0.06 + k * 0.05); sp.rotation.x = -0.5; head.add(sp); }
-    this.jawG = new THREE.Group(); this.jawG.position.set(0, -0.04, -0.05); head.add(this.jawG);
+    for (let k = 0; k < 4; k++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.06, 4), gold); sp.position.set(0, 0.1 - k * 0.01, 0.06 + k * 0.05); sp.rotation.x = -0.5; head.add(sp); rawHead.push(sp); }
+    this.jawG = new THREE.Group(); this.jawG.position.set(0, -0.04, -0.05); head.add(this.jawG); rawHead.push(this.jawG);
     bx(0.1, 0.03, 0.2, 0, -0.015, -0.1, scale, this.jawG);
     for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.03, 4), bone); t.position.set(sx * 0.03, 0.01, -0.17 + k * 0.05); this.jawG.add(t); }
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, -0.03, -0.3); head.add(this.muzzle);
-    hand(this.glove, 0.02, -0.05, 0.16, g, [0.5, -0.6, 1]); this.handL = hand(this.glove, -0.04, -0.04, -0.38, g, [-0.35, -0.9, 0.9]);
+    attachWeaponGlb('dragon_head', head, {
+      targetLen: 0.42,
+      pos: [0, 0.02, -0.03],
+      rot: [0.1, Math.PI, 0],
+      hide: rawHead,
+      onAttach: () => { this.muzzle.position.set(0, 0.0, -0.24); },
+    });
+    hand(this.glove, 0.02, -0.05, 0.16, g, [0.5, -0.5, 1]);
   }
   _flameWave(ult) {
     const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
@@ -332,20 +341,34 @@ export class StormRod extends Spell {
     const g = this.root, wood = this.wood, steel = this.steel, gold = this.gold;
     const glow = makeInkMaterial({ ink: INK.BOLT, fill: true }), arc = makeInkMaterial({ ink: INK.ARCANE, fill: true });
     const copper = makeInkMaterial({ ink: INK.ORANGE });
-    cyl(0.026, 0.95, 0, 0, -0.08, wood, g, 'z', 7);
-    for (const z of [0.12, 0.2]) cyl(0.033, 0.035, 0, 0, z, this.glove, g, 'z', 7);
-    for (const z of [-0.26, -0.34, -0.42, -0.5]) cyl(0.038, 0.024, 0, 0, z, copper, g, 'z', 10);
-    bx(0.18, 0.045, 0.055, 0, 0, -0.58, steel, g);
+    const raw = [];
+    raw.push(cyl(0.026, 0.95, 0, 0, -0.08, wood, g, 'z', 7));
+    for (const z of [0.12, 0.2]) raw.push(cyl(0.033, 0.035, 0, 0, z, this.glove, g, 'z', 7));
+    for (const z of [-0.26, -0.34, -0.42, -0.5]) raw.push(cyl(0.038, 0.024, 0, 0, z, copper, g, 'z', 10));
+    raw.push(bx(0.18, 0.045, 0.055, 0, 0, -0.58, steel, g));
     this.prongA = new THREE.Object3D(); this.prongB = new THREE.Object3D();
     for (const [sx, tip] of [[-1, this.prongA], [1, this.prongB]]) {
-      const p = bx(0.028, 0.028, 0.28, sx * 0.075, 0, -0.71, steel, g); p.rotation.y = sx * 0.14;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 5), gold); c.rotation.x = -Math.PI / 2; c.position.set(sx * 0.095, 0, -0.87); g.add(c);
+      const p = bx(0.028, 0.028, 0.28, sx * 0.075, 0, -0.71, steel, g); p.rotation.y = sx * 0.14; raw.push(p);
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 5), gold); c.rotation.x = -Math.PI / 2; c.position.set(sx * 0.095, 0, -0.87); g.add(c); raw.push(c);
       tip.position.set(sx * 0.095, 0, -0.9); g.add(tip);
     }
     this.orb = sph(0.046, 0, 0, -0.78, glow, g, 10);
     this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.006, 4, 18), arc); this.halo.position.set(0, 0, -0.78); g.add(this.halo);
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.8); g.add(this.muzzle);
-    hand(this.glove, 0.02, -0.04, 0.16, g, [0.5, -0.6, 1]); hand(this.glove, -0.03, -0.03, -0.36, g, [-0.35, -0.9, 0.9]);
+    attachWeaponGlb('magic_staff', g, {
+      targetLen: 1.38,
+      pos: [0, 0, -0.22],
+      rot: [-Math.PI / 2, 0, 0],
+      hide: raw,
+      onAttach: () => {
+        this.orb.position.set(0, 0, -0.74);
+        this.halo.position.set(0, 0, -0.74);
+        this.muzzle.position.set(0, 0, -0.78);
+        this.prongA.position.set(-0.08, 0.02, -0.74);
+        this.prongB.position.set(0.08, -0.02, -0.74);
+      },
+    });
+    hand(this.glove, 0.02, -0.04, 0.16, g, [0.5, -0.5, 1]);
   }
   _castThunderclap(ult) {
     const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
@@ -694,14 +717,16 @@ export class Longsword extends ViewModel {
   build() {
     const mat = makeInkMaterial({ ink: INK.BLUE }), dark = makeInkMaterial({ ink: INK.BLACK }); const g = this.root;
     const steel = this.steel, gold = this.gold;
-    this.blade = bx(0.012, 0.06, 0.98, 0, 0, -0.56, steel, g);
-    bx(0.014, 0.008, 0.78, 0, 0, -0.48, dark, g);                                        // the fuller
-    const point = bx(0.012, 0.0425, 0.0425, 0, 0, -1.05, steel, g); point.rotation.x = Math.PI / 4;
-    bx(0.034, 0.3, 0.034, 0, 0, -0.05, gold, g);                                         // cross guard
-    for (const sy of [-1, 1]) sph(0.022, 0, sy * 0.15, -0.05, gold, g, 6);
-    bx(0.03, 0.036, 0.26, 0, 0, 0.1, dark, g);                                           // grip
-    for (let i = 0; i < 5; i++) bx(0.036, 0.04, 0.012, 0, 0, 0.0 + i * 0.05, this.glove, g);
-    sph(0.04, 0, 0, 0.26, gold, g, 7);                                                   // pommel
+    const raw = [];
+    this.blade = bx(0.012, 0.06, 0.98, 0, 0, -0.56, steel, g); raw.push(this.blade);
+    raw.push(bx(0.014, 0.008, 0.78, 0, 0, -0.48, dark, g));                                        // the fuller
+    const point = bx(0.012, 0.0425, 0.0425, 0, 0, -1.05, steel, g); point.rotation.x = Math.PI / 4; raw.push(point);
+    raw.push(bx(0.034, 0.3, 0.034, 0, 0, -0.05, gold, g));                                         // cross guard
+    for (const sy of [-1, 1]) raw.push(sph(0.022, 0, sy * 0.15, -0.05, gold, g, 6));
+    raw.push(bx(0.03, 0.036, 0.26, 0, 0, 0.1, dark, g));                                           // grip
+    for (let i = 0; i < 5; i++) raw.push(bx(0.036, 0.04, 0.012, 0, 0, 0.0 + i * 0.05, this.glove, g));
+    raw.push(sph(0.04, 0, 0, 0.26, gold, g, 7));                                                   // pommel
+    this._rawSword = raw;
     hand(this.glove, 0.0, -0.005, 0.05, g, [0.5, -0.5, 1]); hand(this.glove, 0.0, -0.005, 0.19, g, [-0.4, -0.7, 1]);
     this.tip = new THREE.Object3D(); this.tip.position.set(0, 0, -1.05); g.add(this.tip);
     // Blood clings to the flat of the blade. Each streak is a ragged sliver built in the plane of
@@ -842,16 +867,25 @@ export class Runeblade extends Longsword {
     this.holdT = 0; this.charging = false; this.chargeT = 0; this.needRelease = false; this.tipT = 0;
     this.runeCharge = 0; this.ignitedT = 0;
     this.runeMat = makeInkMaterial({ ink: INK.ARCANE, fill: true }); const edge = makeInkMaterial({ ink: INK.BOLT, fill: true }); const g = this.root;
-    // Sculpted greatsword upgrade: flared winged crossguard horns, thicker fuller edge glow, pommel rune gem
+    // Sculpted greatsword upgrade: winged fantasy-sword GLB replaces raw box primitives, preserving runes & aura
+    const rawRunes = [];
     for (const sy of [-1, 1]) {
       const wing = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.14, 4), this.gold);
       wing.position.set(0, sy * 0.19, -0.06); wing.rotation.set(sy * -0.45, 0, sy < 0 ? Math.PI : 0); g.add(wing);
+      rawRunes.push(wing);
     }
-    sph(0.024, 0, 0, 0.295, this.runeMat, g, 6);
+    rawRunes.push(sph(0.024, 0, 0, 0.295, this.runeMat, g, 6));
     for (const sx of [-1, 1]) {
-      for (let i = 0; i < 9; i++) { const z = -0.2 - i * 0.085; const r = bx(0.004, 0.018 + (i % 3) * 0.007, 0.032 + (i % 2) * 0.022, sx * 0.0078, (i % 2 ? 0.005 : -0.005), z, this.runeMat, g); r.rotation.x = (i % 3 - 1) * 0.5; }
-      bx(0.005, 0.006, 0.94, 0, sx * 0.032, -0.56, edge, g);
+      for (let i = 0; i < 9; i++) { const z = -0.2 - i * 0.085; const r = bx(0.004, 0.018 + (i % 3) * 0.007, 0.032 + (i % 2) * 0.022, sx * 0.0078, (i % 2 ? 0.005 : -0.005), z, this.runeMat, g); r.rotation.x = (i % 3 - 1) * 0.5; rawRunes.push(r); }
+      rawRunes.push(bx(0.005, 0.006, 0.94, 0, sx * 0.032, -0.56, edge, g));
     }
+    attachWeaponGlb('runeblade', g, {
+      targetLen: 1.38,
+      pos: [0, 0, -0.36],
+      rot: [0, 0, Math.PI / 2],
+      hide: [...(this._rawSword || []), ...rawRunes],
+      onAttach: () => { this.tip.position.set(0, 0, -1.04); },
+    });
     // a sheath of void that wraps the blade while it charges or surges
     this.aura = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.024, 1.04, 10, 1, true).rotateX(Math.PI / 2), makeFlameMaterial({ core: INK.BOLT, mid: INK.ARCANE, tip: INK.BLACK, scroll: 7, erode: 0.55 }));
     this.aura.position.set(0, 0, -0.56); this.aura.visible = false; g.add(this.aura);
@@ -1758,43 +1792,57 @@ export class LaserGun extends Spell {
     this._cellMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
     this._lanceAuraMat = makeFlameMaterial({ core: INK.GOLD, mid: INK.FIRE, tip: INK.RED, scroll: 6.2, erode: 0.25 });
 
-    // Sculpted PBR sci-fi railgun receiver, armored shrouds, rotary plasma drum & twin magnetic rails
-    bx(0.088, 0.115, 0.68, 0, -0.012, -0.14, body, g);
-    bx(0.098, 0.036, 0.48, 0, 0.036, -0.34, dark, g);
+    // Sculpted PBR sci-fi railgun receiver, armored shrouds, rotary plasma drum & twin magnetic rails (fallback until GLB loads)
+    const raw = [];
+    raw.push(bx(0.088, 0.115, 0.68, 0, -0.012, -0.14, body, g));
+    raw.push(bx(0.098, 0.036, 0.48, 0, 0.036, -0.34, dark, g));
     // Beveled angled side armor plates & vents
     for (const sx of [-1, 1]) {
       const sh = bx(0.018, 0.068, 0.44, sx * 0.048, -0.015, -0.26, steel, g);
-      sh.rotation.z = sx * 0.18;
-      bx(0.018, 0.048, 0.42, sx * 0.042, 0.012, -0.60, body, g);
-      bx(0.011, 0.022, 0.36, sx * 0.047, 0.012, -0.58, this._cellMat, g);
-      bx(0.012, 0.026, 0.24, sx * 0.056, -0.012, -0.16, this._cellMat, g);
-      for (let k = 0; k < 4; k++) bx(0.016, 0.032, 0.022, sx * 0.052, 0.035, -0.18 - k * 0.075, gold, g);
+      sh.rotation.z = sx * 0.18; raw.push(sh);
+      raw.push(bx(0.018, 0.048, 0.42, sx * 0.042, 0.012, -0.60, body, g));
+      raw.push(bx(0.011, 0.022, 0.36, sx * 0.047, 0.012, -0.58, this._cellMat, g));
+      raw.push(bx(0.012, 0.026, 0.24, sx * 0.056, -0.012, -0.16, this._cellMat, g));
+      for (let k = 0; k < 4; k++) raw.push(bx(0.016, 0.032, 0.022, sx * 0.052, 0.035, -0.18 - k * 0.075, gold, g));
     }
     // Glowing recessed plasma core strip along top rail & heatsink coils
-    bx(0.028, 0.012, 0.38, 0, 0.056, -0.52, this._cellMat, g);
+    const topCell = bx(0.028, 0.012, 0.38, 0, 0.056, -0.52, this._cellMat, g); raw.push(topCell);
     for (let i = 0; i < 6; i++) {
-      cyl(0.046, 0.016, 0, 0.012, -0.46 - i * 0.056, i % 2 === 0 ? gold : dark, g, 'z', 10);
+      raw.push(cyl(0.046, 0.016, 0, 0.012, -0.46 - i * 0.056, i % 2 === 0 ? gold : dark, g, 'z', 10));
     }
     // Underslung cylindrical capacitor drum cell
-    cyl(0.048, 0.22, 0, -0.072, -0.26, dark, g, 'z', 12);
-    cyl(0.051, 0.04, 0, -0.072, -0.26, this._cellMat, g, 'z', 12);
-    for (const cz of [-0.17, -0.35]) cyl(0.054, 0.022, 0, -0.072, cz, gold, g, 'z', 12);
+    raw.push(cyl(0.048, 0.22, 0, -0.072, -0.26, dark, g, 'z', 12));
+    raw.push(cyl(0.051, 0.04, 0, -0.072, -0.26, this._cellMat, g, 'z', 12));
+    for (const cz of [-0.17, -0.35]) raw.push(cyl(0.054, 0.022, 0, -0.072, cz, gold, g, 'z', 12));
     // Heavy slotted muzzle crown
-    cyl(0.04, 0.16, 0, 0.012, -0.74, gold, g, 'z', 10);
-    cyl(0.028, 0.06, 0, 0.012, -0.81, this._cellMat, g, 'z', 10);
+    raw.push(cyl(0.04, 0.16, 0, 0.012, -0.74, gold, g, 'z', 10));
+    raw.push(cyl(0.028, 0.06, 0, 0.012, -0.81, this._cellMat, g, 'z', 10));
     // Elevated tactical holosight shroud
-    bx(0.064, 0.01, 0.11, 0, 0.06, -0.21, dark, g);
-    for (const sx of [-1, 1]) bx(0.01, 0.048, 0.06, sx * 0.028, 0.084, -0.21, steel, g);
-    bx(0.064, 0.01, 0.06, 0, 0.108, -0.21, dark, g);
-    sph(0.008, 0, 0.084, -0.21, this._cellMat, g, 6);
+    raw.push(bx(0.064, 0.01, 0.11, 0, 0.06, -0.21, dark, g));
+    for (const sx of [-1, 1]) raw.push(bx(0.01, 0.048, 0.06, sx * 0.028, 0.084, -0.21, steel, g));
+    raw.push(bx(0.064, 0.01, 0.06, 0, 0.108, -0.21, dark, g));
+    raw.push(sph(0.008, 0, 0.084, -0.21, this._cellMat, g, 6));
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.012, -0.85); g.add(this.muzzle);
     this._flashG = makeFlash(g, 0, 0.012, -0.85, 1.05, INK.BOLT);
     this._chargeOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 1), this._whiteCoreMat);
     this._chargeOrb.position.set(0, 0.012, -0.85);
     this._chargeOrb.visible = false;
     g.add(this._chargeOrb);
-    hand(this.glove, 0.03, -0.09, 0.16, g, [0.45, -0.6, 1]);
-    hand(this.glove, -0.03, -0.08, -0.28, g, [-0.35, -0.9, 0.9]);
+    attachWeaponGlb('laser_blaster', g, {
+      targetLen: 0.72,
+      pos: [0, -0.02, -0.22],
+      rot: [0, Math.PI, 0],
+      hide: raw,
+      onAttach: () => {
+        topCell.visible = true;
+        topCell.scale.set(0.65, 0.8, 0.42);
+        topCell.position.set(0, 0.125, -0.34);
+        this.muzzle.position.set(0, 0.06, -0.58);
+        this._flashG.position.set(0, 0.06, -0.58);
+        this._chargeOrb.position.set(0, 0.06, -0.58);
+      },
+    });
+    hand(this.glove, 0.03, -0.09, 0.16, g, [0.45, -0.5, 1]);
 
     // Pre-allocated pooled world meshes (ZERO per-frame geometry/mesh allocation!)
     const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);

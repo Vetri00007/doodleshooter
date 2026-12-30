@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { makeInkMaterial, setFill, INK } from './render.js';
 import { buildHumanoid, buildWeaponProp } from './enemies.js';
+import { buildArmoredHero, triggerHeroAction, updateHeroAnim, heroAsset } from './player_avatar.js';
 import { clamp, damp, angleLerp, wrapAngle } from './util.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
@@ -22,28 +23,41 @@ export function encodeLocal(P, weaponIndex, extra = {}) {
   return out;
 }
 
+const TEAM_TUNIC = { [INK.BLUE]: [0.58, 1.4, 1.1], [INK.RED]: [0.0, 1.5, 1.05], [INK.GREEN]: [0.32, 1.35, 1.0], [INK.GOLD]: [0.12, 1.6, 1.3], [INK.PINK]: [0.85, 1.3, 1.1], [INK.ARCANE]: [0.74, 1.45, 1.15] };
+
 export class RemotePlayer {
   constructor(ctx, id, name, team, ink) {
     this.ctx = ctx; this.id = id; this.name = name || 'doodle'; this.team = team; this.ink = ink;
     this.isLocal = false; this.alive = true; this.parryWindow = false; this.idle = false; this.idleSince = 0; this.untouched = false; this.away = false; this.hp = 100; this.maxHp = 100; this.speed = 0; this.weaponIndex = 0;
     this.body = { pos: new THREE.Vector3(0, -50, 0), vel: new THREE.Vector3(), halfW: 0.35, height: 1.75, onGround: true };
     this.center = new THREE.Vector3(); this.eye = new THREE.Vector3(); this.forward = new THREE.Vector3(0, 0, -1); this.right = new THREE.Vector3(1, 0, 0);
-    this.yaw = 0; this.pitch = 0; this.crouching = false; this.sliding = false; this.blocking = false; this.aiming = false; this.firing = false;
+    this.yaw = 0; this.pitch = 0; this.crouching = false; this.sliding = false; this.blocking = false; this.aiming = false; this.firing = false; this._wasFiring = false;
     this.snapA = null; this.snapB = null; this.phase = 0; this.walk = 0; this.flashT = 0; this.deadT = 0; this.kills = 0; this.deaths = 0; this.score = 0;
     this.mat = makeInkMaterial({ ink, shadeScale: 0, shadeBias: 1 }); this.solid = makeInkMaterial({ ink: INK.BLACK, fill: true, side: THREE.DoubleSide });
     this.T = { weapon: 'dragon', scale: 1.0, hat: 'knight', gear: INK.STEEL, build: { bodyW: 1, headS: 1, limbR: 0.033 }, blockRadius: 0 };
     this.hit = HIT; this.hitSpheres = HIT.map(() => new THREE.Vector3()); this.vel = new THREE.Vector3(); this.grappling = false; this.gPoint = new THREE.Vector3();
+    this.hero = null;
     this._buildModel();
     // the grapple rope: a thin line from the hand to wherever the hook is
     this.rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 5), makeInkMaterial({ ink: INK.BLACK })); this.rope.visible = false; ctx.scene.add(this.rope);
     this.hook = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), makeInkMaterial({ ink: INK.BLACK, fill: true })); this.hook.visible = false; ctx.scene.add(this.hook);
   }
   _buildModel() {
-    const model = buildHumanoid(this.mat, this.solid, this.T);
-    this.root = model.root; this.parts = model.parts; this.J = model.J; this.face = model.face;
-    this.root.visible = false; this.ctx.scene.add(this.root); this.weaponIndex = -1;
+    if (this.root) this.ctx.scene.remove(this.root);
+    const hero = heroAsset.ready ? buildArmoredHero({ height: 1.85, tunic: TEAM_TUNIC[this.ink] || [0.58, 1.35, 1.05], capeInk: this.ink }) : null;
+    if (hero) {
+      this.hero = hero;
+      this.root = hero.root; this.parts = hero.parts; this.J = { gun: hero.handSlot }; this.face = null;
+      this.mat = hero.mat;
+    } else {
+      this.hero = null;
+      const model = buildHumanoid(this.mat, this.solid, this.T);
+      this.root = model.root; this.parts = model.parts; this.J = model.J; this.face = model.face;
+    }
+    this.root.visible = false; this.ctx.scene.add(this.root);
+    const prevW = this.weaponIndex; this.weaponIndex = -1; if (prevW >= 0) this.setWeapon(prevW);
     // a name tag: a little flag above the head so you know who is who
-    this.tagG = new THREE.Group(); this.root.add(this.tagG); this.tagG.position.y = 2.25;
+    this.tagG = new THREE.Group(); this.root.add(this.tagG); this.tagG.position.y = 2.28;
     const flag = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.02), makeInkMaterial({ ink: this.ink, fill: true, side: THREE.DoubleSide })); this.tagG.add(flag);
     this.corpse = false;
   }
@@ -53,23 +67,27 @@ export class RemotePlayer {
     if (this.corpse) return; this.corpse = true; const eff = this.ctx.effects, scene = this.ctx.scene, J = this.J;
     this.tagG.visible = false; this.rope.visible = false; this.hook.visible = false;
     const d = (dir && dir.lengthSq() > 0.01 ? dir.clone() : new THREE.Vector3(0, 0.4, -1)).normalize();
-    const detach = (obj, extraVel, radius) => { if (!obj || !obj.parent) return; obj.updateWorldMatrix(true, false); scene.attach(obj); _v.copy(d).multiplyScalar(4 + Math.random() * 4).add(extraVel); _v.y += 2 + Math.random() * 3; eff.debris(obj, obj.position, _v, new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16), { radius, blood: true, life: 7 + Math.random() * 3 }); };
-    if (over) { detach(J.headG, _v2.set((Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4), 0.25); if (Math.random() < 0.5) detach(Math.random() < 0.5 ? J.armL : J.armR, _v2.set((Math.random() - 0.5) * 6, 2, (Math.random() - 0.5) * 6), 0.12); }
-    // limp joints, then the body flies as one piece
-    for (const k of ['armL', 'armR', 'legL', 'legR', 'foreL', 'foreR', 'shinL', 'shinR']) if (J[k]) { J[k].rotation.x = (Math.random() - 0.5) * 2.4; J[k].rotation.z = (Math.random() - 0.5) * 1.2; }
-    if (this.face) { this.face.eyes.visible = false; this.face.xeyes.visible = true; }
+    if (!this.hero) {
+      const detach = (obj, extraVel, radius) => { if (!obj || !obj.parent) return; obj.updateWorldMatrix(true, false); scene.attach(obj); _v.copy(d).multiplyScalar(4 + Math.random() * 4).add(extraVel); _v.y += 2 + Math.random() * 3; eff.debris(obj, obj.position, _v, new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16), { radius, blood: true, life: 7 + Math.random() * 3 }); };
+      if (over) { detach(J.headG, _v2.set((Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4), 0.25); if (Math.random() < 0.5) detach(Math.random() < 0.5 ? J.armL : J.armR, _v2.set((Math.random() - 0.5) * 6, 2, (Math.random() - 0.5) * 6), 0.12); }
+      for (const k of ['armL', 'armR', 'legL', 'legR', 'foreL', 'foreR', 'shinL', 'shinR']) if (J[k]) { J[k].rotation.x = (Math.random() - 0.5) * 2.4; J[k].rotation.z = (Math.random() - 0.5) * 1.2; }
+      if (this.face) { this.face.eyes.visible = false; this.face.xeyes.visible = true; }
+    } else {
+      triggerHeroAction(this.hero, 'dieB', 1.15);
+    }
     this.root.updateWorldMatrix(true, false); scene.attach(this.root);
     _v.copy(d).multiplyScalar(5 + Math.random() * 3); _v.y += 3.5 + Math.random() * 2; _v.addScaledVector(this.vel, 0.4);
     eff.debris(this.root, this.root.position, _v, new THREE.Vector3((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 9), { radius: 0.55, blood: true, life: 8 });
     eff.blood(this.center, d, 1.3); eff.bloodPool(this.body.pos, 1.6 + Math.random() * 0.8, INK.BLOOD); eff.gibs(this.center, d || new THREE.Vector3(0, 1, 0), 6, 1, 0.9);
-    this.root = null;
+    this.root = null; this.hero = null;
   }
   get isBlocking() { return this.blocking; }
   get blockRadius() { return 0; }
   setWeapon(i) {
-    if (i === this.weaponIndex && this.J.gun.children.length) return; this.weaponIndex = i;
-    const gun = this.J.gun; while (gun.children.length) gun.remove(gun.children[0]);
-    buildWeaponProp(gun, this.mat, this.solid, { weapon: WEAPON_KINDS[i] || 'dragon' });
+    if (i === this.weaponIndex && this.J.gun && this.J.gun.children.length) return; this.weaponIndex = i;
+    const gun = this.J.gun; if (!gun) return;
+    while (gun.children.length) gun.remove(gun.children[0]);
+    buildWeaponProp(gun, this.hero ? this.hero.armor.steel : this.mat, this.solid, { weapon: WEAPON_KINDS[i] || 'dragon' });
   }
   push(snap, t) {
     if (!snap) return;
@@ -95,6 +113,11 @@ export class RemotePlayer {
   tryDeflect() { return false; }
   flash() { this.flashT = 0.08; setFill(this.mat, true); }
   update(dt, now) {
+    if (!this.hero && !this.corpse && heroAsset.ready) {
+      const vis = !!(this.root && this.root.visible);
+      this._buildModel();
+      if (this.root) this.root.visible = vis;
+    }
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) setFill(this.mat, false); }
     if (this.snapB) {
       const A = this.snapA || this.snapB; const span = Math.max(0.02, this.snapB.t - A.t); const tt = now - 0.08; const k = clamp((tt - A.t) / span, 0, 1);
@@ -115,7 +138,10 @@ export class RemotePlayer {
     this.root.position.copy(this.body.pos); this.root.rotation.y = this.yaw + Math.PI;
     this._animate(dt);
     this.root.updateMatrixWorld(true);
-    for (let i = 0; i < HIT.length; i++) this.hitSpheres[i].setFromMatrixPosition(this.parts[HIT[i][0]].matrixWorld);
+    for (let i = 0; i < HIT.length; i++) {
+      const pObj = this.parts[HIT[i][0]];
+      if (pObj) this.hitSpheres[i].setFromMatrixPosition(pObj.matrixWorld);
+    }
     this._updateRope();
   }
   _updateRope() {
@@ -126,6 +152,20 @@ export class RemotePlayer {
     this.hook.position.copy(this.gPoint);
   }
   _animate(dt) {
+    if (this.hero) {
+      if (this.firing && !this._wasFiring) {
+        const melee = this.weaponIndex === 3 || this.weaponIndex === 6 || this.weaponIndex === 9;
+        triggerHeroAction(this.hero, melee ? 'punch' : 'recoil', 1.25);
+      }
+      this._wasFiring = this.firing;
+      updateHeroAnim(this.hero, dt, {
+        vx: this.body.vel.x, vz: this.body.vel.z, yaw: this.yaw,
+        aiming: this.aiming, blocking: this.blocking,
+        airborne: !this.body.onGround, dead: !this.alive,
+      });
+      this.tagG.rotation.y = -this.root.rotation.y + (this.ctx.player ? Math.atan2(this.ctx.player.eye.x - this.body.pos.x, this.ctx.player.eye.z - this.body.pos.z) : 0);
+      return;
+    }
     const J = this.J, b = this.body; const sp = Math.hypot(b.vel.x, b.vel.z);
     this.walk = damp(this.walk, clamp(sp / 4, 0, 1), 10, dt); const w = this.walk;
     this.phase += dt * (sp * 2.2 + (sp > 0.4 ? 3 : 0)); const s = Math.sin(this.phase), c = Math.cos(this.phase);

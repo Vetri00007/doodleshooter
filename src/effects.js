@@ -164,8 +164,13 @@ export class Effects {
   bulletImpact(point, normal, ink = INK.BLUE) {
     this.decal(point, normal, ink, rand(0.06, 0.1), 'hole');
     this.sparks(point, normal, ink, 5);
+    if (this.realVfx) this.realVfx.dustBurst(point, 0.85, 2, { size: 0.55, a: 0.42 });
   }
   sparks(point, normal, ink = INK.BLUE, n = 6, speed = 7) {
+    if (this.realVfx) {
+      const col = ink === INK.BOLT ? [1.2, 2.5, 3.4] : ink === INK.ARCANE ? [2.2, 0.9, 3.2] : [3.2, 2.1, 0.85];
+      this.realVfx.sparkBurst(point, normal, Math.max(3, Math.round(n * 0.9)), col, speed * 1.15);
+    }
     for (let i = 0; i < n; i++) {
       _v.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(); if (_v.dot(normal) < 0) _v.negate();
       _v.addScaledVector(normal, 0.6).normalize().multiplyScalar(rand(speed * 0.4, speed));
@@ -319,11 +324,19 @@ export class Effects {
   smoke(pos, dir, n = 3) {
     for (let i = 0; i < n; i++) { _v.copy(dir).multiplyScalar(rand(0.6, 1.8)).add(_v2.set(rand(-0.5, 0.5), rand(0.6, 1.4), rand(-0.5, 0.5))); this._spawn('drop', pos, _v, { size: rand(0.04, 0.07), life: rand(0.45, 0.8), ink: INK.BLUE, fill: false, gravity: -1.2, drag: 3, collide: null, grow: 3.2, shrink: false }); }
   }
-  // ink explosion: burst of drops + strokes, a big decal on the ground and shake
+  // explosion: photographic RealVFX fireball, billowing smoke, stone dust & stretched sparks (+ decal & shake)
   explosion(pos, radius = 4, ink = INK.BLACK) {
-    for (let i = 0; i < 40; i++) { _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(4, 14)); this._spawn('drop', pos, _v, { size: rand(0.03, 0.1), life: rand(1, 2), ink, collide: 'decal', gravity: 20, decalSize: rand(3, 6) }); }
-    for (let i = 0; i < 26; i++) { _v.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().multiplyScalar(rand(10, 22)); this._spawn('stroke', pos, _v, { size: rand(0.03, 0.06), life: rand(0.2, 0.45), ink: i % 3 === 0 ? INK.ORANGE : ink, gravity: 6, stretch: 0.05, collide: null }); }
-    for (let i = 0; i < 8; i++) { _v.set(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).multiplyScalar(rand(1, 3)); this._spawn('drop', pos, _v, { size: rand(0.12, 0.25), life: rand(0.7, 1.2), ink: INK.BLUE, fill: false, gravity: -1.5, drag: 2.5, collide: null, grow: 3, shrink: false }); }
+    if (this.realVfx) {
+      this.realVfx.explosion(pos, Math.max(2.8, radius), radius >= 4.2);
+      const col = ink === INK.GREEN ? [1.2, 3.0, 1.4] : ink === INK.ARCANE ? [2.4, 0.9, 3.2] : [3.2, 2.0, 0.75];
+      this.realVfx.sparkBurst(pos, null, 10, col, 13);
+    } else {
+      for (let i = 0; i < 8; i++) { _v.set(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).multiplyScalar(rand(1, 3)); this._spawn('drop', pos, _v, { size: rand(0.12, 0.25), life: rand(0.7, 1.2), ink: INK.BLUE, fill: false, gravity: -1.5, drag: 2.5, collide: null, grow: 3, shrink: false }); }
+    }
+    const nDrop = this.realVfx ? 16 : 40;
+    const nStr = this.realVfx ? 14 : 26;
+    for (let i = 0; i < nDrop; i++) { _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(4, 14)); this._spawn('drop', pos, _v, { size: rand(0.03, 0.1), life: rand(1, 2), ink, collide: 'decal', gravity: 20, decalSize: rand(3, 6) }); }
+    for (let i = 0; i < nStr; i++) { _v.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().multiplyScalar(rand(10, 22)); this._spawn('stroke', pos, _v, { size: rand(0.03, 0.06), life: rand(0.2, 0.45), ink: i % 3 === 0 ? INK.ORANGE : ink, gravity: 6, stretch: 0.05, collide: null }); }
     this.bloodPool(pos, radius * 0.9, ink); this.shakeAmt += 0.5;
   }
 

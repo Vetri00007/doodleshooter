@@ -8,6 +8,7 @@ import { getTextures } from './textures.js';
 import { SEE_THROUGH } from './physics.js';
 import { rand, clamp, damp, Spring3, TAU } from './util.js';
 import { audio } from './audio.js';
+import { attachWeaponGlb } from './weapon_models.js';
 
 const _w = new THREE.Vector3(), _w2 = new THREE.Vector3(), _w3 = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -89,13 +90,19 @@ export class Earthbreaker extends ExtraBase {
   build() {
     const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK });
     const rune = makeInkMaterial({ ink: INK.ORANGE, fill: true });
-    cyl(0.032, 1.32, 0, 0, -0.18, this.wood, g, 'z', 8);
-    for (const z of [-0.08, 0.14]) cyl(0.04, 0.06, 0, 0, z, this.gold, g, 'z', 8);
-    bx(0.42, 0.22, 0.22, 0, 0.02, -0.82, dark, g);
-    bx(0.44, 0.14, 0.12, 0, 0.02, -0.82, rune, g);
-    for (const sx of [-1, 1]) bx(0.04, 0.25, 0.25, sx * 0.22, 0.02, -0.82, this.gold, g);
-    hand(this.glove, 0.02, -0.02, 0.06, g, [0.45, -0.5, 1]);
-    hand(this.glove, -0.03, -0.02, -0.28, g, [-0.4, -0.7, 0.9]);
+    const raw = [];
+    raw.push(cyl(0.032, 1.32, 0, 0, -0.18, this.wood, g, 'z', 8));
+    for (const z of [-0.08, 0.14]) raw.push(cyl(0.04, 0.06, 0, 0, z, this.gold, g, 'z', 8));
+    raw.push(bx(0.42, 0.22, 0.22, 0, 0.02, -0.82, dark, g));
+    raw.push(bx(0.44, 0.14, 0.12, 0, 0.02, -0.82, rune, g));
+    for (const sx of [-1, 1]) raw.push(bx(0.04, 0.25, 0.25, sx * 0.22, 0.02, -0.82, this.gold, g));
+    attachWeaponGlb('war_hammer', g, {
+      targetLen: 1.36,
+      pos: [0, 0.02, -0.26],
+      rot: [-Math.PI / 2, 0, 0],
+      hide: raw,
+    });
+    hand(this.glove, 0.02, -0.02, 0.06, g, [0.45, -0.45, 1]);
   }
   _seismicSlam() {
     const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;
@@ -106,6 +113,11 @@ export class Earthbreaker extends ExtraBase {
     fx.ring(p.clone().add(_w.set(0, 0.2, 0)), 7.2, 0.48);
     fx.ring(p.clone().add(_w.set(0, 0.5, 0)), 5.0, 0.34);
     if (ctx.effects.flashLight) ctx.effects.flashLight(p, [1.0, 0.58, 0.16], 16, 5.4, 0.28);
+    if (ctx.realVfx) {
+      ctx.realVfx.shockRing(p, 7.6, 0.45, null, [2.4, 1.55, 0.65]);
+      ctx.realVfx.dustBurst(p, 5.2, 10, { size: 1.75 });
+      ctx.realVfx.sparkBurst(p, null, 14, [3.4, 1.9, 0.7], 15);
+    }
     if (fx.smoke) fx.smoke.burst(p, 8, { hot: 0.35, size: 0.42, rise: 2.2, life: 1.1, radius: 1.8 });
     ctx.effects.strokeBurst(p.clone().add(_w.set(0, 0.5, 0)), INK.ORANGE, 36, 16, { life: 0.44, size: 0.058 });
     for (const e of ctx.enemies.enemies) {
@@ -280,14 +292,22 @@ export class Starbow extends ExtraBase {
   }
   build() {
     const g = this.root, starM = makeInkMaterial({ ink: INK.GOLD, fill: true });
+    const raw = [];
     for (const sy of [-1, 1]) {
       const limb = bx(0.032, 0.36, 0.04, 0, sy * 0.2, -0.18, this.gold, g);
       limb.rotation.x = sy * -0.28;
+      raw.push(limb);
     }
-    this.string = bx(0.008, 0.64, 0.008, 0, 0, -0.06, starM, g);
-    this.arrow = cyl(0.012, 0.62, 0, 0, -0.26, starM, g, 'z', 6);
+    this.string = bx(0.005, 0.72, 0.005, 0, 0, -0.01, starM, g);
+    this.arrow = cyl(0.008, 0.62, 0, 0, -0.22, starM, g, 'z', 6);
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0, -0.6); g.add(this.muzzle);
-    hand(this.glove, -0.02, -0.04, -0.12, g, [-0.35, -0.8, 1]);
+    attachWeaponGlb('recurve_bow', g, {
+      targetLen: 1.05,
+      pos: [0, 0, -0.14],
+      rot: [0, Math.PI, 0],
+      hide: raw,
+    });
+    hand(this.glove, -0.01, -0.04, -0.10, g, [-0.28, -0.5, 1.0], 0.34);
   }
   _fireLance(c, ult) {
     const ctx = this.ctx, P = ctx.player;
@@ -357,12 +377,12 @@ export class Starbow extends ExtraBase {
     if (fire && !this.charging && this.cd <= 0 && (ult || this.mana >= 16)) { this.charging = true; this.charge = 0; }
     if (this.charging) {
       this.charge = Math.min(1, this.charge + dt / (ult ? 0.35 : 0.72));
-      this.string.position.z = -0.06 + this.charge * 0.16;
-      this.arrow.position.z = -0.26 + this.charge * 0.14;
+      this.string.position.z = -0.01 + this.charge * 0.16;
+      this.arrow.position.z = -0.22 + this.charge * 0.14;
       if (!fire) { const c = this.charge; this.charging = false; this.charge = 0; this._fireLance(c, ult); }
     } else {
-      this.string.position.z = -0.06;
-      this.arrow.position.z = -0.26;
+      this.string.position.z = -0.01;
+      this.arrow.position.z = -0.22;
     }
   }
   stopCast() { this.charging = false; this.charge = 0; }
@@ -378,14 +398,20 @@ export class SoulScythe extends ExtraBase {
   }
   build() {
     const g = this.root, dark = makeInkMaterial({ ink: INK.BLACK }), crim = makeInkMaterial({ ink: INK.RED, fill: true });
-    cyl(0.024, 1.48, 0, 0, -0.22, dark, g, 'z', 8);
-    // Sweeping curved crescent scythe blade
+    const raw = [];
+    raw.push(cyl(0.024, 1.48, 0, 0, -0.22, dark, g, 'z', 8));
+    // Sweeping curved crescent scythe blade (fallback until GLB loads)
     const sh = new THREE.Shape();
     sh.moveTo(0, 0); sh.quadraticCurveTo(0.24, 0.3, 0.62, 0.12); sh.quadraticCurveTo(0.32, 0.12, 0.06, -0.08); sh.closePath();
     const bg = new THREE.ShapeGeometry(sh, 10); bg.rotateY(-Math.PI * 0.5); bg.rotateZ(-0.2);
-    const blade = new THREE.Mesh(bg, crim); blade.position.set(0, 0.04, -0.92); g.add(blade);
-    hand(this.glove, 0.02, -0.02, 0.1, g, [0.45, -0.5, 1]);
-    hand(this.glove, -0.03, -0.02, -0.34, g, [-0.4, -0.7, 0.9]);
+    const blade = new THREE.Mesh(bg, crim); blade.position.set(0, 0.04, -0.92); g.add(blade); raw.push(blade);
+    attachWeaponGlb('scythe', g, {
+      targetLen: 1.56,
+      pos: [0.02, -0.02, -0.36],
+      rot: [Math.PI, -Math.PI / 2, -0.55],
+      hide: raw,
+    });
+    hand(this.glove, 0.02, -0.02, 0.1, g, [0.45, -0.45, 1]);
   }
   _soulHarvest() {
     const ctx = this.ctx, P = ctx.player, fx = ctx.spellfx;

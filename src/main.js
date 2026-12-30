@@ -25,6 +25,9 @@ import { Grass } from './grass.js';
 import { Ivy } from './ivy.js';
 import { Nature } from './nature.js';
 import { CastleProps } from './castle_props.js';
+import { loadHeroAvatar, heroAsset, PlayerHeroShadow } from './player_avatar.js';
+import { loadEnemyModels, enemyAssets } from './enemy_models.js';
+import { loadWeaponModels, weaponAssets } from './weapon_models.js';
 import { MobileControls, TOUCH_DEFAULTS, SENS_PRESETS, resolveTouchEnabled, computeAimAssistFactor, encodeShareCode, decodeShareCode } from './mobile.js';
 
 const canvas = document.getElementById('c');
@@ -50,7 +53,7 @@ function setLevel(key, on, force = false) {
   R.invalidateStaticShadows(); R.renderer.compile(R.scene, R.camera);
   audio.setTune(key);
 }
-let nature = null, castleProps = null;
+let nature = null, castleProps = null, playerShadow = null;
 // the level's own lights (torches, lanterns) go to the renderer with each new level
 function levelLights() { R.clearLights(); for (const l of (level.lights || [])) R.addLight(l); }
 const setArena = (on) => setLevel(knownMap(net.active ? (lobby.map || mapKey) : mapKey), on);
@@ -215,8 +218,10 @@ function applySettings() {
   audio.setSfxVolume(clamp((settings.sfxVol ?? 72) / 100, 0, 1));
   audio.setMusicVolume(clamp((settings.musicVol ?? 45) / 100, 0, 1));
   R.setQualityPreset(settings.quality || 'balanced');
+  realVfx.setQuality(settings.quality || 'balanced');
   if (nature) nature.setQuality(settings.quality || 'balanced');
   if (castleProps) castleProps.setQuality(settings.quality || 'balanced');
+  if (playerShadow) playerShadow.setEnabled((settings.quality || 'balanced') !== 'low');
   ctx.domain.setStyle(settings.domainStyle || 'shrine');
   if (level.vox && level.vox.setRepairMode) level.vox.setRepairMode(settings.repairMode || 'timed');
   settings.gyro = settings.gyroMode !== 'off';
@@ -345,12 +350,27 @@ document.body.classList.toggle('touch-fs', _initTouch);
 R.shadowExclude.push(player.rig);   // the first-person arms and weapon do not cast onto the world
 // the foot soldier's model and clips load in the background; then one is built off-screen so his
 // skinned shaders are ready before the first one walks in
-loadSoldier().then(() => { if (soldierAsset.ready) R.warm(buildSoldier(null, 0).root).catch(() => {}); });
+loadSoldier().then(() => {
+  if (window.__game) window.__game.soldierReady = !!soldierAsset.ready;
+  if (soldierAsset.ready) R.warm(buildSoldier(null, 0).root).catch(() => {});
+});
+loadHeroAvatar().then(() => {
+  if (window.__game) window.__game.heroReady = !!heroAsset.ready;
+  if (heroAsset.ready && playerShadow) playerShadow.ensureBuilt();
+});
+loadEnemyModels().then(() => {
+  if (window.__game) window.__game.enemyModelsReady = !!enemyAssets.ready;
+});
+loadWeaponModels().then(() => {
+  if (window.__game) window.__game.weaponModelsReady = !!weaponAssets.ready;
+});
 loadMaterials().then(() => { R.invalidateStaticShadows(); if (window.__game) window.__game.matsReady = true; }).catch((e) => console.warn('materials did not load', e));   // the castle's textures
 R.loadHDRI('./assets/hdri/plains_sunset_1k.hdr').catch((e) => console.warn('HDRI did not load; using procedural sky', e));
 nature = new Nature(R.scene, { arena: false, name: 'Castle' }, settings.quality || 'balanced');
 nature.group.visible = loadedKey === 'castle' && !arenaLoaded;
 castleProps = new CastleProps(R.scene, loadedKey === 'castle' && !arenaLoaded ? level : null, settings.quality || 'balanced');
+playerShadow = new PlayerHeroShadow(R.scene, player);
+playerShadow.setEnabled((settings.quality || 'balanced') !== 'low');
 const net = new Net();
 // served by serve.py? then online play runs over its LAN relay (no internet needed)
 detectLan().then((info) => { if (!info) return; net.lan = info; if (screen === 'online' && !net.active && game.state === 'start') showStart(); });
@@ -358,7 +378,7 @@ const remote = new Map();      // peer id -> RemotePlayer
 const lobby = { players: new Map(), hostId: null, isPublic: true, status: '', code: '', map: null };
 const scores = new Map();      // peer id -> { name, kills, deaths }
 let screen = 'main';           // which start-screen panel is showing: main | online | lobby
-window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile, nature, castleProps, matsReady: false };
+window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile, nature, castleProps, playerShadow, matsReady: false, soldierReady: !!soldierAsset.ready, heroReady: !!heroAsset.ready, enemyModelsReady: !!enemyAssets.ready, weaponModelsReady: !!weaponAssets.ready };
 
 // anything a bullet or a blade can hit besides enemies
 ctx.targets = () => [player, ...remote.values()];
@@ -1558,11 +1578,13 @@ function step(now) {
     }
     if (ctx.domain.cutscene) {
       // the world holds its breath while the domain unfolds: only effects keep moving
+      if (playerShadow) playerShadow.update(0, false, false);
       effects.update(dt); realVfx.update(dt); ctx.spellfx.update(dt); netUpdate(dt);
     } else if (game.wheelOpen) {
-      enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); netUpdate(dt);
+      if (playerShadow) playerShadow.update(sdt, st === 'play', false);
+      enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); netUpdate(sdt);
     } else {
-      player.update(sdt); enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(dt);
+      player.update(sdt); if (playerShadow) playerShadow.update(sdt, st === 'play', !!player.firing); enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(sdt);
     }
     if (st === 'play' && !online() && !ctx.domain.cutscene && !game.wheelOpen) updateWaves(sdt);
     if (online()) updateArenaPickups(dt);
@@ -1590,6 +1612,7 @@ function step(now) {
       else if (game.deathT > 1.7) { game.state = 'dead'; showDead(); input.exitLock(); }
     }
   } else {
+    if (playerShadow) playerShadow.update(0, false, false);
     game.time += dt; if (st === 'start' || st === 'dead' || st === 'lobby' || st === 'over') player.idleCam(game.time); effects.update(dt); realVfx.update(dt); ctx.spellfx.update(dt); if (net.active) netUpdate(dt);
     if (st === 'over') { game.overT += dt; if (net.isHost && game.overT > 8) { net.send('backtolobby', {}); toLobbyScreen(); } else if (!net.isHost && game.overT > 15) { toLobbyScreen(); } }
   }
