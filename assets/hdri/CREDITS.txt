@@ -1,0 +1,7 @@
+Assets in assets/hdri/
+
+plains_sunset_1k.hdr
+- Source: Poly Haven (https://polyhaven.com/a/plains_sunset)
+- License: CC0 1.0 Universal (Public Domain, no attribution required)
+- Resolution: 1024 x 512 Radiance HDR (.hdr), unclipped sunset sky
+- MD5: 43ef2776003148717f33efab6b2f803c

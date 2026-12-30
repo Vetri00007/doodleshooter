@@ -1,0 +1,12 @@
+CC0 1.0 Public Domain 3D Models from Poly Haven (https://polyhaven.com/models):
+- rock_moss_set_01 (https://polyhaven.com/a/rock_moss_set_01)
+- fern_02 (https://polyhaven.com/a/fern_02)
+- shrub_02 (https://polyhaven.com/a/shrub_02)
+Textures resized to 512px and alpha masks merged into WebP for mobile performance (fern_02, shrub_02).
+
+Phase 3 Castle Props (Poly Haven CC0 1.0, textures resized to 512px for mobile):
+- wine_barrel_01 (https://polyhaven.com/a/wine_barrel_01)
+- wooden_crate_01 (https://polyhaven.com/a/wooden_crate_01)
+- ceramic_pot (https://polyhaven.com/a/ceramic_pot)
+- brass_pot_01 (https://polyhaven.com/a/brass_pot_01)
+- gothic_statue (https://polyhaven.com/a/gothic_statue)

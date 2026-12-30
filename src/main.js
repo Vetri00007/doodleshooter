@@ -23,6 +23,8 @@ import { detectLan } from './lan.js';
 import { loadSoldier, buildSoldier, soldierAsset } from './soldier.js';
 import { Grass } from './grass.js';
 import { Ivy } from './ivy.js';
+import { Nature } from './nature.js';
+import { CastleProps } from './castle_props.js';
 import { MobileControls, TOUCH_DEFAULTS, SENS_PRESETS, resolveTouchEnabled, computeAimAssistFactor, encodeShareCode, decodeShareCode } from './mobile.js';
 
 const canvas = document.getElementById('c');
@@ -42,10 +44,13 @@ function setLevel(key, on, force = false) {
   level.animated.length = 0; world.clear();
   level = buildLevel(R.scene, world, key, { arena: on }); nav = new NavGrid(world, level.bounds, 1).build();
   ctx.level = level; ctx.nav = nav; if (window.__game) { window.__game.level = level; window.__game.nav = nav; }
+  if (nature) nature.group.visible = key === 'castle' && !on;
+  if (castleProps && castleProps.ready) castleProps.applyToLevel(level, key === 'castle' && !on);
   wireVoxels(); levelLights();
   R.invalidateStaticShadows(); R.renderer.compile(R.scene, R.camera);
   audio.setTune(key);
 }
+let nature = null, castleProps = null;
 // the level's own lights (torches, lanterns) go to the renderer with each new level
 function levelLights() { R.clearLights(); for (const l of (level.lights || [])) R.addLight(l); }
 const setArena = (on) => setLevel(knownMap(net.active ? (lobby.map || mapKey) : mapKey), on);
@@ -210,6 +215,8 @@ function applySettings() {
   audio.setSfxVolume(clamp((settings.sfxVol ?? 72) / 100, 0, 1));
   audio.setMusicVolume(clamp((settings.musicVol ?? 45) / 100, 0, 1));
   R.setQualityPreset(settings.quality || 'balanced');
+  if (nature) nature.setQuality(settings.quality || 'balanced');
+  if (castleProps) castleProps.setQuality(settings.quality || 'balanced');
   ctx.domain.setStyle(settings.domainStyle || 'shrine');
   if (level.vox && level.vox.setRepairMode) level.vox.setRepairMode(settings.repairMode || 'timed');
   settings.gyro = settings.gyroMode !== 'off';
@@ -339,7 +346,11 @@ R.shadowExclude.push(player.rig);   // the first-person arms and weapon do not c
 // the foot soldier's model and clips load in the background; then one is built off-screen so his
 // skinned shaders are ready before the first one walks in
 loadSoldier().then(() => { if (soldierAsset.ready) R.warm(buildSoldier(null, 0).root).catch(() => {}); });
-loadMaterials().then(() => R.invalidateStaticShadows()).catch((e) => console.warn('materials did not load', e));   // the castle's textures
+loadMaterials().then(() => { R.invalidateStaticShadows(); if (window.__game) window.__game.matsReady = true; }).catch((e) => console.warn('materials did not load', e));   // the castle's textures
+R.loadHDRI('./assets/hdri/plains_sunset_1k.hdr').catch((e) => console.warn('HDRI did not load; using procedural sky', e));
+nature = new Nature(R.scene, { arena: false, name: 'Castle' }, settings.quality || 'balanced');
+nature.group.visible = loadedKey === 'castle' && !arenaLoaded;
+castleProps = new CastleProps(R.scene, loadedKey === 'castle' && !arenaLoaded ? level : null, settings.quality || 'balanced');
 const net = new Net();
 // served by serve.py? then online play runs over its LAN relay (no internet needed)
 detectLan().then((info) => { if (!info) return; net.lan = info; if (screen === 'online' && !net.active && game.state === 'start') showStart(); });
@@ -347,7 +358,7 @@ const remote = new Map();      // peer id -> RemotePlayer
 const lobby = { players: new Map(), hostId: null, isPublic: true, status: '', code: '', map: null };
 const scores = new Map();      // peer id -> { name, kills, deaths }
 let screen = 'main';           // which start-screen panel is showing: main | online | lobby
-window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile };
+window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile, nature, castleProps, matsReady: false };
 
 // anything a bullet or a blade can hit besides enemies
 ctx.targets = () => [player, ...remote.values()];

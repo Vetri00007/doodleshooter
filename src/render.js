@@ -9,6 +9,7 @@
 // Every material in the game still comes from makeInkMaterial({ ink }); "ink" is now a material id
 // into the palette below.
 import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // material ids. The first six keep their old names so the rest of the code did not have to change:
 // BLUE is stone, ORANGE is wood, GREEN is grass, PINK is magic. "fill" now means unlit / glowing.
@@ -75,7 +76,7 @@ export const shared = { uLightDir: { value: new THREE.Vector3(0, 1, 0) }, uTime:
 const MAT_FILES = ['stone', 'wood', 'beam', 'roof', 'grass', 'dirt', 'leaves', 'plaster', 'iron', 'bricks', 'flag', 'granite', 'cobble', 'moss'];
 // voxel-only material ids beyond the 24 inks (cells store id + 1)
 export const VINK = { PATH: 24, PATH_EDGE: 25 };
-export const matShared = { tMatC: { value: null }, tMatN: { value: null }, uMatOn: { value: 0 }, uMatLayer: { value: new Array(32).fill(-1) }, uMatTop: { value: new Array(32).fill(-1) }, uMatScale: { value: new Array(32).fill(2) }, uMatTint: { value: Array.from({ length: 32 }, () => new THREE.Vector3(1, 1, 1)) }, uMoss: { value: -1 }, uRough: { value: -1 } };
+export const matShared = { tMatC: { value: null }, tMatN: { value: null }, tMatR: { value: null }, uMatOn: { value: 0 }, uMatROn: { value: 0 }, uMatLayer: { value: new Array(32).fill(-1) }, uMatTop: { value: new Array(32).fill(-1) }, uMatScale: { value: new Array(32).fill(2) }, uMatTint: { value: Array.from({ length: 32 }, () => new THREE.Vector3(1, 1, 1)) }, uMoss: { value: -1 }, uRough: { value: -1 } };
 const CUT_UNIFORMS = () => ({ uCutO: shared.uCutO, uCutF: shared.uCutF, uCutN: shared.uCutN, uCutW: shared.uCutW, uCutMelt: shared.uCutMelt });
 const CUT_GLSL = /* glsl */`
 uniform vec3 uCutO[3]; uniform vec3 uCutF[3]; uniform vec3 uCutN[3]; uniform float uCutW[3]; uniform float uCutMelt[3];`;
@@ -146,6 +147,8 @@ precision highp float;
 // ink channel as a negative number, -(1 + r*65536 + g*256 + b) (exact in a 32-bit float), and the
 // composite unpacks it and cel-shades it like any palette colour.
 uniform sampler2D tAlbedo; uniform sampler2D tNormal;
+uniform sampler2D tRoughMap; uniform float uRoughMapOn;
+uniform float uShirtOn; uniform float uAlphaCut; uniform float uNormStr;
 uniform vec3 uShirt;      // x: hue (0..1) the shirt is recoloured to, y: saturation scale, z: value scale
 uniform float uChar;      // 0..1 burnt black
 varying vec2 vUv; varying vec3 vViewPos;
@@ -153,7 +156,7 @@ vec3 rgb2hsv(vec3 c) { vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0); vec4 p =
 vec3 hsv2rgb(vec3 c) { vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0); return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
 #endif
 #if defined(VERTEX_INK) || defined(MAT_TEX)
-uniform sampler2DArray tMatC; uniform sampler2DArray tMatN; uniform float uMatOn;
+uniform sampler2DArray tMatC; uniform sampler2DArray tMatN; uniform sampler2DArray tMatR; uniform float uMatOn; uniform float uMatROn;
 uniform float uMatLayer[32]; uniform float uMatTop[32]; uniform float uMatScale[32]; uniform vec3 uMatTint[32]; uniform float uMoss; uniform float uRough;
 varying vec3 vNormalW;
 #endif
@@ -169,7 +172,7 @@ float cutNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0
 void main() {
   vec3 n = normalize(vNormalV);
   if (!gl_FrontFacing) n = -n;
-  float ink = uInk; float fill = uFill;
+  float ink = uInk; float fill = uFill; float packR = -1.0;
   if (vColorData.a > 0.0) { ink = vColorData.r; fill = vColorData.g; }
   #if defined(VERTEX_INK) || defined(MAT_TEX)
   // The castle's materials: stone, wood, roof tiles, grass... projected from the three world axes and
@@ -182,11 +185,12 @@ void main() {
       float sc = 1.0 / uMatScale[id];
       vec2 ux = vWorld.zy * sc, uy = vWorld.xz * sc, uz = vWorld.xy * sc;
       vec3 c = vec3(0.0); vec3 dn = vec3(0.0);
-      float hh = 0.0;   // height (normal map blue): low in mortar, gaps and grain
-      if (bw.x > 0.01) { c += texture(tMatC, vec3(ux, layer)).rgb * bw.x; vec3 t0 = texture(tMatN, vec3(ux, layer)).xyz; vec3 t = t0 * 2.0 - 1.0; hh += t0.z * bw.x; dn += vec3(0.0, t.y, t.x * sign(nw.x)) * bw.x; }
+      float hh = 0.0, rr = 0.0;   // height (normal map blue) & roughness
+      if (bw.x > 0.01) { c += texture(tMatC, vec3(ux, layer)).rgb * bw.x; vec3 t0 = texture(tMatN, vec3(ux, layer)).xyz; vec3 t = t0 * 2.0 - 1.0; hh += t0.z * bw.x; dn += vec3(0.0, t.y, t.x * sign(nw.x)) * bw.x; if (uMatROn > 0.5) rr += texture(tMatR, vec3(ux, layer)).r * bw.x; }
       float ly = uMatTop[id] >= 0.0 ? uMatTop[id] : layer;   // (tops can have their own material: flagstones on stone)
-      if (bw.y > 0.01) { c += texture(tMatC, vec3(uy, ly)).rgb * bw.y; vec3 t0 = texture(tMatN, vec3(uy, ly)).xyz; vec3 t = t0 * 2.0 - 1.0; hh += t0.z * bw.y; dn += vec3(t.x * sign(nw.y), 0.0, t.y) * bw.y; }
-      if (bw.z > 0.01) { c += texture(tMatC, vec3(uz, layer)).rgb * bw.z; vec3 t0 = texture(tMatN, vec3(uz, layer)).xyz; vec3 t = t0 * 2.0 - 1.0; hh += t0.z * bw.z; dn += vec3(t.x * sign(nw.z), t.y, 0.0) * bw.z; }
+      if (bw.y > 0.01) { c += texture(tMatC, vec3(uy, ly)).rgb * bw.y; vec3 t0 = texture(tMatN, vec3(uy, ly)).xyz; vec3 t = t0 * 2.0 - 1.0; hh += t0.z * bw.y; dn += vec3(t.x * sign(nw.y), 0.0, t.y) * bw.y; if (uMatROn > 0.5) rr += texture(tMatR, vec3(uy, ly)).r * bw.y; }
+      if (bw.z > 0.01) { c += texture(tMatC, vec3(uz, layer)).rgb * bw.z; vec3 t0 = texture(tMatN, vec3(uz, layer)).xyz; vec3 t = t0 * 2.0 - 1.0; hh += t0.z * bw.z; dn += vec3(t.x * sign(nw.z), t.y, 0.0) * bw.z; if (uMatROn > 0.5) rr += texture(tMatR, vec3(uz, layer)).r * bw.z; }
+      if (uMatROn > 0.5) packR = rr;
       c *= uMatTint[id];
       c *= mix(0.58, 1.1, smoothstep(0.05, 0.75, hh));                         // deep mortar and gaps
       if (id == 0 || id == 11) {
@@ -199,12 +203,20 @@ void main() {
           // wear and tear: the odd block is a rougher replacement stone; moss creeps up from the
           // ground and in damp patches; grime darkens the foot of every wall
           vec2 uvD = bw.x > max(bw.y, bw.z) ? ux : bw.y > bw.z ? uy : uz;
-          if (hc < 0.07 && uRough >= 0.0) c = mix(c, texture(tMatC, vec3(uvD * 1.3, uRough)).rgb * vec3(0.95, 0.93, 0.9) * (0.85 + hc * 2.0), 0.85);
+          if (hc < 0.07 && uRough >= 0.0) c = mix(c, texture(tMatC, vec3(uvD * 1.3, uRough)).rgb * vec3(1.16, 1.12, 1.06) * (0.90 + hc * 1.5), 0.35);
           float wetN = cutNoise(vWorld.xz * 0.18 + vWorld.y * 0.21) * 0.65 + cutNoise(vWorld.xz * 0.6 - vWorld.y * 0.5) * 0.35;
-          float moss = clamp(wetN * 1.7 - 0.85 + (1.0 - smoothstep(0.0, 2.6, vWorld.y)) * 0.7 + max(nw.y, 0.0) * 0.25, 0.0, 1.0);
-          if (uMoss >= 0.0 && moss > 0.01) { vec3 mc = texture(tMatC, vec3(uvD, uMoss)).rgb * vec3(0.95, 1.0, 0.9); c = mix(c, mc, smoothstep(0.15, 0.75, moss)); }
-          c *= mix(0.72, 1.0, smoothstep(0.0, 1.6, vWorld.y + 0.3 * wetN));
+          float streak = smoothstep(0.46, 0.84, cutNoise(vec2(vWorld.x * 0.72 + vWorld.z * 0.72, vWorld.y * 0.14))) * (1.0 - abs(nw.y));
+          float moss = clamp(wetN * 1.7 - 0.85 + (1.0 - smoothstep(0.0, 2.8, vWorld.y)) * 0.75 + max(nw.y, 0.0) * 0.25, 0.0, 1.0);
+          if (uMoss >= 0.0 && moss > 0.01) { vec3 mc = texture(tMatC, vec3(uvD, uMoss)).rgb * vec3(0.95, 1.0, 0.9); c = mix(c, mc, smoothstep(0.15, 0.75, moss)); if (packR >= 0.0) packR = mix(packR, 0.9, smoothstep(0.15, 0.75, moss)); }
+          c *= 1.0 - streak * 0.20;
+          if (packR >= 0.0) packR = clamp(packR - streak * 0.18, 0.18, 0.98);
+          c *= mix(0.68, 1.0, smoothstep(0.0, 1.8, vWorld.y + 0.3 * wetN));
         }
+      } else if (id == 3) {
+        // weathered timber: damp splash darkening near ground and subtle broad plank age variation
+        float wAge = cutNoise(vWorld.xz * 0.32 + vWorld.y * 0.18);
+        c *= (0.86 + 0.24 * wAge) * mix(0.70, 1.0, smoothstep(0.0, 1.15, vWorld.y));
+        if (packR >= 0.0) packR = clamp(packR - (1.0 - smoothstep(0.0, 0.9, vWorld.y)) * 0.14, 0.25, 0.98);
       }
       vec3 wn2 = normalize(nw + dn * 0.85);
       n = normalize((viewMatrix * vec4(wn2, 0.0)).xyz); if (!gl_FrontFacing) n = -n;
@@ -214,16 +226,21 @@ void main() {
   #endif
   #ifdef ALBEDO
   {
-    // normal map, with the tangent frame worked out from screen derivatives (no tangents needed)
-    vec3 q0 = dFdx(-vViewPos), q1 = dFdy(-vViewPos); vec2 st0 = dFdx(vUv), st1 = dFdy(vUv);
-    vec3 N0 = n; vec3 q1p = cross(q1, N0), q0p = cross(N0, q0);
-    vec3 T = q1p * st0.x + q0p * st1.x, B = q1p * st0.y + q0p * st1.y;
-    float det = max(dot(T, T), dot(B, B)); float sc = det == 0.0 ? 0.0 : inversesqrt(det);
-    vec3 mn = texture2D(tNormal, vUv).xyz * 2.0 - 1.0; mn.xy *= 0.85;   // photographic relief for armor, cloth folds & straps
-    vec3 pn = normalize(T * (mn.x * sc) + B * (mn.y * sc) + N0 * mn.z);
-    if (sc > 0.0) n = pn;
-    vec3 c = texture2D(tAlbedo, vUv).rgb;                    // sRGB bytes, decoded by the composite
-    if (uView < 0.5) {
+    vec4 texA = texture2D(tAlbedo, vUv);
+    if (uAlphaCut > 0.0 && texA.a < uAlphaCut) discard;
+    if (uNormStr > 0.0) {
+      // normal map, with the tangent frame worked out from screen derivatives (no tangents needed)
+      vec3 q0 = dFdx(-vViewPos), q1 = dFdy(-vViewPos); vec2 st0 = dFdx(vUv), st1 = dFdy(vUv);
+      vec3 N0 = n; vec3 q1p = cross(q1, N0), q0p = cross(N0, q0);
+      vec3 T = q1p * st0.x + q0p * st1.x, B = q1p * st0.y + q0p * st1.y;
+      float det = max(dot(T, T), dot(B, B)); float sc = det == 0.0 ? 0.0 : inversesqrt(det);
+      vec3 mn = texture2D(tNormal, vUv).xyz * 2.0 - 1.0; mn.xy *= uNormStr;
+      vec3 pn = normalize(T * (mn.x * sc) + B * (mn.y * sc) + N0 * mn.z);
+      if (sc > 0.0) n = pn;
+    }
+    if (uRoughMapOn > 0.5) packR = texture2D(tRoughMap, vUv).g;
+    vec3 c = texA.rgb;                    // sRGB bytes, decoded by the composite
+    if (uView < 0.5 && uShirtOn > 0.5) {
       // the shirt is the blue cloth: shift that hue band to this soldier's own colour
       vec3 h = rgb2hsv(c);
       float hd = abs(h.x - 0.585); float band = (1.0 - smoothstep(0.06, 0.1, hd)) * smoothstep(0.18, 0.3, h.y) * smoothstep(0.12, 0.2, h.z);
@@ -256,8 +273,9 @@ void main() {
   // from the camera (the floor while you look up), in two channels
   n /= abs(n.x) + abs(n.y) + abs(n.z);
   vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-  // r: -1 unlit/glowing, 1 world surface, 2 the first-person weapon (no world-space detail on it)
-  gl_FragColor = vec4(fill > 0.5 ? -1.0 : (uView > 0.5 ? 2.0 : 1.0), ink, e.x, e.y);
+  // r: -1 unlit/glowing, 1..1.45 world surface (+ packed PBR roughness), 2 first-person weapon
+  float rChan = fill > 0.5 ? -1.0 : (uView > 0.5 ? 2.0 : (packR >= 0.0 ? (1.0 + clamp(packR, 0.05, 0.99) * 0.45) : 1.0));
+  gl_FragColor = vec4(rChan, ink, e.x, e.y);
 }`;
 
 export function makeInkMaterial(opts = {}) {
@@ -275,7 +293,17 @@ export function makeInkMaterial(opts = {}) {
   else if (opts.noCut) m.defines = { NO_CUT: 1 };
   if (opts.albedo) {
     m.defines = { ...(m.defines || {}), ALBEDO: 1 };
-    Object.assign(m.uniforms, { tAlbedo: { value: opts.albedo }, tNormal: { value: opts.normalMap || null }, uShirt: { value: new THREE.Vector3(0.585, 1, 1) }, uChar: { value: 0 } });
+    Object.assign(m.uniforms, {
+      tAlbedo: { value: opts.albedo },
+      tNormal: { value: opts.normalMap || opts.albedo },
+      tRoughMap: { value: opts.roughnessMap || opts.albedo },
+      uRoughMapOn: { value: opts.roughnessMap ? 1 : 0 },
+      uShirtOn: { value: opts.shirtTint === false ? 0 : 1 },
+      uAlphaCut: { value: opts.alphaCut ?? 0 },
+      uNormStr: { value: opts.normalMap ? (opts.normStr ?? 0.85) : 0 },
+      uShirt: { value: new THREE.Vector3(0.585, 1, 1) },
+      uChar: { value: 0 },
+    });
     m.extensions = { derivatives: true };
   }
   m.inkId = opts.ink ?? INK.BLUE;
@@ -320,27 +348,58 @@ export function makeFlameMaterial(opts = {}) {
     vertexShader: flameVert, fragmentShader: flameFrag, side: THREE.DoubleSide,
   });
 }
-// Load the castle's material textures into two texture arrays (colour, normal) and switch the voxels
-// over to them. Ink ids map to materials here.
+// Load the castle's material textures into texture arrays (colour, normal, roughness) and switch
+// voxels over to them. Phase 2 swaps ground mats; Phase 3 swaps all 9 castle building mats.
+const P2_GROUND = new Set(['grass', 'dirt', 'cobble']);
+const P3_CASTLE = new Set(['bricks', 'flag', 'stone', 'granite', 'wood', 'beam', 'roof', 'plaster', 'iron']);
+const DEFAULT_ROUGH = { stone: 204, wood: 194, beam: 198, roof: 190, grass: 224, dirt: 230, leaves: 184, plaster: 208, iron: 92, bricks: 206, flag: 186, granite: 178, cobble: 172, moss: 232 };
+const matUrl = (nm, kind) => P2_GROUND.has(nm) ? `./assets/mat_p2/${nm}_${kind}.jpg` : (P3_CASTLE.has(nm) ? `./assets/mat_p3/${nm}_${kind}.jpg` : null);
 export async function loadMaterials(base = './assets/mat/', size = 1024) {
   const load = (u) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = u; });
   const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d', { willReadFrequently: true });
   const pack = async (kind) => {
     const data = new Uint8Array(size * size * 4 * MAT_FILES.length);
-    for (let i = 0; i < MAT_FILES.length; i++) { const im = await load(base + MAT_FILES[i] + '_' + kind + '.jpg'); g.clearRect(0, 0, size, size); g.drawImage(im, 0, 0, size, size); data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4); }
+    for (let i = 0; i < MAT_FILES.length; i++) {
+      const nm = MAT_FILES[i];
+      const url = matUrl(nm, kind) || `${base}${nm}_${kind}.jpg`;
+      const im = await load(url);
+      g.clearRect(0, 0, size, size); g.drawImage(im, 0, 0, size, size);
+      data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4);
+    }
     const t = new THREE.DataArrayTexture(data, size, size, MAT_FILES.length); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
   };
-  matShared.tMatC.value = await pack('color'); matShared.tMatN.value = await pack('normal');
+  const packRough = async (rSize = 512) => {
+    const rcv = document.createElement('canvas'); rcv.width = rcv.height = rSize; const rg = rcv.getContext('2d', { willReadFrequently: true });
+    const data = new Uint8Array(rSize * rSize * MAT_FILES.length);
+    for (let i = 0; i < MAT_FILES.length; i++) {
+      const nm = MAT_FILES[i], off = i * rSize * rSize;
+      const rUrl = matUrl(nm, 'rough');
+      if (rUrl) {
+        const im = await load(rUrl);
+        rg.clearRect(0, 0, rSize, rSize); rg.drawImage(im, 0, 0, rSize, rSize);
+        const px = rg.getImageData(0, 0, rSize, rSize).data;
+        for (let j = 0; j < rSize * rSize; j++) data[off + j] = px[j * 4];
+      } else {
+        data.fill(DEFAULT_ROUGH[nm] ?? 200, off, off + rSize * rSize);
+      }
+    }
+    const t = new THREE.DataArrayTexture(data, rSize, rSize, MAT_FILES.length);
+    t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  };
+  const [tc, tn, tr] = await Promise.all([pack('color'), pack('normal'), packRough(512)]);
+  matShared.tMatC.value = tc; matShared.tMatN.value = tn; matShared.tMatR.value = tr;
   const L = (n) => MAT_FILES.indexOf(n);
   const set = (ink, layer, scale, tint = [1, 1, 1], top = null) => { matShared.uMatLayer.value[ink] = L(layer); matShared.uMatTop.value[ink] = top ? L(top) : -1; matShared.uMatScale.value[ink] = scale; matShared.uMatTint.value[ink].set(...tint); };
-  set(INK.BLUE, 'bricks', 2.0, [0.92, 0.86, 0.8], 'flag'); set(INK.STEEL, 'iron', 2.2, [0.96, 1.0, 1.06]); set(INK.ORANGE, 'wood', 1.8, [1.22, 1.16, 1.08]); set(INK.LEATHER, 'dirt', 3.0);
-  set(VINK.PATH, 'cobble', 2.4, [1.05, 1.02, 0.97]); set(VINK.PATH_EDGE, 'dirt', 2.6, [0.92, 0.88, 0.82]);
+  set(INK.BLUE, 'bricks', 2.4, [1.02, 0.98, 0.93], 'flag'); set(INK.STEEL, 'iron', 2.2, [1.05, 1.06, 1.10]); set(INK.ORANGE, 'wood', 2.0, [1.46, 1.38, 1.28]); set(INK.LEATHER, 'dirt', 3.0);
+  set(VINK.PATH, 'cobble', 2.4, [0.84, 0.82, 0.78]); set(VINK.PATH_EDGE, 'dirt', 2.6, [0.82, 0.76, 0.68]);
   matShared.uMoss.value = L('moss'); matShared.uRough.value = L('granite');
-  set(INK.RED, 'roof', 2.2); set(INK.GREEN, 'grass', 4.0, [0.82, 0.95, 0.78]);   // (the ground under the grass: a dark mossy forest floor)
-  set(INK.FOLIAGE, 'leaves', 2.2); set(INK.BLACK, 'dirt', 2.5, [0.38, 0.34, 0.32]); set(INK.FIRE, 'granite', 2.0, [1.7, 0.75, 0.32]);
-  set(INK.GOLD, 'iron', 2.4, [1.28, 1.04, 0.52]); set(INK.PINK, 'plaster', 2.5, [1.1, 0.75, 0.85]); set(INK.CLOUD, 'plaster', 2.5); set(INK.WATER, 'iron', 2.0, [0.55, 0.78, 1.08]);
-  matShared.uMatOn.value = 1;
+  set(INK.RED, 'roof', 2.2, [1.08, 0.96, 0.90]); set(INK.GREEN, 'grass', 3.4, [0.58, 0.80, 0.45]);
+  set(INK.FOLIAGE, 'leaves', 2.2); set(INK.BLACK, 'iron', 2.2, [0.42, 0.39, 0.38]); set(INK.FIRE, 'granite', 2.0, [1.7, 0.75, 0.32]);
+  set(INK.GOLD, 'iron', 2.4, [1.34, 1.08, 0.56]); set(INK.PINK, 'plaster', 2.5, [1.1, 0.78, 0.85]); set(INK.CLOUD, 'plaster', 2.6, [1.06, 1.04, 1.00]); set(INK.WATER, 'iron', 2.0, [0.55, 0.78, 1.08]);
+  matShared.uMatOn.value = 1; matShared.uMatROn.value = 1;
 }
 export function setInk(mat, ink) { mat.uniforms.uInk.value = ink; mat.inkId = ink; }
 export function setFill(mat, fill) { mat.uniforms.uFill.value = fill ? 1 : 0; }
@@ -383,6 +442,10 @@ uniform vec3 uSun;
 uniform vec3 uSunCol;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHor;
+uniform sampler2D tHdri;
+uniform float uHdriOn;
+uniform float uHdriYaw;
+uniform float uShadowMode;
 uniform float uDom; uniform vec3 uDomC; uniform float uDomR; uniform float uDomFlash; uniform float uDomT; uniform float uDomTheme; uniform float uAoOn;
 uniform vec4 uLit[24];
 uniform vec3 uShd[24];
@@ -432,12 +495,44 @@ float ssao(vec3 wp, vec3 wn, float d) {
 }
 // The level's shadows come from a cached static map (redrawn only when the world changes); moving
 // things cast into a small dynamic map that follows the camera. A point is lit only if both agree.
+// Quality tiers: 0=4-tap rotated grid PCF (low), 1=9-tap tent PCF (balanced), 2=12-tap Vogel disk (high).
 float shadowTap(sampler2D tex, mat4 m, vec2 texel, vec3 wp) {
   vec4 lp = m * vec4(wp, 1.0); vec3 c = lp.xyz / lp.w * 0.5 + 0.5;
   if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
-  float bias = 0.0009, s = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += step(c.z - bias, texture2D(tex, c.xy + vec2(float(x), float(y)) * texel * 1.2).x);
-  return s / 9.0;
+  float bias = 0.00085, cz = c.z - bias;
+  if (uShadowMode < 0.5) {
+    vec2 sp = texel * 1.9;
+    float s = step(cz, texture2D(tex, c.xy + vec2(-0.375, -0.125) * sp).x);
+    s += step(cz, texture2D(tex, c.xy + vec2(0.125, -0.375) * sp).x);
+    s += step(cz, texture2D(tex, c.xy + vec2(0.375, 0.125) * sp).x);
+    s += step(cz, texture2D(tex, c.xy + vec2(-0.125, 0.375) * sp).x);
+    return s * 0.25;
+  }
+  if (uShadowMode < 1.5) {
+    vec2 sp = texel * 1.65;
+    float s = 0.0;
+    s += step(cz, texture2D(tex, c.xy + vec2(-1.0, -1.0) * sp).x) * 1.0;
+    s += step(cz, texture2D(tex, c.xy + vec2( 0.0, -1.0) * sp).x) * 2.0;
+    s += step(cz, texture2D(tex, c.xy + vec2( 1.0, -1.0) * sp).x) * 1.0;
+    s += step(cz, texture2D(tex, c.xy + vec2(-1.0,  0.0) * sp).x) * 2.0;
+    s += step(cz, texture2D(tex, c.xy).x) * 4.0;
+    s += step(cz, texture2D(tex, c.xy + vec2( 1.0,  0.0) * sp).x) * 2.0;
+    s += step(cz, texture2D(tex, c.xy + vec2(-1.0,  1.0) * sp).x) * 1.0;
+    s += step(cz, texture2D(tex, c.xy + vec2( 0.0,  1.0) * sp).x) * 2.0;
+    s += step(cz, texture2D(tex, c.xy + vec2( 1.0,  1.0) * sp).x) * 1.0;
+    return s * 0.0625;
+  }
+  float rot = hash21(gl_FragCoord.xy) * 6.2831853;
+  vec2 sp = texel * 2.45;
+  float s = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float fi = float(i);
+    float r = sqrt((fi + 0.5) / 8.0);
+    float a = fi * 2.3999632 + rot;
+    vec2 off = vec2(cos(a), sin(a)) * r * sp;
+    s += step(cz, texture2D(tex, c.xy + off).x);
+  }
+  return s * 0.125;
 }
 float shadowAt(vec3 wp) { return min(shadowTap(tShadow, uShadowMat, uShadowTexel, wp), shadowTap(tShadowD, uShadowMatD, uShadowTexelD, wp)); }
 float shadowAtOld(vec3 wp) {
@@ -456,7 +551,20 @@ float halftone(vec2 p, float v, float cell) {
   float rad = sqrt(clamp(1.0 - v, 0.0, 1.0)) * 0.76;
   return smoothstep(rad - 0.07, rad + 0.07, r);
 }
+vec3 sampleHdri(vec3 dir) {
+  vec3 d = normalize(dir);
+  float u = fract(atan(d.z, d.x) * 0.15915494 + 0.5 + uHdriYaw);
+  float v = clamp(asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5, 0.002, 0.998);
+  vec3 c = texture2D(tHdri, vec2(u, v)).rgb * 0.36;
+  return clamp(c, vec3(0.0), vec3(5.5));
+}
 vec3 skyBase(vec3 dir) {
+  if (uHdriOn > 0.5) {
+    vec3 hd = sampleHdri(vec3(dir.x, max(dir.y, -0.02), dir.z));
+    float sd = max(dot(dir, uSun), 0.0);
+    hd += uSunCol * (pow(sd, 14.0) * 0.06 + pow(sd, 72.0) * 0.14);
+    return hd;
+  }
   float y = dir.y;
   vec3 c = mix(uSkyHor, uSkyTop, pow(clamp(y, 0.0, 1.0), 0.6));
   c = mix(c, uSkyHor * vec3(0.92, 0.95, 1.0), smoothstep(0.0, -0.25, y));
@@ -465,12 +573,18 @@ vec3 skyBase(vec3 dir) {
   c += vec3(1.0, 0.75, 0.5) * pow(1.0 - abs(y), 10.0) * 0.08;              // a warm band on the horizon
   return c;
 }
-// sky with a sun disc and drifting two-tone clouds; a = how much sun gets through (for god rays)
+// sky with a sun disc and real HDRI panorama (procedural fallback if HDRI is unavailable); a = sun ray mask
 vec4 sky(vec3 dir) {
   vec3 c = skyBase(dir);
   float sd = dot(dir, uSun);
   float disc = smoothstep(0.99935, 0.99965, sd);
-  c = mix(c, vec3(3.2, 2.9, 2.4), disc);
+  c = mix(c, vec3(3.2, 2.8, 2.2), disc);
+  if (uHdriOn > 0.5) {
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    float through = smoothstep(0.25, 1.25, lum);
+    float rays = pow(max(sd, 0.0), 10.0) * through + disc * 2.0;
+    return vec4(c, rays);
+  }
   float through = 1.0;
   if (dir.y > 0.0) {
     vec2 p = dir.xz / (dir.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.005);
@@ -706,8 +820,8 @@ void main() {
     lightK = direct;
     float ao = (isView || uAoOn < 0.5) ? 1.0 : ssao(wp, wn, d);
     vec3 alb = albedo ? lit : lit * 0.86;
-    vec3 skyAmb = mix(vec3(0.58, 0.46, 0.34), vec3(0.42, 0.54, 0.82), wn.y * 0.5 + 0.5);
-    vec3 base = alb * (uSunCol * direct * 1.24 + skyAmb * 0.78 * ao);
+    vec3 skyAmb = mix(uSkyHor * 0.50, uSkyTop * 1.02, wn.y * 0.5 + 0.5);
+    vec3 base = alb * (uSunCol * direct * 1.24 + skyAmb * 0.80 * ao);
     base += alb * pointLights(wp, wn) * mix(1.0, ao, 0.5);
     // warm amber subsurface wrap-light on skin and textured characters near the shadow terminator
     if (id == 6 || albedo) {
@@ -725,9 +839,11 @@ void main() {
     float vdh = max(dot(Vd, Hv), 0.0);
     float ndlP = max(ndl, 0.001);
     bool isMetal = (id == 10 || id == 11 || id == 2);
+    float texRough = (s.r > 1.01 && s.r < 1.48) ? clamp((s.r - 1.0) / 0.45, 0.05, 0.99) : -1.0;
     float rough = isMetal ? clamp(0.42 - microSpec * 0.24 + patina * 0.32, 0.14, 0.72)
       : (id == 16 || id == 19) ? 0.14
       : (id == 8 || id == 23) ? 0.16
+      : (texRough >= 0.0) ? clamp(texRough - wetK * 0.35, 0.18, 0.98)
       : (wetK > 0.1) ? clamp(0.68 - wetK * 0.50, 0.18, 0.68)
       : (id == 6 || albedo) ? 0.66
       : (id == 9) ? 0.56
@@ -818,10 +934,11 @@ void main() {
   }
   // aerial perspective: distant things fade into the sky colour of their direction
   // aerial haze: starts gently a few metres out, thins with height, warm toward the sun and cool away
-  float fog = 1.0 - exp(-max(d - 20.0, 0.0) * 0.0032);
-  fog *= 1.0 - 0.6 * smoothstep(10.0, 90.0, wp.y);
-  vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.4, dir.z)));
-  fogC = mix(fogC * vec3(0.84, 0.95, 1.12), fogC * vec3(1.24, 0.98, 0.74), pow(max(dot(dir, uSun), 0.0), 2.6) * 0.92);
+  float fog = 1.0 - exp(-max(d - 28.0, 0.0) * 0.0028);
+  fog *= 1.0 - 0.58 * smoothstep(10.0, 90.0, wp.y);
+  vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.35, dir.z)));
+  float fSun = pow(max(dot(dir, uSun), 0.0), 3.0);
+  fogC = mix(fogC * vec3(0.92, 0.96, 1.05), fogC * vec3(1.12, 0.98, 0.84), fSun * 0.35);
   vec3 dfog = mix(vec3(0.16, 0.028, 0.048), vec3(0.05, 0.10, 0.22), domVoid); dfog = mix(dfog, vec3(0.24, 0.15, 0.06), domSolar);
   fog *= 1.0 - domIn * 0.75; fogC = mix(fogC, dfog, domIn);
   col = mix(col, fogC, clamp(fog, 0.0, 0.92));
@@ -916,6 +1033,7 @@ uniform float uShock;
 uniform float uShockT;
 uniform vec2 uShockUv;
 uniform vec3 uSunCol;
+uniform float uExposure;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 ghost(vec2 uv, vec2 c, float r, vec3 tint, float soft) {
   float d = length((uv - c) * vec2(uAspect, 1.0));
@@ -962,16 +1080,16 @@ void main() {
     col = texture2D(tColor, uv).rgb;
   }
   col += texture2D(tBloom1, uv).rgb * 0.34 + texture2D(tBloom2, uv).rgb * 0.42;
-  col += texture2D(tRays, uv).rgb * vec3(1.0, 0.84, 0.56) * 0.52;
+  col += texture2D(tRays, uv).rgb * vec3(1.0, 0.84, 0.56) * 0.34;
   float vis = texture2D(tVis, vec2(0.5)).r * uSunOn;
-  if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.52;
-  // filmic tone curve (soft shoulder, no hard clip), then teal-and-amber chiaroscuro grade
-  col *= 1.0;
+  if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.38;
+  // filmic tone curve (ACES, soft shoulder, no hard clip), then subtle warm/cool filmic grade
+  col *= uExposure;
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(vec3(lum), col, 1.28);
-  col *= mix(vec3(0.86, 0.94, 1.08), vec3(1.10, 1.00, 0.87), smoothstep(0.18, 0.84, lum));
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+  col = mix(vec3(lum), col, 1.14);
+  col *= mix(vec3(0.92, 0.96, 1.05), vec3(1.07, 1.00, 0.91), smoothstep(0.18, 0.84, lum));
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
   col *= 1.0 - 0.28 * smoothstep(0.45, 1.15, vr);
   // hurt: red at the edges; low health pulses
   float hurt = clamp(uHurt + uLowHp * (0.35 + 0.25 * sin(uTime * 6.0)), 0.0, 1.0);
@@ -1029,6 +1147,11 @@ export class InkRenderer {
 
     const quad = (frag, uniforms) => { const m = new THREE.ShaderMaterial({ uniforms, vertexShader: quadVert, fragmentShader: frag, depthTest: false, depthWrite: false }); const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m)); return { m, s }; };
     this.postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const hdriFallback = new THREE.DataTexture(new Uint8Array([128, 168, 220, 255]), 1, 1, THREE.RGBAFormat);
+    hdriFallback.magFilter = THREE.LinearFilter; hdriFallback.minFilter = THREE.LinearFilter; hdriFallback.needsUpdate = true;
+    this.hdriTex = null; this.envTex = null; this.hdriReady = false;
+    const rawLightU = Math.atan2(LIGHT_WORLD.z, LIGHT_WORLD.x) * 0.15915494 + 0.5;
+    const initHdriYaw = ((0.6021 - rawLightU) % 1 + 1) % 1;
     this.comp = quad(compositeFrag, {
       tScene: { value: this.rt.texture }, tDepth: { value: depthTexture }, tShadow: { value: sdt }, tShadowD: { value: null }, uShadowMatD: { value: null }, uShadowTexelD: { value: null }, uRes: { value: new THREE.Vector2(2, 2) },
       uTime: { value: 0 }, uNear: { value: this.camera.near }, uFar: { value: this.camera.far },
@@ -1036,6 +1159,7 @@ export class InkRenderer {
       uPLp: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uPLc: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uPLn: { value: 0 }, uShadowMat: { value: this.shadowMatrix }, uShadowTexel: { value: new THREE.Vector2(1 / SM, 1 / SM) },
       uCamPos: { value: new THREE.Vector3() }, uSun: { value: LIGHT_WORLD.clone() }, uSunCol: { value: V(1.18, 0.9, 0.62) },
       uSkyTop: { value: V(0.16, 0.4, 0.88) }, uSkyHor: { value: V(0.86, 0.82, 0.74) },
+      tHdri: { value: hdriFallback }, uHdriOn: { value: 0 }, uHdriYaw: { value: initHdriYaw }, uShadowMode: { value: 1 },
       uLit: { value: PAL_LIT }, uShd: { value: PAL_SHD }, uGlow: { value: PAL_GLOW },
       uDom: { value: 0 }, uDomC: { value: new THREE.Vector3() }, uDomR: { value: 0 }, uDomFlash: { value: 0 }, uDomT: { value: 0 }, uDomTheme: { value: 0 }, uAoOn: { value: 1 },
     });
@@ -1049,6 +1173,7 @@ export class InkRenderer {
       uSunUv: { value: new THREE.Vector2() }, uSunOn: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 },
       uHurt: { value: 0 }, uFlash: { value: 0 }, uSlow: { value: 0 }, uLowHp: { value: 0 }, uCine: { value: 0.6 },
       uShock: { value: 0 }, uShockT: { value: 0 }, uShockUv: { value: new THREE.Vector2(0.5, 0.5) }, uSunCol: this.comp.m.uniforms.uSunCol,
+      uExposure: { value: 0.96 },
     });
     this._shock = 0; this._shockT = 0; this._shockUv = new THREE.Vector2(0.5, 0.5); this.realVfx = null;
     const cu = this.comp.m.uniforms; cu.tShadowD.value = this._ddt; cu.uShadowMatD.value = this.shadowMatrixD; cu.uShadowTexelD.value = new THREE.Vector2(1 / this._DM, 1 / this._DM);
@@ -1056,6 +1181,36 @@ export class InkRenderer {
     this._sp = new THREE.Vector3(); this._sv = new THREE.Vector4(); this._hid = [];
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+  async loadHDRI(url = './assets/hdri/plains_sunset_1k.hdr', peakU = 0.6021) {
+    const loader = new RGBELoader().setDataType(THREE.HalfFloatType);
+    const tex = await loader.loadAsync(url);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.needsUpdate = true;
+    const prevHdri = this.hdriTex, prevEnv = this.envTex;
+    this.hdriTex = tex;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      this.envTex = pmrem.fromEquirectangular(tex).texture;
+      this.scene.environment = this.envTex;
+      pmrem.dispose();
+    } catch (e) { console.warn('PMREM environment map skipped', e); }
+    if (prevHdri) prevHdri.dispose();
+    if (prevEnv && prevEnv !== this.envTex) prevEnv.dispose();
+    const u = this.comp.m.uniforms;
+    const rawLightU = Math.atan2(LIGHT_WORLD.z, LIGHT_WORLD.x) * 0.15915494 + 0.5;
+    u.tHdri.value = tex;
+    u.uHdriYaw.value = ((peakU - rawLightU) % 1 + 1) % 1;
+    u.uHdriOn.value = 1;
+    u.uSunCol.value.set(1.26, 0.90, 0.58);
+    u.uSkyTop.value.set(0.30, 0.44, 0.74);
+    u.uSkyHor.value.set(0.94, 0.72, 0.52);
+    this.hdriReady = true;
   }
   _setDynShadowSize(dm) {
     if (this._DM === dm) return;
@@ -1068,7 +1223,9 @@ export class InkRenderer {
     const p = preset === 'low' || preset === 'high' ? preset : 'balanced';
     this.qualityPreset = p;
     this.comp.m.uniforms.uAoOn.value = p === 'low' ? 0 : 1;
+    this.comp.m.uniforms.uShadowMode.value = p === 'low' ? 0 : (p === 'high' ? 2 : 1);
     this.fin.m.uniforms.uCine.value = p === 'high' ? 1.0 : 0.0;
+    this.fin.m.uniforms.uExposure.value = p === 'high' ? 0.98 : 0.95;
     this._setDynShadowSize(p === 'high' ? 1024 : 512);
     const dpr = window.devicePixelRatio || 1;
     if (p === 'low') { this.pixelRatio = Math.min(dpr, 0.85); this.qualityMin = 0.55; this.qualityMax = 0.78; this.quality = 0.72; }
@@ -1218,11 +1375,12 @@ export class InkRenderer {
     // each blur goes src -> tmp (horizontal) -> src (vertical), so no pass reads what it writes
     this._pass(this.bright, this.rtB1a); this._blur(this.rtB1a, this.rtB1b, this.rtB1a); if (!lowQ) this._blur(this.rtB1a, this.rtB1b, this.rtB1a);
     this.copy.m.uniforms.tSrc.value = this.rtB1a.texture; this._pass(this.copy, this.rtB2a); this._blur(this.rtB2a, this.rtB2b, this.rtB2a); if (!lowQ) this._blur(this.rtB2a, this.rtB2b, this.rtB2a);
-    // 5. god rays and the sun's visibility
-    const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = (!lowQ && front) ? Math.min(1, onScreen * 2.2) : 0; this._pass(this.rays, this.rtRays);
+    // 5. god rays and the sun's visibility (dim daytime sun flare during Domain Expansion)
+    const domDim = Math.max(0, 1 - u.uDom.value * 0.95);
+    const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = (!lowQ && front) ? Math.min(1, onScreen * 2.2) * domDim : 0; this._pass(this.rays, this.rtRays);
     this.vis.m.uniforms.uSunUv.value.set(su, sv); this._pass(this.vis, this.rtVis);
     // 6. final
-    const f = this.fin.m.uniforms; f.uSunUv.value.set(su, sv); f.uSunOn.value = Math.min(1, onScreen * 1.8); f.uTime.value = time;
+    const f = this.fin.m.uniforms; f.uSunUv.value.set(su, sv); f.uSunOn.value = Math.min(1, onScreen * 1.8) * domDim; f.uTime.value = time;
     f.uHurt.value = fx.hurt || 0; f.uFlash.value = fx.flash || 0; f.uSlow.value = fx.slow || 0; f.uLowHp.value = fx.lowHp || 0;
     f.uShock.value = this._shock || 0; f.uShockT.value = this._shockT || 0; f.uShockUv.value.copy(this._shockUv);
     this._pass(this.fin, null);

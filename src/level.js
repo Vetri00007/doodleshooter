@@ -684,8 +684,8 @@ function buildCastle(B, arena = false) {
   // ---------------- the courtyard (south, solo only): market, wagon, a giant quill and an inkwell ----------------
   if (!arena) {
     // stacks of supply crates where the containers used to stand
-    box(-14, 0, 34, 2.5, 2.6, 6.2, { ink: WD }); box(-14, 2.6, 34, 2.5, 2.6, 6.2, { ink: GR });
-    box(14, 0, 36, 6.2, 2.6, 2.5, { ink: WD }); box(17, 2.6, 36, 3, 2.6, 2.5, { ink: GR });
+    box(-14, 0, 34, 2.5, 2.6, 6.2, { ink: WD }); box(-14, 2.6, 34, 2.5, 2.6, 6.2, { ink: WD });
+    box(14, 0, 36, 6.2, 2.6, 2.5, { ink: WD }); box(17, 2.6, 36, 3, 2.6, 2.5, { ink: WD });
     for (const [x, z, w, d, h] of [[-14, 34, 2.5, 6.2, 5.2], [14, 36, 6.2, 2.5, 2.6]]) for (const k of [-1, 1]) box(x + (w > d ? k * w * 0.3 : 0), 0, z + (w > d ? 0 : k * d * 0.3), w > d ? 0.12 : w + 0.04, h, w > d ? d + 0.04 : 0.12, { noCollide: true, ink: BK });
     crate(-6, 28); crate(-4.6, 28.5); crate(-5.3, 28.2, 1.1); hay(8, 26); hay(9.6, 27.4, 0, true);
     // a hay wagon where the bus was
@@ -716,26 +716,16 @@ function buildCastle(B, arena = false) {
     pickup(-6, 0, 36); pickup(6, 0, 36); pickup(-30, 1.4, 44); pickup(38, 3, 40); pickup(0, 0, 10);
     // scattered cover in the open middle: hay, stone blocks and crates
     box(-16, 0, -8, 2.2, 1.2, 2.2); box(18, 0, -10, 2.2, 1.6, 2.2); hay(-20, 8, 0, true); hay(-20, 9.6, 0, true); hay(20, -2); hay(21.6, -2);
-    box(-8, 0, -18, 4, 1.1, 1.2); box(8, 0, -18, 4, 1.1, 1.2); box(0, 0, 22, 5, 0.5, 1.4, { ink: WD }); box(-24, 0, -18, 2.4, 2.6, 2.4, { ink: WD }); box(26, 0, -18, 2.4, 2.6, 2.4, { ink: GR });
+    box(-8, 0, -18, 4, 1.1, 1.2); box(8, 0, -18, 4, 1.1, 1.2); box(0, 0, 22, 5, 0.5, 1.4, { ink: WD }); box(-24, 0, -18, 2.4, 2.6, 2.4, { ink: WD }); box(26, 0, -18, 2.4, 2.6, 2.4, { ink: WD });
   }
 
-  // ---------------- around and above: puffy clouds, snowy peaks, rolling hills, a far castle ----------------
-  // (the sun itself is drawn by the sky shader, so its flare and god rays line up with the light)
-  {
-    for (const [cx, cy, cz, s] of [[60, 70, -170, 1.4], [-40, 78, -200, 1.8], [150, 62, -70, 1.2], [-160, 66, 40, 1.5], [30, 82, 190, 1.6], [-100, 60, 170, 1.1], [190, 74, 110, 1.3]]) {
-      for (let i = 0; i < 7; i++) addFar(new THREE.SphereGeometry((4 + (i % 3) * 1.6) * s, 10, 8).translate(cx + (i - 3) * 4.4 * s, cy + Math.sin(i * 1.9) * 1.8 * s + (i % 3) * 1.2 * s, cz + Math.cos(i * 2.3) * 3 * s), CL);
-      addFar(new THREE.CylinderGeometry(14 * s, 15 * s, 2 * s, 12).translate(cx, cy - 3.5 * s, cz), CL);
-    }
-    // snow-capped mountains far off, then green hills in front of them
+  // ---------------- around and above: keep arena fallback; Castle uses Phase 2 Nature PBR terrain, GLTF rocks & branching trees ----------------
+  if (arena) {
     for (const [x, z, r, h] of [[-230, -260, 110, 150], [-60, -330, 140, 190], [130, -300, 120, 160], [300, -150, 100, 130], [320, 120, 110, 140], [-320, 60, 120, 150], [-200, 300, 100, 120], [140, 320, 120, 135]]) {
       addFar(new THREE.ConeGeometry(r, h, 7).translate(x, h / 2 - 6, z), ST);
       addFar(new THREE.ConeGeometry(r * 0.36, h * 0.36, 7).translate(x, h - h * 0.18 - 5.5, z), CL);
     }
     for (const [x, z, r, h] of [[-160, -150, 60, 30], [120, -170, 70, 34], [190, 40, 50, 24], [-190, 90, 64, 26], [40, 200, 80, 30], [-60, -210, 50, 22], [-140, 170, 60, 22], [170, -40, 50, 20]]) addFar(new THREE.SphereGeometry(r, 14, 8, 0, TAU, 0, Math.PI / 2).scale(1, h / r, 1).translate(x, -2, z), GR);
-    // copses of round trees on the hills outside the walls
-    for (let i = 0; i < 70; i++) { const a = i * 2.39996, rr = 110 + (i * 37 % 90); const x = Math.cos(a) * rr, z = Math.sin(a) * rr; const s = 3 + (i % 4); addFar(new THREE.SphereGeometry(s, 8, 6).translate(x, s * 1.4 + 1, z), FO); addFar(new THREE.CylinderGeometry(0.5, 0.7, s * 1.2, 6).translate(x, s * 0.5, z), LE); }
-    // a far castle on the tallest hill
-    for (const dx of [-12, 0, 12]) { addFar(new THREE.BoxGeometry(6, dx ? 26 : 34, 6).translate(120 + dx, 30 + (dx ? 13 : 17), -170), ST); addFar(new THREE.ConeGeometry(4.6, 8, 8).translate(120 + dx, 30 + (dx ? 30 : 38), -170), RF); }
   }
 
   // ---------------- trees in the courtyard and on the tilting field ----------------
@@ -743,8 +733,10 @@ function buildCastle(B, arena = false) {
     cyl(x, 0, z, 0.45 * s, 3.2 * s, { seg: 8, ink: LE });
     for (const [dx, dy, dz, r] of [[0, 4.4, 0, 2.4], [1.3, 3.8, 0.6, 1.7], [-1.2, 3.9, -0.5, 1.8], [0.2, 5.6, -0.3, 1.6], [-0.5, 3.6, 1.2, 1.5]]) VW.fillSphere(x + dx * s, dy * s, z + dz * s, r * s, FO);
   };
-  if (!arena) { tree(-46, 46, 1.1); tree(46, 30, 1.0); tree(-22, -6, 0.9); tree(28, 46, 0.85); }
-  else { tree(-50, 20, 1.2); tree(50, -20, 1.2); tree(20, 50, 1.1); tree(-20, -50, 1.1); }
+  if (!arena) {
+    // Keep exact trunk collision footprints while Nature renders realistic branching oaks
+    for (const [x, z, s] of [[-46, 46, 1.1], [46, 30, 1.0], [-22, -6, 0.9], [28, 46, 0.85]]) collider(x, 0, z, 0.72 * s, 3.2 * s, 0.72 * s);
+  } else { tree(-50, 20, 1.2); tree(50, -20, 1.2); tree(20, 50, 1.1); tree(-20, -50, 1.1); }
 
   // ---------------- grass tufts and wildflowers, wherever the ground is open to the sky ----------------
   {

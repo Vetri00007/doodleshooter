@@ -1,0 +1,10 @@
+CC0 1.0 Public Domain Castle PBR Textures from Poly Haven (https://polyhaven.com/textures):
+- bricks_* <- castle_brick_01 (https://polyhaven.com/a/castle_brick_01)
+- flag_* <- seaworn_stone_tiles (https://polyhaven.com/a/seaworn_stone_tiles)
+- stone_* <- medieval_blocks_02 (https://polyhaven.com/a/medieval_blocks_02)
+- granite_* <- rock_wall_02 (https://polyhaven.com/a/rock_wall_02)
+- wood_* <- weathered_planks (https://polyhaven.com/a/weathered_planks)
+- beam_* <- medieval_wood (https://polyhaven.com/a/medieval_wood)
+- roof_* <- clay_roof_tiles_02 (https://polyhaven.com/a/clay_roof_tiles_02)
+- plaster_* <- painted_plaster_wall (https://polyhaven.com/a/painted_plaster_wall)
+- iron_* <- rusty_metal_02 (https://polyhaven.com/a/rusty_metal_02)

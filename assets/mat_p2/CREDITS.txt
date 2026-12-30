@@ -1,0 +1,6 @@
+CC0 1.0 Public Domain PBR Textures from Poly Haven (https://polyhaven.com/textures):
+- grass_* <- leafy_grass (https://polyhaven.com/a/leafy_grass)
+- dirt_* <- dirt (https://polyhaven.com/a/dirt)
+- cobble_* <- cobblestone_02 (https://polyhaven.com/a/cobblestone_02)
+- rock_terrain_* <- mossy_rock (https://polyhaven.com/a/mossy_rock)
+- bark_* <- bark_brown_02 (https://polyhaven.com/a/bark_brown_02)

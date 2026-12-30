@@ -1,6 +1,6 @@
 // Offline-capable Service Worker for Kingdom of Dawn PWA.
 // Network-first for HTML/JS/CSS so updates ship right away; cache-first for heavy assets/vendor.
-const CACHE_NAME = 'kod-v14-assets';
+const CACHE_NAME = 'kod-v15-p3';
 const SHELL = [
   './',
   './index.html',
@@ -25,6 +25,38 @@ const SHELL = [
   './assets/vfx/smoke.webp',
   './assets/vfx/shockwave.webp',
   './assets/vfx/scorch.webp',
+  './assets/hdri/plains_sunset_1k.hdr',
+  './assets/mat_p2/grass_color.jpg',
+  './assets/mat_p2/grass_normal.jpg',
+  './assets/mat_p2/grass_rough.jpg',
+  './assets/mat_p2/dirt_color.jpg',
+  './assets/mat_p2/dirt_normal.jpg',
+  './assets/mat_p2/dirt_rough.jpg',
+  './assets/mat_p2/cobble_color.jpg',
+  './assets/mat_p2/cobble_normal.jpg',
+  './assets/mat_p2/cobble_rough.jpg',
+  './assets/mat_p2/rock_terrain_color.jpg',
+  './assets/mat_p2/rock_terrain_normal.jpg',
+  './assets/mat_p2/rock_terrain_rough.jpg',
+  './assets/mat_p2/bark_color.jpg',
+  './assets/mat_p2/bark_normal.jpg',
+  './assets/mat_p2/bark_rough.jpg',
+  './assets/mat_p2/tree_leaves_rgba.webp',
+  './assets/mat_p3/bricks_color.jpg',
+  './assets/mat_p3/bricks_normal.jpg',
+  './assets/mat_p3/bricks_rough.jpg',
+  './assets/mat_p3/flag_color.jpg',
+  './assets/mat_p3/flag_normal.jpg',
+  './assets/mat_p3/flag_rough.jpg',
+  './assets/mat_p3/wood_color.jpg',
+  './assets/mat_p3/wood_normal.jpg',
+  './assets/mat_p3/wood_rough.jpg',
+  './assets/mat_p3/roof_color.jpg',
+  './assets/mat_p3/roof_normal.jpg',
+  './assets/mat_p3/roof_rough.jpg',
+  './assets/mat_p3/iron_color.jpg',
+  './assets/mat_p3/iron_normal.jpg',
+  './assets/mat_p3/iron_rough.jpg',
 ];
 
 self.addEventListener('install', (e) => {
