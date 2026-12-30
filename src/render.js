@@ -447,6 +447,7 @@ uniform float uHdriOn;
 uniform float uHdriYaw;
 uniform float uShadowMode;
 uniform float uDom; uniform vec3 uDomC; uniform float uDomR; uniform float uDomFlash; uniform float uDomT; uniform float uDomTheme; uniform float uAoOn;
+uniform float uStorm; uniform float uStormFlash;
 uniform vec4 uLit[24];
 uniform vec3 uShd[24];
 uniform vec3 uGlow[24];
@@ -693,6 +694,10 @@ void main() {
   if (z >= 0.99999) {
     vec4 sk = sky(dir);
     if (uDom > 0.0 && length(uCamPos - uDomC) < uDomR) sk = mix(sk, domainSky(dir), uDom);
+    if (uStorm > 0.0) {
+      vec3 stormC = mix(vec3(0.06, 0.085, 0.14), vec3(0.14, 0.19, 0.28), smoothstep(-0.05, 0.45, dir.y));
+      sk.rgb = mix(sk.rgb, stormC, uStorm * 0.88) + vec3(0.45, 0.68, 1.0) * uStormFlash * 0.55;
+    }
     sk.rgb += domainShell(dir, 1e6);
     gl_FragColor = sk; return;
   }
@@ -932,6 +937,10 @@ void main() {
     vec3 bdC = mix(vec3(2.8, 0.24, 0.36), vec3(0.85, 1.9, 2.9), domVoid); bdC = mix(bdC, vec3(2.9, 2.1, 0.85), domSolar);
     float bd = abs(length(wp - uDomC) - uDomR); col += bdC * (1.0 - smoothstep(0.0, 0.6, bd)) * uDom;
   }
+  if (uStorm > 0.0) {
+    col = mix(col, col * vec3(0.42, 0.50, 0.68), uStorm * 0.68);
+    col += vec3(0.28, 0.44, 0.72) * uStormFlash * (0.28 + 0.35 * lightK);
+  }
   // aerial perspective: distant things fade into the sky colour of their direction
   // aerial haze: starts gently a few metres out, thins with height, warm toward the sun and cool away
   float fog = 1.0 - exp(-max(d - 28.0, 0.0) * 0.0028);
@@ -1162,6 +1171,7 @@ export class InkRenderer {
       tHdri: { value: hdriFallback }, uHdriOn: { value: 0 }, uHdriYaw: { value: initHdriYaw }, uShadowMode: { value: 1 },
       uLit: { value: PAL_LIT }, uShd: { value: PAL_SHD }, uGlow: { value: PAL_GLOW },
       uDom: { value: 0 }, uDomC: { value: new THREE.Vector3() }, uDomR: { value: 0 }, uDomFlash: { value: 0 }, uDomT: { value: 0 }, uDomTheme: { value: 0 }, uAoOn: { value: 1 },
+      uStorm: { value: 0 }, uStormFlash: { value: 0 },
     });
     this.bright = quad(brightFrag, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.blur = quad(blurFrag, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
@@ -1246,6 +1256,8 @@ export class InkRenderer {
   }
   // the domain: strength k (0..1), centre, radius, a flash that lights the dome, age, and theme (0=shrine, 1=void, 2=solar)
   setDomain(k, c, r, flash = 0, t = 0, theme = 0) { const u = this.comp.m.uniforms; u.uDom.value = k; if (c) u.uDomC.value.copy(c); u.uDomR.value = r; u.uDomFlash.value = flash; u.uDomT.value = t; u.uDomTheme.value = theme; }
+  // Great Storm (Mjölnir ultimate): dark slate clouds + lightning flash
+  setStorm(amt = 0, flash = 0) { const u = this.comp.m.uniforms; u.uStorm.value = amt; u.uStormFlash.value = flash; }
   // build the shaders an object will need (G-buffer and shadow) without drawing it, in the background
   // where the browser allows, so the first time one appears (the first foot soldier) does not stall
   async warm(obj) {
@@ -1379,7 +1391,7 @@ export class InkRenderer {
     this._pass(this.bright, this.rtB1a); this._blur(this.rtB1a, this.rtB1b, this.rtB1a); if (!lowQ) this._blur(this.rtB1a, this.rtB1b, this.rtB1a);
     this.copy.m.uniforms.tSrc.value = this.rtB1a.texture; this._pass(this.copy, this.rtB2a); this._blur(this.rtB2a, this.rtB2b, this.rtB2a); if (!lowQ) this._blur(this.rtB2a, this.rtB2b, this.rtB2a);
     // 5. god rays and the sun's visibility (dim daytime sun flare during Domain Expansion)
-    const domDim = Math.max(0, 1 - u.uDom.value * 0.95);
+    const domDim = Math.max(0, (1 - u.uDom.value * 0.95) * (1 - u.uStorm.value * 0.9));
     const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = (!lowQ && front) ? Math.min(1, onScreen * 2.2) * domDim : 0; this._pass(this.rays, this.rtRays);
     this.vis.m.uniforms.uSunUv.value.set(su, sv); this._pass(this.vis, this.rtVis);
     // 6. final

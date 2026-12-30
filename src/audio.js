@@ -662,4 +662,40 @@ const JIG_BARS = [
 ];
 const JIG = { lead: JIG_BARS.flatMap((b) => b.notes), len: JIG_BARS.flatMap((b) => b.lens), bpm: 128, drone: 62, chord: [Dm, Cj, Dm, Dm, Fj, Gj, Am_, Dm, Dm, Cj, Fj, Cj, Dm, Gj, Am_, Dm], harm: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1] };
 JIG.bars = JIG.chord.length; JIG.length = JIG.bars * 12;
+
+// Phase 1 Mjölnir ability procedural Web Audio SFX
+Sfx.prototype.mjolnirThrow = function () {
+  this.tone({ freq: 280, freqEnd: 110, dur: 0.24, type: 'sawtooth', gain: 0.22 });
+  this.noise({ dur: 0.26, type: 'bandpass', freq: 1400, freqEnd: 650, q: 0.9, gain: 0.24 });
+};
+Sfx.prototype.mjolnirCatch = function () {
+  this.tone({ freq: 190, freqEnd: 85, dur: 0.14, type: 'triangle', gain: 0.28 });
+  this.tone({ freq: 680, freqEnd: 920, dur: 0.08, type: 'sine', gain: 0.12 });
+};
+Sfx.prototype.mjolnirBolt = function (pos) {
+  this.noise({ dur: 0.42, type: 'bandpass', freq: 2400, freqEnd: 420, q: 0.6, gain: 0.34, pos });
+  this.tone({ freq: 960, freqEnd: 68, dur: 0.36, type: 'sawtooth', gain: 0.24, pos });
+  this.tone({ freq: 120, freqEnd: 36, dur: 0.55, type: 'sine', gain: 0.36, pos });
+};
+Sfx.prototype.mjolnirSlam = function (pos) {
+  this.tone({ freq: 140, freqEnd: 32, dur: 0.48, type: 'sine', gain: 0.44, pos });
+  this.noise({ dur: 0.38, type: 'lowpass', freq: 420, freqEnd: 120, q: 0.8, gain: 0.34, pos });
+};
+Sfx.prototype.mjolnirClap = function (pos) {
+  this.noise({ dur: 0.32, type: 'bandpass', freq: 1800, freqEnd: 360, q: 0.5, gain: 0.42, pos });
+  this.tone({ freq: 180, freqEnd: 44, dur: 0.42, type: 'triangle', gain: 0.4, pos });
+};
+Sfx.prototype.mjolnirBelt = function () {
+  this.tone({ freq: 164, freqEnd: 328, dur: 0.55, type: 'sawtooth', gain: 0.18 });
+  this.tone({ freq: 247, freqEnd: 494, dur: 0.65, type: 'triangle', gain: 0.2 });
+};
+Sfx.prototype.mjolnirChariot = function (pos) {
+  this.noise({ dur: 0.9, type: 'bandpass', freq: 620, freqEnd: 260, q: 0.7, gain: 0.3, pos });
+  this.tone({ freq: 155, freqEnd: 110, dur: 0.7, type: 'sawtooth', gain: 0.2, pos });
+};
+Sfx.prototype.mjolnirStorm = function () {
+  this.tone({ freq: 98, freqEnd: 38, dur: 1.4, type: 'sawtooth', gain: 0.24 });
+  this.noise({ dur: 1.2, type: 'lowpass', freq: 850, freqEnd: 240, q: 0.4, gain: 0.34 });
+};
+
 export const audio = new Sfx();

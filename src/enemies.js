@@ -577,6 +577,7 @@ export class EnemyManager {
     amount *= this.mods.damage;
     const D = this.ctx.domain, P = this.ctx.player;
     if (P && P.overchargeT > 0) amount *= 1.5;
+    if (this.ctx.mjolnir && this.ctx.mjolnir.dmgMult > 1) amount *= this.ctx.mjolnir.dmgMult;
     const inDom = !!(D && D.active && !D.remote && D.inside(e.center));
     if (inDom) {
       // Massive Domain Empowerment: 2.5x attack damage + amplified impact VFX!

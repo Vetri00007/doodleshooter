@@ -1,0 +1,17 @@
+Kingdom of Dawn — Phase 1 Mjölnir Ability Assets (CC0 1.0)
+=============================================================
+All 3 GLB models below are released under CC0 1.0 Universal (Public Domain),
+free for commercial and non-commercial use with no login or attribution needed.
+Each was simplified with meshoptimizer (Draco stripped) and compressed to
+embedded 512x512 JPEG PBR maps (albedo, normal, metallic-roughness).
+
+Total size: 1.78 MB (reduced from 18.1 MB raw).
+
+- hero_viking.glb  <- Grab3D viking-rigged (287,867t -> 13,925t, 1.15 MB, 54 bones, walk/run)
+                      https://grab3d.com/models/characters/viking/
+- billy_goat.glb   <- Mint.gg billy-goat (18,358t -> 3,200t, 239 KB)
+                      https://mint.gg/free-3d-models
+- war_chariot.glb  <- Mint.gg roman-war-chariot (19,908t -> 5,654t, 430 KB)
+                      https://mint.gg/free-3d-models
+
+Mjölnir hammer reuses existing CC0 assets/models/weapons/war_hammer.glb (Mint.gg dwarven-war-hammer).

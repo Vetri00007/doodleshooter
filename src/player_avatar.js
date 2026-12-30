@@ -8,17 +8,20 @@ import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { makeInkMaterial, INK } from './render.js';
 import { clamp, damp } from './util.js';
 
+const VIKING_URL = './assets/models/mjolnir/hero_viking.glb';
 const HERO_URL = './assets/models/player/hero_vanguard.glb';
 
 export const heroAsset = {
   ready: false,
   failed: false,
+  isViking: false,
   promise: null,
   template: null,
   clips: null,
-  height: 1.832,
+  height: 1.844,
   albedo: null,
   normal: null,
+  rough: null,
   visorAlbedo: null,
   visorNormal: null,
 };
@@ -53,61 +56,73 @@ function rotateBoneRoot(bone, root, axisX, axisY, axisZ, angle) {
 export function loadHeroAvatar() {
   if (heroAsset.promise) return heroAsset.promise;
   heroAsset.promise = (async () => {
+    const loader = new GLTFLoader();
+    let gltf = null;
     try {
-      const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(HERO_URL);
-      const scene = gltf.scene;
-      let bodyMap = null, bodyNorm = null, visorMap = null, visorNorm = null;
-
-      scene.traverse((o) => {
-        if (!o.isMesh) return;
-        const m = o.material;
-        if (!m) return;
-        if (m.map) m.map.colorSpace = THREE.NoColorSpace;
-        if (m.normalMap) m.normalMap.colorSpace = THREE.NoColorSpace;
-        if (/visor/i.test(o.name) || /visor/i.test(m.name)) {
-          visorMap = m.map || visorMap;
-          visorNorm = m.normalMap || visorNorm;
-        } else {
-          bodyMap = m.map || bodyMap;
-          bodyNorm = m.normalMap || bodyNorm;
-        }
-      });
-
-      const clips = {};
-      for (const c of (gltf.animations || [])) {
-        const key = c.name.toLowerCase();
-        if (key === 'idle') clips.idle = c;
-        else if (key === 'walk') clips.walk = c;
-        else if (key === 'run') clips.run = c;
-        else if (key === 'tpose') clips.tpose = c;
-      }
-
-      // Compute native height standing upright
-      scene.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(scene);
-      const h = box.max.y - box.min.y;
-      if (h > 0.5 && h < 4.0) heroAsset.height = h;
-      heroAsset.minY = box.min.y;
-
-      heroAsset.template = scene;
-      heroAsset.clips = clips;
-      heroAsset.albedo = bodyMap;
-      heroAsset.normal = bodyNorm || bodyMap;
-      heroAsset.visorAlbedo = visorMap || bodyMap;
-      heroAsset.visorNormal = visorNorm || bodyNorm || bodyMap;
-      heroAsset.ready = true;
+      gltf = await loader.loadAsync(VIKING_URL);
+      heroAsset.isViking = true;
     } catch (e) {
-      console.warn('hero_vanguard.glb failed to load; using fallback humanoid', e);
-      heroAsset.failed = true;
+      console.warn('hero_viking.glb failed to load; falling back to hero_vanguard.glb', e);
+      try {
+        gltf = await loader.loadAsync(HERO_URL);
+        heroAsset.isViking = false;
+      } catch (e2) {
+        console.warn('hero_vanguard.glb failed to load; using fallback humanoid', e2);
+        heroAsset.failed = true;
+        return;
+      }
     }
+    const scene = gltf.scene;
+    let bodyMap = null, bodyNorm = null, bodyRough = null, visorMap = null, visorNorm = null;
+
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      if (!m) return;
+      if (m.map) m.map.colorSpace = THREE.NoColorSpace;
+      if (m.normalMap) m.normalMap.colorSpace = THREE.NoColorSpace;
+      if (m.roughnessMap) m.roughnessMap.colorSpace = THREE.NoColorSpace;
+      if (/visor/i.test(o.name) || /visor/i.test(m.name)) {
+        visorMap = m.map || visorMap;
+        visorNorm = m.normalMap || visorNorm;
+      } else {
+        bodyMap = m.map || bodyMap;
+        bodyNorm = m.normalMap || bodyNorm;
+        bodyRough = m.roughnessMap || bodyRough;
+      }
+    });
+
+    const clips = {};
+    for (const c of (gltf.animations || [])) {
+      const key = c.name.toLowerCase();
+      if (key.includes('idle')) clips.idle = c;
+      else if (key.includes('walk')) clips.walk = c;
+      else if (key.includes('run')) clips.run = c;
+      else if (key.includes('tpose')) clips.tpose = c;
+    }
+
+    // Compute native height standing upright
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scene);
+    const h = box.max.y - box.min.y;
+    if (h > 0.5 && h < 4.0) heroAsset.height = h;
+    heroAsset.minY = box.min.y;
+
+    heroAsset.template = scene;
+    heroAsset.clips = clips;
+    heroAsset.albedo = bodyMap;
+    heroAsset.normal = bodyNorm || bodyMap;
+    heroAsset.rough = bodyRough || null;
+    heroAsset.visorAlbedo = visorMap || bodyMap;
+    heroAsset.visorNormal = visorNorm || bodyNorm || bodyMap;
+    heroAsset.ready = true;
   })();
   return heroAsset.promise;
 }
 
-// Attaches a tapered flowing cloth cape in root space anchored behind Spine2 shoulders
+// Attaches a tapered flowing cloth cape in root space anchored behind Spine2/Spine02 shoulders
 function attachCape(root, B, opts = {}) {
-  if (opts.cape === false) return null;
+  if (opts.cape === false || (heroAsset.isViking && opts.cape == null)) return null;
   const cloth = makeInkMaterial({
     ink: opts.capeInk ?? INK.RED,
     side: THREE.DoubleSide,
@@ -117,7 +132,7 @@ function attachCape(root, B, opts = {}) {
 
   // Compute shoulder anchor in root space (always upright, -Z behind hero when hero faces +Z)
   root.updateMatrixWorld(true);
-  const spine = B.Spine2 || B.Spine1 || B.Spine;
+  const spine = B.Spine2 || B.Spine02 || B.Spine1 || B.Spine01 || B.Spine;
   if (!spine) return null;
   const wPos = new THREE.Vector3();
   spine.getWorldPosition(wPos);
@@ -157,6 +172,7 @@ export function buildArmoredHero(opts = {}) {
     ink: INK.STEEL,
     albedo: A.albedo,
     normalMap: A.normal,
+    roughnessMap: A.rough || null,
     shirtTint: false,
     normStr: 1.0,
     noCut: true,
@@ -177,9 +193,9 @@ export function buildArmoredHero(opts = {}) {
     }
   });
 
-  // Soldier.glb faces -Z natively; rotate PI inside root so root +Z is hero forward (matches players.js/domain.js)
+  // Grab3D hero_viking faces +Z natively; Mixamo Soldier.glb faces -Z natively
   const holder = new THREE.Group();
-  holder.rotation.y = Math.PI;
+  holder.rotation.y = A.isViking ? 0 : Math.PI;
   model.scale.setScalar(s);
   model.position.y = -(A.minY || 0) * s;
   holder.add(model);
@@ -236,15 +252,20 @@ export function buildArmoredHero(opts = {}) {
   const capeObj = attachCape(root, B, opts);
   const steelMat = makeInkMaterial({ ink: INK.STEEL, noCut: true });
 
+  // Capture rest quaternions for rigs lacking a native idle clip (e.g. hero_viking.glb)
+  const restQ = {};
+  for (const k in B) restQ[k] = B[k].quaternion.clone();
+
   return {
-    root, holder, model, mat: bodyMat, visorMat, B, parts, handSlot,
+    root, holder, model, mat: bodyMat, visorMat, B, restQ, parts, handSlot,
     armor: { steel: steelMat, cloth: capeObj ? capeObj.mat : null },
     cape: capeObj ? capeObj.pivot : null,
     capeBase: capeObj ? capeObj.basePos : null,
     mixer, act, wt,
     over: null, overT: 0, overLen: 0,
-    blkW: 0, airW: 0, castW: 0, deadW: 0, capeT: 0,
+    blkW: 0, airW: 0, castW: 0, deadW: 0, capeT: 0, idleT: 0,
     isHeroRig: true,
+    isViking: !!A.isViking,
   };
 }
 
@@ -286,6 +307,13 @@ export function updateHeroAnim(hero, dt, st = {}) {
     }
   }
 
+  if (!A.idle && hero.restQ && wIdle > 0.005) {
+    for (const k in hero.B) {
+      if (hero.restQ[k]) hero.B[k].quaternion.slerp(hero.restQ[k], wIdle);
+    }
+    hero.root.updateMatrixWorld(true);
+  }
+
   hero.mixer.update(dt);
   hero.root.updateMatrixWorld(true);
 
@@ -296,6 +324,23 @@ export function updateHeroAnim(hero, dt, st = {}) {
   hero.deadW = damp(hero.deadW, st.dead ? 1 : 0, 6, dt);
 
   const B = hero.B, R = hero.root;
+
+  // Procedural relaxed combat-idle stance when GLB has no native idle clip (avoids wide A-pose)
+  if (!A.idle && wIdle > 0.01 && !st.dead) {
+    hero.idleT = (hero.idleT || 0) + dt;
+    const breath = Math.sin(hero.idleT * 2.1);
+    const sp1 = B.Spine1 || B.Spine01;
+    const sp2 = B.Spine2 || B.Spine02;
+    rotateBoneRoot(sp1, R, 1, 0, 0, (0.03 + 0.015 * breath) * wIdle);
+    rotateBoneRoot(sp2, R, 1, 0, 0, (-0.02 + 0.012 * breath) * wIdle);
+    rotateBoneRoot(B.LeftArm, R, 0, 0, 1, (-0.54 - 0.02 * breath) * wIdle);
+    rotateBoneRoot(B.RightArm, R, 0, 0, 1, (0.54 + 0.02 * breath) * wIdle);
+    rotateBoneRoot(B.LeftArm, R, 1, 0, 0, -0.08 * wIdle);
+    rotateBoneRoot(B.RightArm, R, 1, 0, 0, -0.14 * wIdle);
+    rotateBoneRoot(B.LeftForeArm, R, 1, 0, 0, -0.34 * wIdle);
+    rotateBoneRoot(B.RightForeArm, R, 1, 0, 0, -0.44 * wIdle);
+    rotateBoneRoot(B.Head, R, 1, 0, 0, -0.02 * breath * wIdle);
+  }
 
   // Melee / Recoil one-shot overlay (hero faces +Z in root space; +X = hero's left side, +Y = up)
   if (hero.over && !st.dead) {
