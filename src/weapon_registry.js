@@ -2,9 +2,30 @@
 // Drives the 6-slot bottom hotbar, the 11-slot Radial Weapon Wheel (0.25x slow-mo),
 // and optional Wave unlock milestones (bypassed when "Unlock All Weapons" is ON).
 import { DragonBreath, StormRod, VoidOrb, Runeblade, TenRings, LaserGun } from './weapons.js';
-import { Earthbreaker, AstralChakrams, Starbow, SoulScythe, ArcaneMortar, JerichoMissile } from './weapons_extra.js';
+import { Earthbreaker, AstralChakrams, Starbow, SoulScythe, ArcaneMortar, JerichoMissile, MjolnirHammer } from './weapons_extra.js';
 
 export const WEAPON_REGISTRY = [
+  {
+    id: 'mjolnir',
+    name: 'Mjölnir',
+    short: 'THOR',
+    category: 'mythic',
+    slotGroup: 0,
+    damage: '125 Smite + 3×75 Odin / 10×90 Barrage',
+    manaCost: 0,
+    ammoType: 'none',
+    cooldown: 0.36,
+    fireMode: 'hammer',
+    icon: 'quake',
+    unlockWave: 1,
+    perks: [
+      'Odin-Force Hammer: Primary swing cleaves 5.8m and fires 3 homing lightning-missiles (85m range) that chain on hit.',
+      'Odin Barrage (Alt-Fire): Launches 10 arching homing lightning-missiles (95m range; 16 in Domain).',
+      'Living Mjölnir: Hides in hand while thrown via Throw (H) and returns with thunder & shockwaves.',
+      'Domain Synergy: Double-rate lightning missiles and boosted range inside Domain Expansion.',
+    ],
+    build: (ctx) => new MjolnirHammer(ctx),
+  },
   { id: 'flame', name: "Dragon's Breath", short: 'FIRE', category: 'elemental', slotGroup: 0, damage: '11/tick + Burn / 95 Wave', manaCost: 26, ammoType: 'mana', cooldown: 0.1, fireMode: 'stream', icon: 'flame', unlockWave: 1, build: (ctx) => new DragonBreath(ctx) },
   { id: 'storm', name: 'Storm Rod', short: 'STORM', category: 'elemental', slotGroup: 1, damage: '14 Chain / 135 Clap', manaCost: 30, ammoType: 'mana', cooldown: 0.1, fireMode: 'chain', icon: 'bolt', unlockWave: 1, build: (ctx) => new StormRod(ctx) },
   { id: 'void', name: 'Void Orb', short: 'VOID', category: 'arcane', slotGroup: 2, damage: '52 Bolt / 200-520 Well', manaCost: 12, ammoType: 'mana', cooldown: 0.35, fireMode: 'charge', icon: 'orb', unlockWave: 1, build: (ctx) => new VoidOrb(ctx) },
@@ -80,4 +101,4 @@ export const WEAPON_REGISTRY = [
 ];
 
 export const WEAPON_MAP = Object.fromEntries(WEAPON_REGISTRY.map((w) => [w.id, w]));
-export const DEFAULT_QUICKBAR_IDS = ['flame', 'storm', 'void', 'katana', 'tenrings', 'laser', 'jericho'];
+export const DEFAULT_QUICKBAR_IDS = ['mjolnir', 'flame', 'storm', 'void', 'katana', 'tenrings', 'laser', 'jericho'];

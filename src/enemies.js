@@ -9,6 +9,7 @@ import { rand, randInt, clamp, damp, wrapAngle, angleLerp, choose, alignYAxis, T
 import { audio } from './audio.js';
 import { soldierAsset, buildSoldier, animateSoldier, severSoldier, placeBow, playOver, Ragdoll } from './soldier.js';
 import { hasEnemyModel, buildGlbEnemy, animateGlbEnemy } from './enemy_models.js';
+import { WEAPON_BOOST } from './abilities_config.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0), _eye = new THREE.Vector3(), _goal = new THREE.Vector3();
@@ -575,6 +576,8 @@ export class EnemyManager {
       this.ctx.hud.hitmarker(false, false); return;
     }
     amount *= this.mods.damage;
+    const isMjAbility = typeof info.source === 'string' && info.source.startsWith('mjolnir_') && info.source !== 'mjolnir_hammer';
+    if (!isMjAbility && info.source !== 'blast') amount *= WEAPON_BOOST.damageMult;
     const D = this.ctx.domain, P = this.ctx.player;
     if (P && P.overchargeT > 0) amount *= 1.5;
     if (this.ctx.mjolnir && this.ctx.mjolnir.dmgMult > 1) amount *= this.ctx.mjolnir.dmgMult;

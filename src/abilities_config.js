@@ -13,6 +13,21 @@ export function scaleAbilityDamage(baseDmg, enemy, extraMult = 1) {
   return Math.round(baseDmg * f * extraMult);
 }
 
+export const WEAPON_BOOST = {
+  damageMult: 2.0,   // Global player weapon power boost
+  rangeMult: 1.75,   // Extended effective weapon reach/range
+};
+
+export const DOMAIN_RAIN_CFG = {
+  maxInst: 4000,     // GPU-instanced single-draw-call ceiling (thousands active simultaneously)
+  scarInst: 900,
+  presets: {
+    low:      { batch: 18,  interval: 0.045, cap: 480,  fxEvery: 8,  dmgEvery: 5,  carveEvery: 18, sfxEvery: 12 },
+    balanced: { batch: 70,  interval: 0.035, cap: 1500, fxEvery: 18, dmgEvery: 10, carveEvery: 34, sfxEvery: 26 },
+    high:     { batch: 180, interval: 0.03,  cap: 4000, fxEvery: 36, dmgEvery: 18, carveEvery: 64, sfxEvery: 48 },
+  },
+};
+
 export const MJOLNIR_CFG = {
   heroHeight: 1.88,
   assets: {
@@ -21,24 +36,31 @@ export const MJOLNIR_CFG = {
     chariotUrl: './assets/models/mjolnir/war_chariot.glb',
     hammerUrl: './assets/models/weapons/war_hammer.glb',
   },
+  weapon: {
+    id: 'mjolnir', name: 'Mjölnir', short: 'THOR',
+    meleeRange: 5.8, meleeDamage: 125, meleeCd: 0.36,
+    missileCount: 3, missileDamage: 75, missileRange: 85,
+    barrageCount: 10, barrageDamage: 90, barrageRange: 95, barrageCd: 1.65,
+    maxPool: 96, missileSpeed: 54, hitRadius: 1.45, blastRadius: 5.6, chainCount: 2, chainRadius: 11,
+  },
   throw: {
     id: 'throw', label: 'THROW', key: 'KeyH', keyLabel: 'H',
-    damage: 40, range: 15, speed: 32, hitRadius: 1.45, cooldown: 3.0,
+    damage: 40, range: 26, speed: 36, hitRadius: 1.55, cooldown: 3.0,
     color: [0.42, 0.86, 1.0],
   },
   lightning: {
     id: 'lightning', label: 'BOLT', key: 'KeyJ', keyLabel: 'J',
-    damage: 60, range: 42, chains: 4, chainRadius: 11, cooldown: 8.0,
+    damage: 60, range: 72, chains: 4, chainRadius: 15, cooldown: 8.0,
     stunDur: 0.45, color: [0.55, 0.9, 1.0],
   },
   slam: {
     id: 'slam', label: 'SLAM', key: 'KeyK', keyLabel: 'K',
-    damage: 50, radius: 6.0, knockback: 16, lift: 8.5, cooldown: 10.0,
+    damage: 50, radius: 9.0, knockback: 18, lift: 9.0, cooldown: 10.0,
     color: [1.0, 0.78, 0.35],
   },
   clap: {
     id: 'clap', label: 'CLAP', key: 'KeyL', keyLabel: 'L',
-    radius: 10.0, stunDur: 2.0, cooldown: 15.0, knockback: 9.0,
+    radius: 14.0, stunDur: 2.0, cooldown: 15.0, knockback: 11.0,
     color: [0.65, 0.9, 1.0],
   },
   belt: {
@@ -48,13 +70,13 @@ export const MJOLNIR_CFG = {
   },
   chariot: {
     id: 'chariot', label: 'CHARIOT', key: 'KeyO', keyLabel: 'O',
-    damage: 80, distance: 32, speed: 24, width: 4.2, knockback: 18, lift: 7.5, cooldown: 45.0,
+    damage: 80, distance: 42, speed: 26, width: 4.8, knockback: 20, lift: 8.0, cooldown: 45.0,
     color: [0.75, 0.92, 1.0],
   },
   storm: {
     id: 'storm', label: 'STORM', key: 'KeyY', keyLabel: 'Y',
-    duration: 8.0, killsRequired: 10, strikeInterval: 0.34, strikeDamage: 55,
-    radius: 34, rainCount: { low: 140, balanced: 260, high: 420 },
+    duration: 8.0, killsRequired: 10, strikeInterval: 0.3, strikeDamage: 65,
+    radius: 48, rainCount: { low: 140, balanced: 260, high: 420 },
     color: [0.48, 0.84, 1.0],
   },
 };

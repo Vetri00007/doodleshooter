@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { makeInkMaterial, INK } from './render.js';
 import { clamp, damp } from './util.js';
+import { attachWeaponGlb } from './weapon_models.js';
 
 const VIKING_URL = './assets/models/mjolnir/hero_viking.glb';
 const HERO_URL = './assets/models/player/hero_vanguard.glb';
@@ -227,13 +228,21 @@ export function buildArmoredHero(opts = {}) {
     anchor('shin' + sd, B[S + 'Leg'], B[S + 'Foot'], 0.5);
   }
 
-  // Right-hand weapon socket scaled back to meters
+  // Right-hand weapon socket normalized to real meters via bone world scale
   const handSlot = new THREE.Group();
   if (B.RightHand) {
-    // Bone lives under Character node (scale 0.01) * holder scale s
-    const inv = 1 / (0.01 * s);
-    handSlot.scale.setScalar(inv);
+    root.updateMatrixWorld(true);
+    const ws = new THREE.Vector3(1, 1, 1);
+    B.RightHand.getWorldScale(ws);
+    handSlot.scale.set(1 / Math.max(ws.x, 1e-4), 1 / Math.max(ws.y, 1e-4), 1 / Math.max(ws.z, 1e-4));
     B.RightHand.add(handSlot);
+    if (A.isViking) {
+      attachWeaponGlb('war_hammer', handSlot, {
+        targetLen: 0.92,
+        pos: [0.02, 0.08, 0.02],
+        rot: [Math.PI * 0.5, 0, Math.PI * 0.15],
+      });
+    }
   }
 
   const mixer = new THREE.AnimationMixer(model);

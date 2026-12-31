@@ -11,6 +11,7 @@ import { buildHumanoid } from './enemies.js';
 import { buildArmoredHero, updateHeroAnim } from './player_avatar.js';
 import { rand, clamp } from './util.js';
 import { audio } from './audio.js';
+import { DOMAIN_RAIN_CFG } from './abilities_config.js';
 
 export const DOMAIN_R = 35, DOMAIN_TIME = 30, DOMAIN_MAX_TIME = 42, DOMAIN_COOLDOWN = 40;
 export const DOMAIN_STYLES = {
@@ -21,9 +22,8 @@ export const DOMAIN_STYLES = {
 const CUT = 2.6;                        // fast cinematic Enmaten seal + Shrine rise sequence
 const OPEN_AT = 0.8, OPEN_DUR = 1.0;    // Stage 1 (0-0.8s) seal -> Stage 2 (0.8-1.8s) Shrine rises & 35m expands
 const SLASH_COUNT = 160;
-export const RAIN_INST = 1000;
-const RAIN_BATCH = 18;
-const SCAR_INST = 420;
+export const RAIN_INST = DOMAIN_RAIN_CFG.maxInst;
+const SCAR_INST = DOMAIN_RAIN_CFG.scarInst;
 
 // Deterministic boustrophedon (lawnmower) sweep covering the 35m Domain circle inch by inch
 export function buildRainGrid(maxR = DOMAIN_R - 2.5, step = 4.6) {
@@ -222,12 +222,16 @@ export class Domain {
   _updateRain(dt) {
     if (!this._rainPool) return;
     const ctx = this.ctx, fx = ctx.spellfx, rv = ctx.realVfx, P = ctx.player;
+    const q = (ctx.renderer && ctx.renderer.qualityPreset) || 'balanced';
+    const rcfg = DOMAIN_RAIN_CFG.presets[q] || DOMAIN_RAIN_CFG.presets.balanced;
     if (this.state === 'active' && !this.remote) {
       if (P) P.cleaveSafeT = Math.max(P.cleaveSafeT || 0, 2.0);
       this._rainT -= dt;
       if (this._rainT <= 0) {
-        this._rainT = 0.05;
-        for (let b = 0; b < RAIN_BATCH; b++) this._launchRainMissile(b >= RAIN_BATCH - 5);
+        this._rainT = rcfg.interval;
+        const room = Math.max(0, rcfg.cap - (this._activeMissiles || 0));
+        const n = Math.min(rcfg.batch, room);
+        for (let b = 0; b < n; b++) this._launchRainMissile(b >= Math.floor(n * 0.72));
       }
     }
     let instN = 0;
@@ -243,7 +247,7 @@ export class Domain {
       const py = r.sy + (r.ty - r.sy) * ek;
       const pz = r.sz + (r.tz - r.sz) * ek;
 
-      if (r.airburst && k > 0.35) {
+      if (r.airburst && k > 0.35 && (i % 4 === 0)) {
         r.airburst = false;
         if (rv) rv.flash({ x: px, y: py, z: pz }, 2.2, 0.1, [2.8, 1.6, 0.65]);
       }
@@ -251,25 +255,25 @@ export class Domain {
       if (k >= 1) {
         r.active = false;
         this._rainHits++;
-        if (!r.outer) this._stampScar(r.tx, r.ty, r.tz, rand(0.9, 1.9));
+        if (!r.outer && this._rainHits % 2 === 0) this._stampScar(r.tx, r.ty, r.tz, rand(0.9, 1.9));
         _v.set(r.tx, r.ty, r.tz);
-        const hero = this._rainHits % 10 === 0;
+        const hero = this._rainHits % (rcfg.fxEvery * 2) === 0;
         if (hero && !r.outer) {
           if (ctx.effects.boom) ctx.effects.boom(_v, 4.8);
           if (fx) fx.ring(_v.clone(), 8.4, 0.48);
           if (audio.jerichoBlast) audio.jerichoBlast(_v); else audio.explosion(_v);
           ctx.effects.shakeAmt = Math.min(1.0, ctx.effects.shakeAmt + 0.24);
-        } else if (rv) {
-          rv.miniBlast(_v, r.outer ? 1.45 : rand(0.85, 1.35), this._rainHits % 5 === 0);
-          if (this._rainHits % 6 === 0 && !r.outer) audio.explosion(_v);
-        } else if (this._rainHits % 6 === 0) {
+        } else if (rv && this._rainHits % Math.max(2, Math.floor(rcfg.fxEvery / 3)) === 0) {
+          rv.miniBlast(_v, r.outer ? 1.45 : rand(0.85, 1.35), this._rainHits % rcfg.fxEvery === 0);
+          if (this._rainHits % rcfg.sfxEvery === 0 && !r.outer) audio.explosion(_v);
+        } else if (this._rainHits % rcfg.fxEvery === 0) {
           ctx.effects.blast(_v, 3.6);
         }
-        if (ctx.effects.flashLight && this._rainHits % 8 === 0 && !r.outer) {
+        if (ctx.effects.flashLight && this._rainHits % rcfg.fxEvery === 0 && !r.outer) {
           ctx.effects.flashLight(_v, [1.0, 0.38, 0.14], 20, 4.8, 0.22);
         }
-        if (!r.outer && this._rainHits % 4 === 0) {
-          if (ctx.destroy && ctx.level && ctx.level.vox && this._rainHits % 8 === 0) {
+        if (!r.outer && this._rainHits % rcfg.dmgEvery === 0) {
+          if (ctx.destroy && ctx.level && ctx.level.vox && this._rainHits % rcfg.carveEvery === 0) {
             ctx.destroy(_v.clone(), 1.55, { push: 14, debris: 0.22, maxDebris: 10, chunky: false, hot: 0.65, quiet: true });
           }
           if (ctx.blastBreakables) ctx.blastBreakables(_v, 4.8);

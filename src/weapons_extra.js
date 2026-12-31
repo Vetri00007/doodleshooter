@@ -9,6 +9,7 @@ import { SEE_THROUGH } from './physics.js';
 import { rand, clamp, damp, Spring3, TAU } from './util.js';
 import { audio } from './audio.js';
 import { attachWeaponGlb } from './weapon_models.js';
+import { MJOLNIR_CFG, WEAPON_BOOST, scaleAbilityDamage } from './abilities_config.js';
 
 const _w = new THREE.Vector3(), _w2 = new THREE.Vector3(), _w3 = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -121,7 +122,7 @@ export class Earthbreaker extends ExtraBase {
     if (fx.smoke) fx.smoke.burst(p, 8, { hot: 0.35, size: 0.42, rise: 2.2, life: 1.1, radius: 1.8 });
     ctx.effects.strokeBurst(p.clone().add(_w.set(0, 0.5, 0)), INK.ORANGE, 36, 16, { life: 0.44, size: 0.058 });
     for (const e of ctx.enemies.enemies) {
-      if (!e.alive || e.center.distanceTo(p) > 6.4) continue;
+      if (!e.alive || e.center.distanceTo(p) > 6.4 * WEAPON_BOOST.rangeMult) continue;
       const d = e.center.clone().sub(p).setY(0.35).normalize();
       e.body.vel.addScaledVector(d, 10); e.body.vel.y = Math.max(e.body.vel.y, 12.5); e.body.onGround = false;
       ctx.enemies.damage(e, 115, { point: e.center.clone(), dir: d, part: 'torso', source: 'quake', crit: true });
@@ -153,7 +154,7 @@ export class Earthbreaker extends ExtraBase {
       this.root.position.x += 0.25 - 0.55 * t;
       if (!this.hitDone && t > 0.38) {
         this.hitDone = true;
-        const hits = ctx.enemies.inArc(P.eye, P.forward, 3.8, Math.cos(1.1));
+        const hits = ctx.enemies.inArc(P.eye, P.forward, 3.8 * WEAPON_BOOST.rangeMult, Math.cos(1.1));
         for (const h of hits) {
           const d = h.enemy.center.clone().sub(P.center).normalize();
           h.enemy.body.vel.addScaledVector(d, 13); h.enemy.body.vel.y = Math.max(h.enemy.body.vel.y, 5);
@@ -445,7 +446,7 @@ export class SoulScythe extends ExtraBase {
       this.root.position.x += 0.28 - 0.58 * t;
       if (!this.hitDone && t > 0.34) {
         this.hitDone = true;
-        const hits = ctx.enemies.inArc(P.eye, P.forward, 3.8, Math.cos(1.4)); // ~160 deg wide sweep
+        const hits = ctx.enemies.inArc(P.eye, P.forward, 3.8 * WEAPON_BOOST.rangeMult, Math.cos(1.4)); // ~160 deg wide sweep
         for (const h of hits) {
           ctx.enemies.damage(h.enemy, 84, { point: h.enemy.center.clone(), dir: P.forward.clone(), part: 'torso', source: 'reaper', crit: false });
           P.hp = Math.min(P.maxHp, P.hp + 4);
@@ -918,3 +919,123 @@ export class JerichoMissile extends ExtraBase {
 }
 
 function ultOnCheck(ctx) { return !!(ctx && ctx.domain && ctx.domain.active); }
+
+// 13. THOR — Mjölnir (First-Person Storm Hammer + Homing Odin-Force Lightning Missiles)
+export class MjolnirHammer extends ExtraBase {
+  constructor(ctx) {
+    super(ctx, {
+      name: 'Mjölnir',
+      short: 'THOR',
+      kind: 'mjolnir',
+      icon: 'quake',
+      hint: 'Primary: 3 homing Odin missiles · Alt: 10-missile Odin Barrage',
+      isSpell: false,
+    });
+    this.basePos.set(0.30, -0.25, -0.45);
+    this.swingT = 0; this.swingDur = 0.34; this.hitDone = false;
+    this.cd = 0; this.barrageCd = 0; this.auraT = 0;
+    this.build();
+  }
+  build() {
+    const g = this.root;
+    const pivot = this.hammerPivot = new THREE.Group();
+    g.add(pivot);
+    const boltMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    const goldMat = makeInkMaterial({ ink: INK.GOLD, fill: true });
+    const steelMat = makeInkMaterial({ ink: INK.STEEL, noCut: true });
+    const raw = [];
+    raw.push(cyl(0.032, 0.92, 0, -0.02, -0.22, this.wood, pivot, 'z', 8));
+    raw.push(bx(0.38, 0.24, 0.22, 0, 0.04, -0.62, steelMat, pivot));
+    attachWeaponGlb('war_hammer', pivot, {
+      targetLen: 1.18,
+      pos: [0.0, 0.03, -0.20],
+      rot: [-Math.PI / 2, 0, 0],
+      hide: raw,
+    });
+    // Crackling Odin-Force rune halo framing outside the hammer head + orbiting lightning orbs
+    this.runeRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.011, 6, 24), boltMat);
+    this.runeRing.position.set(0, 0.03, -0.58);
+    this.runeRing.rotation.set(Math.PI * 0.45, 0, 0);
+    pivot.add(this.runeRing);
+    this.orbs = [];
+    for (let i = 0; i < 3; i++) {
+      const o = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), i === 0 ? goldMat : boltMat);
+      pivot.add(o);
+      this.orbs.push(o);
+    }
+    hand(this.glove, 0.02, -0.03, 0.08, g, [0.45, -0.45, 1]);
+  }
+  _fireOdin(count, dmg, range, spread = 0.45, arcLift = 0.34) {
+    const ctx = this.ctx, P = ctx.player, m = ctx.mjolnir;
+    if (!m || !m.fireOdinMissiles) return;
+    const muzzle = P.eye.clone().addScaledVector(P.forward, 1.0).addScaledVector(P.right, 0.26).addScaledVector(_up, -0.1);
+    m.fireOdinMissiles(muzzle, P.forward, count, { damage: dmg, range, spread, arcLift });
+    if (ctx.spellfx && ctx.spellfx.bolt) {
+      const tip = muzzle.clone().addScaledVector(P.forward, 3.2);
+      ctx.spellfx.bolt(muzzle, tip, 0.08, 0.12, 0.18, 2);
+    }
+  }
+  update(dt, st) {
+    const ctx = this.ctx, P = ctx.player, ult = ultOnCheck(ctx);
+    const wcfg = MJOLNIR_CFG.weapon;
+    this.cd = Math.max(0, this.cd - dt);
+    this.barrageCd = Math.max(0, this.barrageCd - dt);
+    this.auraT += dt;
+    // Hide held hammer briefly while physically thrown via Throw (H)
+    if (this.hammerPivot) this.hammerPivot.visible = !(ctx.mjolnir && ctx.mjolnir.thrown);
+    if (this.runeRing) {
+      this.runeRing.rotation.z = this.auraT * 3.2;
+      const pulse = 0.94 + Math.sin(this.auraT * 9.0) * 0.1;
+      this.runeRing.scale.setScalar(pulse);
+    }
+    if (this.orbs) {
+      this.orbs.forEach((o, i) => {
+        const a = this.auraT * 5.2 + (i * TAU) / 3;
+        o.position.set(Math.cos(a) * 0.27, 0.03 + Math.sin(a * 1.7) * 0.12, -0.58 + Math.sin(a) * 0.2);
+      });
+    }
+
+    // Secondary (Alt-Fire): Odin-Force 10-Missile Homing Lightning Barrage (16 in Domain!)
+    if (st.aim && !st.blockFire && this.barrageCd <= 0) {
+      this.barrageCd = ult ? 0.72 : wcfg.barrageCd;
+      const cnt = ult ? 16 : wcfg.barrageCount;
+      this._fireOdin(cnt, wcfg.barrageDamage, wcfg.barrageRange * WEAPON_BOOST.rangeMult * 0.7, 0.85, 0.56);
+      audio.mjolnirBolt ? audio.mjolnirBolt(P.eye) : audio.thunder(P.eye);
+      ctx.effects.shakeAmt += 0.34; ctx.input.haptic('crit'); P.kickFov(3.5);
+      this.recoilRot.kick(-11, 0, 2); this.recoil.kick(0, 0.14, 0.6);
+      if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('ODIN BARRAGE!', 'combo');
+    }
+
+    // Primary: Thunder Hammer cleave + 3 homing Odin-Force lightning missiles (6 in Domain!)
+    if (this.swingT > 0) {
+      this.swingT -= dt;
+      const t = clamp(1 - this.swingT / this.swingDur, 0, 1);
+      this.root.rotation.z += 1.3 - 2.6 * t;
+      this.root.rotation.x += 0.5 - 1.2 * t;
+      this.root.position.x += 0.2 - 0.45 * t;
+      if (!this.hitDone && t > 0.24) {
+        this.hitDone = true;
+        const reach = wcfg.meleeRange * (ult ? 1.45 : 1.0);
+        const hits = ctx.enemies.inArc(P.eye, P.forward, reach, Math.cos(1.15));
+        for (const h of hits) {
+          const e = h.enemy;
+          const d = e.center.clone().sub(P.center).normalize();
+          e.body.vel.addScaledVector(d, 13); e.body.vel.y = Math.max(e.body.vel.y, 4.5);
+          ctx.enemies.damage(e, scaleAbilityDamage(wcfg.meleeDamage, e, 1), { point: e.center.clone(), dir: d, part: 'torso', source: 'mjolnir_hammer', crit: ult });
+          ctx.enemies.shock(e, 0.35);
+        }
+        this._fireOdin(ult ? 6 : wcfg.missileCount, wcfg.missileDamage, wcfg.missileRange, 0.44, 0.30);
+        if (hits.length) {
+          audio.mjolnirSlam ? audio.mjolnirSlam(P.eye) : audio.thunder(P.eye);
+          ctx.effects.shakeAmt += 0.22; ctx.input.haptic('crit');
+        } else {
+          audio.mjolnirThrow ? audio.mjolnirThrow() : audio.katanaSwing();
+        }
+      }
+    } else if ((st.firePressed || st.fire) && !st.blockFire && this.cd <= 0 && !(ctx.mjolnir && ctx.mjolnir.thrown)) {
+      this.swingT = this.swingDur; this.hitDone = false; this.cd = ult ? 0.24 : wcfg.meleeCd;
+      audio.katanaSwing(); this.recoil.kick(0, 0.08, 1.1);
+    }
+  }
+  stopCast() {}
+}

@@ -95,6 +95,7 @@ export class MjolnirAbilities {
     this._beltAura = null;
     this._buildBar();
     this._buildRainPool(MJOLNIR_CFG.storm.rainCount.high);
+    this._buildOdinPool(MJOLNIR_CFG.weapon.maxPool);
   }
 
   get dmgMult() { return this.beltT > 0 ? MJOLNIR_CFG.belt.damageMult : 1.0; }
@@ -178,6 +179,87 @@ export class MjolnirAbilities {
     this._rainMax = maxCount;
   }
 
+  _buildOdinPool(maxCount) {
+    // 2 GPU draw calls total for homing Odin-Force lightning-missiles (core lance + crackling aura trail)
+    const coreGeo = new THREE.ConeGeometry(0.11, 1.35, 6);
+    const trailGeo = new THREE.CylinderGeometry(0.055, 0.22, 1.0, 6, 1, true);
+    trailGeo.translate(0, -0.5, 0);
+    const coreMat = makeInkMaterial({ ink: INK.BOLT, fill: true });
+    const trailMat = makeInkMaterial({ ink: INK.GOLD, fill: true, side: THREE.DoubleSide });
+    this._odinCore = new THREE.InstancedMesh(coreGeo, coreMat, maxCount);
+    this._odinTrail = new THREE.InstancedMesh(trailGeo, trailMat, maxCount);
+    for (const m of [this._odinCore, this._odinTrail]) {
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.visible = false;
+      m.count = 0;
+      m.userData.noShadow = true;
+      this.ctx.scene.add(m);
+    }
+    this._odinPool = Array.from({ length: maxCount }, () => ({
+      active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+      target: null, life: 0, dmg: 75, range: 85, arcT: 0, blastR: 5.6, chainN: 2,
+    }));
+    this._odinDummy = new THREE.Object3D();
+    this._odinQuat = new THREE.Quaternion();
+  }
+
+  fireOdinMissiles(origin, forward, count = 3, opts = {}) {
+    if (!this._odinPool) return 0;
+    const wcfg = MJOLNIR_CFG.weapon, ctx = this.ctx;
+    const dmg = opts.damage ?? wcfg.missileDamage;
+    const range = opts.range ?? wcfg.missileRange;
+    const speed = opts.speed ?? wcfg.missileSpeed;
+    const spread = opts.spread ?? 0.42;
+    const blastR = opts.blastRadius ?? wcfg.blastRadius;
+    const chainN = opts.chainCount ?? wcfg.chainCount;
+    const live = (ctx.enemies && ctx.enemies.enemies)
+      ? ctx.enemies.enemies.filter((e) => e.alive && e.center.distanceTo(origin) <= range)
+      : [];
+    // Sort closest to aim ray so homing spreads evenly across visible threats
+    const fwd = forward.clone().normalize();
+    live.sort((a, b) => {
+      const da = a.center.clone().sub(origin).normalize().dot(fwd);
+      const db = b.center.clone().sub(origin).normalize().dot(fwd);
+      return db - da;
+    });
+    const right = new THREE.Vector3().crossVectors(fwd, _up);
+    if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+
+    let fired = 0;
+    for (let c = 0; c < count; c++) {
+      const slot = this._odinPool.find((s) => !s.active);
+      if (!slot) break;
+      const fan = count > 1 ? (c / (count - 1) - 0.5) * 2 : 0;
+      const lift = (opts.arcLift ?? 0.34) + (c % 2) * 0.16;
+      const dir = fwd.clone()
+        .addScaledVector(right, fan * spread + rand(-0.08, 0.08))
+        .addScaledVector(up, lift + rand(-0.06, 0.14))
+        .normalize();
+      slot.active = true;
+      slot.pos.copy(origin).addScaledVector(fwd, 0.65).addScaledVector(right, fan * 0.32);
+      slot.vel.copy(dir).multiplyScalar(speed * rand(0.88, 1.1));
+      slot.target = live.length ? live[c % live.length] : null;
+      slot.life = opts.life ?? (range / speed + 1.0);
+      slot.dmg = dmg;
+      slot.range = range;
+      slot.blastR = blastR;
+      slot.chainN = chainN;
+      slot.arcT = rand(0.02, 0.08);
+      fired++;
+    }
+    if (fired && ctx.realVfx) {
+      ctx.realVfx.sparkBurst(origin, fwd, Math.min(18, 5 + fired * 2), [1.3, 2.7, 4.0], 14);
+      ctx.realVfx.flash(origin, 1.1, 0.08, [1.4, 2.7, 4.0]);
+    }
+    if (fired && ctx.effects && ctx.effects.flashLight) {
+      ctx.effects.flashLight(origin, [0.45, 0.88, 1.0], 10, 4.2, 0.14);
+    }
+    return fired;
+  }
+
   reset() {
     for (const k of Object.keys(this.cd)) this.cd[k] = 0;
     this.beltT = 0; this.stormT = 0; this.stormFlash = 0; this.stormStrikeT = 0;
@@ -185,6 +267,9 @@ export class MjolnirAbilities {
     if (this.thrown) { this.ctx.scene.remove(this.thrown.mesh); this.thrown = null; }
     for (const ch of this.chariots) this.ctx.scene.remove(ch.group);
     this.chariots.length = 0;
+    if (this._odinPool) for (const s of this._odinPool) s.active = false;
+    if (this._odinCore) { this._odinCore.count = 0; this._odinCore.visible = false; }
+    if (this._odinTrail) { this._odinTrail.count = 0; this._odinTrail.visible = false; }
     if (this._rain) this._rain.visible = false;
     if (this.ctx.renderer && this.ctx.renderer.setStorm) this.ctx.renderer.setStorm(0, 0);
     this.syncBar();
@@ -255,6 +340,7 @@ export class MjolnirAbilities {
     };
     if (ctx.effects.flashLight) ctx.effects.flashLight(start, cfg.color, 9, 4.2, 0.14);
     if (ctx.realVfx) ctx.realVfx.sparkBurst(start, P.forward, 8, [1.2, 2.5, 3.6], 11);
+    this.fireOdinMissiles(start, P.forward, 2, { damage: 55, range: cfg.range * 2.2, spread: 0.36 });
     return true;
   }
 
@@ -348,6 +434,7 @@ export class MjolnirAbilities {
       }
       this._dmgEnemy(e, cfg.damage, dir, 'slam', { crit: d < cfg.radius * 0.5 });
     }
+    this.fireOdinMissiles(p.clone().add(_v.set(0, 1.4, 0)), P.forward, 6, { damage: 65, range: 70, spread: 0.9, arcLift: 0.65 });
     if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('GROUND SLAM!', 'combo');
     return true;
   }
@@ -611,6 +698,143 @@ export class MjolnirAbilities {
         this._dmgEnemy(tgt, cfg.strikeDamage, _up.clone().negate(), 'storm', { crit: true });
         ctx.enemies.shock(tgt, 0.35);
       }
+      this.fireOdinMissiles(sky.clone().setY(Math.max(12, P.eye.y + 16)), new THREE.Vector3(0, -1, 0), 2, {
+        damage: 65, range: cfg.radius, arcLift: -0.25, spread: 0.65,
+      });
+    }
+  }
+
+  _updateOdinMissiles(dt) {
+    if (!this._odinPool || !this._odinCore || !this._odinTrail) return;
+    const ctx = this.ctx, fx = ctx.spellfx, rv = ctx.realVfx;
+    const pool = this._odinPool, wcfg = MJOLNIR_CFG.weapon;
+    let instN = 0;
+    const dummy = this._odinDummy, qDir = this._odinQuat;
+    for (let i = 0; i < pool.length; i++) {
+      const m = pool[i];
+      if (!m.active) continue;
+      m.life -= dt;
+      if (m.life <= 0) { m.active = false; continue; }
+
+      // Acquire nearest live enemy if target died
+      if (!m.target || !m.target.alive) {
+        let best = null, bd = m.range * 0.85;
+        if (ctx.enemies && ctx.enemies.enemies) {
+          for (const e of ctx.enemies.enemies) {
+            if (!e.alive) continue;
+            const d = e.center.distanceTo(m.pos);
+            if (d < bd) { bd = d; best = e; }
+          }
+        }
+        m.target = best;
+      }
+
+      // Smooth homing steering + electric sine weave
+      const spd = Math.max(24, m.vel.length());
+      if (m.target && m.target.alive) {
+        _v.subVectors(m.target.center, m.pos);
+        const d = _v.length();
+        if (d > 0.01) {
+          _v.divideScalar(d);
+          const turn = Math.min(1, dt * 8.5);
+          m.vel.normalize().lerp(_v, turn).normalize().multiplyScalar(Math.min(72, spd + dt * 18));
+        }
+      }
+
+      const step = m.vel.length() * dt;
+      _v2.copy(m.vel).normalize();
+      m.pos.addScaledVector(m.vel, dt);
+
+      // Periodic crackling micro-bolt trailing the missile
+      m.arcT -= dt;
+      if (m.arcT <= 0 && fx && fx.bolt) {
+        m.arcT = 0.08;
+        _v3.copy(m.pos).addScaledVector(_v2, -2.2);
+        fx.bolt(_v3, m.pos.clone(), 0.05, 0.08, 0.14, 1);
+      }
+
+      // Hit check: enemy proximity or ground/wall impact
+      let hit = false, hitPt = m.pos, hitE = null;
+      if (ctx.enemies && ctx.enemies.enemies) {
+        for (const e of ctx.enemies.enemies) {
+          if (!e.alive) continue;
+          if (e.center.distanceTo(m.pos) <= wcfg.hitRadius + 0.35 * (e.T.scale || 1)) {
+            hit = true; hitPt = e.center.clone(); hitE = e; break;
+          }
+        }
+      }
+      if (!hit && ctx.world) {
+        const hw = ctx.world.raycast(m.pos, _v2, Math.max(0.5, step * 0.65), SEE_THROUGH);
+        if (hw) { hit = true; hitPt = hw.point.clone(); }
+        else if (m.pos.y < -1) { hit = true; hitPt = m.pos.clone().setY(0.15); }
+      }
+
+      if (hit) {
+        m.active = false;
+        if (fx) {
+          fx.ring(hitPt.clone().setY(Math.max(0.15, hitPt.y - 0.3)), m.blastR * 0.9, 0.28);
+          if (hitE) fx.bolt(hitPt.clone().add(_v.set(rand(-1.4, 1.4), 6.5, rand(-1.4, 1.4))), hitPt, 0.11, 0.1, 0.24, 2);
+        }
+        if (rv) {
+          rv.flash(hitPt, 1.55, 0.1, [1.4, 2.7, 4.0]);
+          rv.sparkBurst(hitPt, null, 10, [1.4, 2.7, 4.0], 14);
+        }
+        if (ctx.effects && ctx.effects.flashLight) ctx.effects.flashLight(hitPt, [0.45, 0.88, 1.0], 12, 4.6, 0.16);
+        audio.mjolnirBolt(hitPt);
+
+        // Blast AoE + chain lightning arcs
+        const hitList = [];
+        if (ctx.enemies && ctx.enemies.enemies) {
+          for (const e of ctx.enemies.enemies) {
+            if (!e.alive) continue;
+            if (e === hitE || e.center.distanceTo(hitPt) <= m.blastR) {
+              hitList.push(e);
+              this._dmgEnemy(e, m.dmg, _v2, 'odin_missile', { crit: e === hitE });
+              ctx.enemies.shock(e, 0.3);
+            }
+          }
+          // Chain bolts off primary target to nearby foes
+          let cur = hitE;
+          for (let ch = 0; cur && ch < m.chainN; ch++) {
+            let nx = null, nd = wcfg.chainRadius;
+            for (const e of ctx.enemies.enemies) {
+              if (!e.alive || hitList.includes(e)) continue;
+              const d = e.center.distanceTo(cur.center);
+              if (d < nd) { nd = d; nx = e; }
+            }
+            if (!nx) break;
+            hitList.push(nx);
+            if (fx) fx.bolt(cur.center.clone(), nx.center.clone(), 0.08, 0.08, 0.24, 2);
+            this._dmgEnemy(nx, Math.round(m.dmg * 0.72), nx.center.clone().sub(cur.center).normalize(), 'odin_missile');
+            ctx.enemies.shock(nx, 0.25);
+            cur = nx;
+          }
+        }
+        continue;
+      }
+
+      // Render instanced Odin lightning-missile lance + gold-electric tail
+      qDir.setFromUnitVectors(_up, _v2);
+      dummy.position.copy(m.pos);
+      dummy.quaternion.copy(qDir);
+      dummy.scale.setScalar(1.0);
+      dummy.updateMatrix();
+      this._odinCore.setMatrixAt(instN, dummy.matrix);
+
+      dummy.position.copy(m.pos).addScaledVector(_v2, -0.45);
+      dummy.scale.set(0.72, 2.2 + Math.sin(m.life * 40 + i) * 0.45, 0.72);
+      dummy.updateMatrix();
+      this._odinTrail.setMatrixAt(instN, dummy.matrix);
+      instN++;
+    }
+    this._odinCore.count = instN;
+    this._odinTrail.count = instN;
+    const vis = instN > 0;
+    this._odinCore.visible = vis;
+    this._odinTrail.visible = vis;
+    if (vis) {
+      this._odinCore.instanceMatrix.needsUpdate = true;
+      this._odinTrail.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -658,6 +882,7 @@ export class MjolnirAbilities {
 
     this._updateThrown(dt);
     this._updateChariots(dt);
+    this._updateOdinMissiles(dt);
     this._updateStorm(dt);
 
     this._uiT -= dt;

@@ -817,7 +817,7 @@ export class Longsword extends ViewModel {
     const isHeavy = this.combo === 3;
     const inUlt = ultOn(ctx);
     const dmg = Math.round(this.damage * (isHeavy ? 1.35 : 1) * (this.ignitedT > 0 ? 1.25 : 1) * (inUlt ? 1.6 : 1));
-    const hits = ctx.enemies.inArc(P.eye, P.forward, isHeavy ? 3.5 : 3.0, Math.cos(isHeavy ? 1.05 : 0.95));
+    const hits = ctx.enemies.inArc(P.eye, P.forward, isHeavy ? 6.0 : 5.2, Math.cos(isHeavy ? 1.05 : 0.95));
     _v2.copy(P.forward); _v.set(-P.forward.z, 0, P.forward.x).multiplyScalar(s * 0.7); _v2.add(_v).y -= 0.35; _v2.normalize();
     let any = false, heal = 0;
     for (const h of hits) {
