@@ -1,6 +1,6 @@
 // Offline-capable Service Worker for Kingdom of Dawn PWA.
 // Network-first for HTML/JS/CSS so updates ship right away; cache-first for heavy assets/vendor.
-const CACHE_NAME = 'kod-v15-m3';
+const CACHE_NAME = 'kod-v15-r1';
 const SHELL = [
   './',
   './index.html',

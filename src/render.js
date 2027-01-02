@@ -64,6 +64,63 @@ const PAL_GLOW = [
 ];
 // the sun: low in the north-east so it lights the castle side-on and sits in view at the start
 export const LIGHT_WORLD = new THREE.Vector3(0.42, 0.4, -0.85).normalize();    // a late-afternoon sun (high enough for short shadows)
+export const TOD_ORDER = ['dawn', 'noon', 'dusk', 'stormy_night'];
+export const TIME_PRESETS = {
+  dawn: {
+    label: 'Dawn breaks',
+    sunDir: [0.62, 0.30, -0.73], sunCol: [1.46, 0.94, 0.58],
+    skyTop: [0.22, 0.36, 0.68], skyHor: [0.96, 0.70, 0.50],
+    hdriMix: 0.68, cloudCov: 0.38, fogDens: 0.0036, ambient: 0.84,
+    exposure: 1.0, bloom: 0.30, shafts: 0.44, stormAmt: 0.0,
+    sat: 1.14, gradeCool: [0.92, 0.95, 1.08], gradeWarm: [1.10, 1.01, 0.89],
+  },
+  noon: {
+    label: 'High noon',
+    sunDir: [0.30, 0.86, -0.41], sunCol: [1.54, 1.46, 1.32],
+    skyTop: [0.16, 0.46, 0.92], skyHor: [0.76, 0.88, 0.98],
+    hdriMix: 0.16, cloudCov: 0.42, fogDens: 0.0020, ambient: 0.98,
+    exposure: 0.95, bloom: 0.24, shafts: 0.26, stormAmt: 0.0,
+    sat: 1.08, gradeCool: [0.97, 0.99, 1.02], gradeWarm: [1.04, 1.02, 0.98],
+  },
+  dusk: {
+    label: 'Dusk settles',
+    sunDir: [-0.66, 0.24, -0.71], sunCol: [1.60, 0.74, 0.38],
+    skyTop: [0.14, 0.19, 0.44], skyHor: [1.02, 0.54, 0.30],
+    hdriMix: 0.86, cloudCov: 0.50, fogDens: 0.0038, ambient: 0.76,
+    exposure: 1.04, bloom: 0.36, shafts: 0.50, stormAmt: 0.0,
+    sat: 1.18, gradeCool: [0.89, 0.91, 1.10], gradeWarm: [1.15, 0.97, 0.82],
+  },
+  stormy_night: {
+    label: 'Stormy night',
+    sunDir: [-0.34, 0.58, -0.74], sunCol: [0.72, 0.88, 1.28],
+    skyTop: [0.032, 0.056, 0.145], skyHor: [0.15, 0.21, 0.35],
+    hdriMix: 0.04, cloudCov: 0.72, fogDens: 0.0048, ambient: 0.76,
+    exposure: 1.15, bloom: 0.32, shafts: 0.14, stormAmt: 0.46,
+    sat: 0.92, gradeCool: [0.85, 0.94, 1.14], gradeWarm: [1.0, 1.04, 1.12],
+  },
+};
+export function detectGraphicsPreset(renderer) {
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator : {};
+    const mem = Number(nav.deviceMemory || 0);
+    const cores = Number(nav.hardwareConcurrency || 0);
+    const isMobile = typeof window !== 'undefined' && (window.innerWidth <= 960 || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
+    let gpu = '';
+    if (renderer && renderer.getContext) {
+      const gl = renderer.getContext();
+      const dbg = gl && gl.getExtension && gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '').toLowerCase();
+    }
+    if (/swiftshader|llvmpipe|software|adreno\s*5|adreno\s*61|mali-g5|mali-g3|mali-t|powervr/.test(gpu)) return 'low';
+    if (isMobile) {
+      if ((mem && mem <= 4) || (cores && cores <= 4)) return 'low';
+      if (mem >= 8 && cores >= 8 && /apple|adreno\s*[78]|immortalis|mali-g7/.test(gpu)) return 'high';
+      return 'balanced';
+    }
+    if ((mem && mem <= 4) || (cores && cores <= 4)) return 'balanced';
+    return 'high';
+  } catch { return 'balanced'; }
+}
 export const shared = { uLightDir: { value: new THREE.Vector3(0, 1, 0) }, uTime: { value: 0 },
   // Void Slash chasms (up to three): a strip from uCutO out along uCutF, half width uCutW across uCutN.
   // Everything inside is erased (and has no collision, see World.holes); everything near it melts
@@ -417,6 +474,8 @@ float vnoise(vec2 p) {
   float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+float fbm2(vec2 p) { return 0.65 * vnoise(p) + 0.35 * vnoise(p * 2.04 + 13.7); }
+float fbm3(vec2 p) { float s = 0.0, a = 0.55; for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.48; } return s * 1.063; }
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }`;
 
 // ---------------- composite: the lit, outlined, hazy frame (HDR) ----------------
@@ -445,6 +504,10 @@ uniform vec3 uSkyHor;
 uniform sampler2D tHdri;
 uniform float uHdriOn;
 uniform float uHdriYaw;
+uniform float uHdriMix;
+uniform float uCloudCov;
+uniform float uFogDens;
+uniform float uAmbient;
 uniform float uShadowMode;
 uniform float uDom; uniform vec3 uDomC; uniform float uDomR; uniform float uDomFlash; uniform float uDomT; uniform float uDomTheme; uniform float uAoOn;
 uniform float uStorm; uniform float uStormFlash;
@@ -560,44 +623,63 @@ vec3 sampleHdri(vec3 dir) {
   return clamp(c, vec3(0.0), vec3(5.5));
 }
 vec3 skyBase(vec3 dir) {
-  if (uHdriOn > 0.5) {
-    vec3 hd = sampleHdri(vec3(dir.x, max(dir.y, -0.02), dir.z));
-    float sd = max(dot(dir, uSun), 0.0);
-    hd += uSunCol * (pow(sd, 14.0) * 0.06 + pow(sd, 72.0) * 0.14);
-    return hd;
-  }
   float y = dir.y;
-  vec3 c = mix(uSkyHor, uSkyTop, pow(clamp(y, 0.0, 1.0), 0.6));
-  c = mix(c, uSkyHor * vec3(0.92, 0.95, 1.0), smoothstep(0.0, -0.25, y));
-  float sd = max(dot(dir, uSun), 0.0);
-  c += uSunCol * (pow(sd, 6.0) * 0.22 + pow(sd, 48.0) * 0.35);           // the warm glow round the sun
-  c += vec3(1.0, 0.75, 0.5) * pow(1.0 - abs(y), 10.0) * 0.08;              // a warm band on the horizon
-  return c;
+  vec3 proc = mix(uSkyHor, uSkyTop, pow(max(clamp(y, 0.0, 1.0), 1e-4), 0.58));
+  proc = mix(proc, uSkyHor * vec3(0.90, 0.94, 1.0), smoothstep(0.0, -0.25, y));
+  float sd = max(dot(dir, uSun), 1e-4);
+  proc += uSunCol * (pow(sd, 6.0) * 0.22 + pow(sd, 44.0) * 0.34);
+  proc += uSkyHor * pow(max(1.0 - abs(y), 1e-4), 9.0) * 0.09;
+  if (uHdriOn > 0.5 && uHdriMix > 0.01) {
+    vec3 hd = sampleHdri(vec3(dir.x, max(dir.y, -0.02), dir.z));
+    hd += uSunCol * (pow(sd, 14.0) * 0.06 + pow(sd, 72.0) * 0.14);
+    return mix(proc, hd, clamp(uHdriMix, 0.0, 1.0));
+  }
+  return proc;
 }
-// sky with a sun disc and real HDRI panorama (procedural fallback if HDRI is unavailable); a = sun ray mask
+// sky with drifting layered clouds (2-4 octaves), twinkling night stars, sun/moon disc and god-ray mask
 vec4 sky(vec3 dir) {
   vec3 c = skyBase(dir);
   float sd = dot(dir, uSun);
-  float disc = smoothstep(0.99935, 0.99965, sd);
-  c = mix(c, vec3(3.2, 2.8, 2.2), disc);
-  if (uHdriOn > 0.5) {
-    float lum = dot(c, vec3(0.299, 0.587, 0.114));
-    float through = smoothstep(0.25, 1.25, lum);
-    float rays = pow(max(sd, 0.0), 10.0) * through + disc * 2.0;
-    return vec4(c, rays);
+  float sdP = max(sd, 1e-4);
+  float isNight = smoothstep(0.25, 0.50, uStorm);
+  float disc = smoothstep(0.99920, 0.99962, sd);
+  vec3 discCol = mix(uSunCol * 2.4 + vec3(0.8, 0.7, 0.5), vec3(1.65, 1.85, 2.3), isNight);
+  c = mix(c, discCol, disc * (1.0 - isNight * 0.15));
+  if (isNight > 0.05 && dir.y > 0.06) {
+    vec2 sUv = dir.xz / (dir.y + 0.32) * 86.0;
+    vec2 sc = floor(sUv);
+    vec2 sf = fract(sUv);
+    float spawn = hash21(sc);
+    if (spawn > 0.962) {
+      vec2 pt = vec2(hash21(sc + 3.17), hash21(sc + 7.41)) * 0.58 + 0.21;
+      float dStar = length(sf - pt);
+      float dotS = smoothstep(0.14, 0.03, dStar);
+      float tw = 0.65 + 0.35 * sin(uTime * 2.1 + sc.x * 3.1 + sc.y * 1.7);
+      vec3 sCol = mix(vec3(0.84, 0.92, 1.18), vec3(1.08, 0.97, 0.86), hash21(sc + 11.3));
+      c += sCol * dotS * isNight * smoothstep(0.06, 0.28, dir.y) * tw * 1.25;
+    }
   }
   float through = 1.0;
-  if (dir.y > 0.0) {
-    vec2 p = dir.xz / (dir.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.005);
-    float n = fbm(p * 0.85) * 0.72 + fbm(p * 1.9 + vec2(3.1, -1.7)) * 0.28;
-    float cov = smoothstep(0.47, 0.66, n) * smoothstep(0.01, 0.24, dir.y) * 0.88;
-    float lit = smoothstep(-0.02, 0.08, n - fbm(p * 0.85 + uSun.xz * 0.09));
-    vec3 cc = mix(vec3(0.68, 0.68, 0.84), vec3(1.06, 0.98, 0.90), lit);
-    cc += uSunCol * pow(max(sd, 0.0), 10.0) * 0.52 * (1.0 - smoothstep(0.54, 0.72, n));
+  if (dir.y > 0.01 && uCloudCov > 0.02) {
+    vec2 p = dir.xz / (dir.y + 0.22) * 1.92 + vec2(uTime * 0.018, uTime * 0.008);
+    float n = (uAoOn > 0.5) ? fbm3(p * 0.85) : fbm2(p * 0.85);
+    float thresh = mix(0.56, 0.36, clamp(uCloudCov, 0.0, 1.0));
+    float cov = smoothstep(thresh, thresh + 0.16, n) * smoothstep(0.01, 0.16, dir.y) * mix(0.68, 0.94, uCloudCov);
+    float lit;
+    if (uAoOn > 0.5) {
+      lit = smoothstep(-0.04, 0.08, n - vnoise(p * 0.85 + uSun.xz * 0.11));
+    } else {
+      lit = smoothstep(thresh - 0.02, thresh + 0.18, n);
+    }
+    vec3 cDark = mix(uSkyTop * 0.44 + uSkyHor * 0.26, vec3(0.045, 0.065, 0.125), isNight);
+    vec3 cLit = mix(mix(uSkyHor, vec3(1.16, 1.08, 0.98), 0.62), vec3(0.32, 0.42, 0.60), isNight);
+    vec3 cc = mix(cDark, cLit, lit);
+    cc += uSunCol * pow(sdP, 7.0) * 0.58 * (1.0 - smoothstep(thresh + 0.05, thresh + 0.22, n));
+    if (isNight > 0.05) cc += vec3(0.45, 0.62, 0.95) * uStormFlash * cov * 0.85;
     c = mix(c, cc, cov);
-    through = 1.0 - cov * 0.85;
+    through = 1.0 - cov * 0.84;
   }
-  float rays = pow(max(sd, 0.0), 10.0) * through + disc * 2.0;
+  float rays = (pow(sdP, 9.0) * through + disc * 1.85) * (1.0 - isNight * 0.55);
   return vec4(c, rays);
 }
 // ---------------- the domain ----------------
@@ -695,8 +777,9 @@ void main() {
     vec4 sk = sky(dir);
     if (uDom > 0.0 && length(uCamPos - uDomC) < uDomR) sk = mix(sk, domainSky(dir), uDom);
     if (uStorm > 0.0) {
-      vec3 stormC = mix(vec3(0.06, 0.085, 0.14), vec3(0.14, 0.19, 0.28), smoothstep(-0.05, 0.45, dir.y));
-      sk.rgb = mix(sk.rgb, stormC, uStorm * 0.88) + vec3(0.45, 0.68, 1.0) * uStormFlash * 0.55;
+      float extraStorm = smoothstep(0.46, 0.92, uStorm);
+      vec3 stormC = mix(vec3(0.05, 0.075, 0.13), vec3(0.12, 0.17, 0.26), smoothstep(-0.05, 0.45, dir.y));
+      sk.rgb = mix(sk.rgb, stormC, extraStorm * 0.85) + vec3(0.45, 0.68, 1.0) * uStormFlash * 0.55;
     }
     sk.rgb += domainShell(dir, 1e6);
     gl_FragColor = sk; return;
@@ -822,11 +905,17 @@ void main() {
     float sh = ndl > -0.25 ? shadowAt(wp + wn * (0.06 + d * 0.0015)) : 0.0;
     float wrapL = clamp((ndl + 0.2) / 1.2, 0.0, 1.0);
     float direct = wrapL * wrapL * (3.0 - 2.0 * wrapL) * sh;
+    if (uAoOn > 0.5 && uCloudCov > 0.1) {
+      vec2 cProj = (wp.xz - uSun.xz * (wp.y / max(uSun.y, 0.22))) * 0.018 + vec2(uTime * 0.014, uTime * 0.006);
+      float cn = vnoise(cProj * 1.4) * 0.65 + vnoise(cProj * 3.1 + 7.3) * 0.35;
+      float cShd = mix(1.0, 0.60, smoothstep(0.46, 0.72, cn) * clamp(uCloudCov * 1.15, 0.0, 1.0));
+      direct *= cShd;
+    }
     lightK = direct;
     float ao = (isView || uAoOn < 0.5) ? 1.0 : ssao(wp, wn, d);
     vec3 alb = albedo ? lit : lit * 0.86;
     vec3 skyAmb = mix(uSkyHor * 0.50, uSkyTop * 1.02, wn.y * 0.5 + 0.5);
-    vec3 base = alb * (uSunCol * direct * 1.24 + skyAmb * 0.80 * ao);
+    vec3 base = alb * (uSunCol * direct * 1.24 + skyAmb * uAmbient * ao);
     base += alb * pointLights(wp, wn) * mix(1.0, ao, 0.5);
     // warm amber subsurface wrap-light on skin and textured characters near the shadow terminator
     if (id == 6 || albedo) {
@@ -943,8 +1032,8 @@ void main() {
   }
   // aerial perspective: distant things fade into the sky colour of their direction
   // aerial haze: starts gently a few metres out, thins with height, warm toward the sun and cool away
-  float fog = 1.0 - exp(-max(d - 28.0, 0.0) * 0.0028);
-  fog *= 1.0 - 0.58 * smoothstep(10.0, 90.0, wp.y);
+  float fog = 1.0 - exp(-max(d - 26.0, 0.0) * uFogDens);
+  fog *= 1.0 - 0.56 * smoothstep(10.0, 90.0, wp.y);
   vec3 fogC = skyBase(normalize(vec3(dir.x, max(dir.y, 0.02) * 0.35, dir.z)));
   float fSun = pow(max(dot(dir, uSun), 0.0), 3.0);
   fogC = mix(fogC * vec3(0.92, 0.96, 1.05), fogC * vec3(1.12, 0.98, 0.84), fSun * 0.35);
@@ -1043,6 +1132,11 @@ uniform float uShockT;
 uniform vec2 uShockUv;
 uniform vec3 uSunCol;
 uniform float uExposure;
+uniform float uBloomK;
+uniform float uShafts;
+uniform float uSat;
+uniform vec3 uGradeCool;
+uniform vec3 uGradeWarm;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 ghost(vec2 uv, vec2 c, float r, vec3 tint, float soft) {
   float d = length((uv - c) * vec2(uAspect, 1.0));
@@ -1061,11 +1155,11 @@ vec3 flare(vec2 uv, vec2 sun, float vis) {
   // a soft rainbow halo, a horizontal streak and a starburst round the sun itself
   float ring = exp(-pow((r - 0.24) / 0.018, 2.0));
   f += vec3(0.9, 0.5, 0.3) * ring * 0.07 + vec3(0.3, 0.5, 0.9) * exp(-pow((r - 0.255) / 0.012, 2.0)) * 0.06;
-  f += uSunCol * exp(-abs(dv.y) * 160.0) * exp(-abs(dv.x) * 2.4) * 0.35;
+  f += uSunCol * exp(-abs(dv.y) * 185.0) * exp(-abs(dv.x) * 2.8) * 0.24;
   float a = atan(dv.y, dv.x);
   float star = pow(abs(sin(a * 6.0 + 0.4)), 28.0) + pow(abs(sin(a * 4.0 + 1.3)), 40.0) * 0.6;
-  f += uSunCol * star * exp(-r * 7.0) * 0.5;
-  f += uSunCol * exp(-r * 9.0) * 0.35;
+  f += uSunCol * star * exp(-r * 7.5) * 0.36;
+  f += uSunCol * exp(-r * 9.5) * 0.26;
   return f * vis;
 }
 void main() {
@@ -1088,16 +1182,16 @@ void main() {
   } else {
     col = texture2D(tColor, uv).rgb;
   }
-  col += texture2D(tBloom1, uv).rgb * 0.34 + texture2D(tBloom2, uv).rgb * 0.42;
-  col += texture2D(tRays, uv).rgb * vec3(1.0, 0.84, 0.56) * 0.34;
+  col += (texture2D(tBloom1, uv).rgb * 0.9 + texture2D(tBloom2, uv).rgb * 1.15) * uBloomK;
+  col += texture2D(tRays, uv).rgb * uSunCol * uShafts;
   float vis = texture2D(tVis, vec2(0.5)).r * uSunOn;
-  if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.38;
-  // filmic tone curve (ACES, soft shoulder, no hard clip), then subtle warm/cool filmic grade
+  if (uSunOn > 0.0) col += flare(vUv, uSunUv, vis) * 0.30;
+  // filmic tone curve (ACES, soft shoulder, no hard clip), then dynamic time-of-day grade
   col *= uExposure;
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(vec3(lum), col, 1.14);
-  col *= mix(vec3(0.92, 0.96, 1.05), vec3(1.07, 1.00, 0.91), smoothstep(0.18, 0.84, lum));
+  col = mix(vec3(lum), col, uSat);
+  col *= mix(uGradeCool, uGradeWarm, smoothstep(0.18, 0.84, lum));
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
   col *= 1.0 - 0.28 * smoothstep(0.45, 1.15, vr);
   // hurt: red at the edges; low health pulses
@@ -1166,9 +1260,10 @@ export class InkRenderer {
       uTime: { value: 0 }, uNear: { value: this.camera.near }, uFar: { value: this.camera.far },
       uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uViewM: { value: new THREE.Matrix4() }, uProjM: { value: new THREE.Matrix4() },
       uPLp: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uPLc: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uPLn: { value: 0 }, uShadowMat: { value: this.shadowMatrix }, uShadowTexel: { value: new THREE.Vector2(1 / SM, 1 / SM) },
-      uCamPos: { value: new THREE.Vector3() }, uSun: { value: LIGHT_WORLD.clone() }, uSunCol: { value: V(1.18, 0.9, 0.62) },
-      uSkyTop: { value: V(0.16, 0.4, 0.88) }, uSkyHor: { value: V(0.86, 0.82, 0.74) },
+      uCamPos: { value: new THREE.Vector3() }, uSun: { value: LIGHT_WORLD.clone() }, uSunCol: { value: V(1.46, 0.94, 0.58) },
+      uSkyTop: { value: V(0.22, 0.36, 0.68) }, uSkyHor: { value: V(0.96, 0.70, 0.50) },
       tHdri: { value: hdriFallback }, uHdriOn: { value: 0 }, uHdriYaw: { value: initHdriYaw }, uShadowMode: { value: 1 },
+      uHdriMix: { value: 0.68 }, uCloudCov: { value: 0.38 }, uFogDens: { value: 0.0036 }, uAmbient: { value: 0.84 },
       uLit: { value: PAL_LIT }, uShd: { value: PAL_SHD }, uGlow: { value: PAL_GLOW },
       uDom: { value: 0 }, uDomC: { value: new THREE.Vector3() }, uDomR: { value: 0 }, uDomFlash: { value: 0 }, uDomT: { value: 0 }, uDomTheme: { value: 0 }, uAoOn: { value: 1 },
       uStorm: { value: 0 }, uStormFlash: { value: 0 },
@@ -1183,8 +1278,17 @@ export class InkRenderer {
       uSunUv: { value: new THREE.Vector2() }, uSunOn: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 },
       uHurt: { value: 0 }, uFlash: { value: 0 }, uSlow: { value: 0 }, uLowHp: { value: 0 }, uCine: { value: 0.6 },
       uShock: { value: 0 }, uShockT: { value: 0 }, uShockUv: { value: new THREE.Vector2(0.5, 0.5) }, uSunCol: this.comp.m.uniforms.uSunCol,
-      uExposure: { value: 0.96 },
+      uExposure: { value: 1.0 }, uBloomK: { value: 0.30 }, uShafts: { value: 0.44 },
+      uSat: { value: 1.14 }, uGradeCool: { value: V(0.92, 0.95, 1.08) }, uGradeWarm: { value: V(1.10, 1.01, 0.89) },
     });
+    this.sunDir = new THREE.Vector3(...TIME_PRESETS.dawn.sunDir).normalize();
+    this._todName = 'dawn';
+    this._todCur = structuredClone(TIME_PRESETS.dawn);
+    this._todTgt = TIME_PRESETS.dawn;
+    this._todDirtyAt = 0;
+    this._mjStorm = 0; this._mjStormFlash = 0;
+    this._nightFlash = 0; this._nightNextT = 3.5;
+    this.autoQuality = false; this._dropT = 0;
     this._shock = 0; this._shockT = 0; this._shockUv = new THREE.Vector2(0.5, 0.5); this.realVfx = null;
     const cu = this.comp.m.uniforms; cu.tShadowD.value = this._ddt; cu.uShadowMatD.value = this.shadowMatrixD; cu.uShadowTexelD.value = new THREE.Vector2(1 / this._DM, 1 / this._DM);
     this._clear = new THREE.Color(1, 0, 0);
@@ -1217,10 +1321,8 @@ export class InkRenderer {
     u.tHdri.value = tex;
     u.uHdriYaw.value = ((peakU - rawLightU) % 1 + 1) % 1;
     u.uHdriOn.value = 1;
-    u.uSunCol.value.set(1.26, 0.90, 0.58);
-    u.uSkyTop.value.set(0.30, 0.44, 0.74);
-    u.uSkyHor.value.set(0.94, 0.72, 0.52);
     this.hdriReady = true;
+    this._applyTodUniforms();
   }
   _setDynShadowSize(dm) {
     if (this._DM === dm) return;
@@ -1235,7 +1337,6 @@ export class InkRenderer {
     this.comp.m.uniforms.uAoOn.value = p === 'low' ? 0 : 1;
     this.comp.m.uniforms.uShadowMode.value = p === 'low' ? 0 : (p === 'high' ? 2 : 1);
     this.fin.m.uniforms.uCine.value = p === 'high' ? 1.0 : 0.0;
-    this.fin.m.uniforms.uExposure.value = p === 'high' ? 0.98 : 0.95;
     this._setDynShadowSize(p === 'high' ? 1024 : 512);
     const dpr = window.devicePixelRatio || 1;
     if (p === 'low') { this.pixelRatio = Math.min(dpr, 0.85); this.qualityMin = 0.55; this.qualityMax = 0.78; this.quality = 0.72; }
@@ -1256,8 +1357,73 @@ export class InkRenderer {
   }
   // the domain: strength k (0..1), centre, radius, a flash that lights the dome, age, and theme (0=shrine, 1=void, 2=solar)
   setDomain(k, c, r, flash = 0, t = 0, theme = 0) { const u = this.comp.m.uniforms; u.uDom.value = k; if (c) u.uDomC.value.copy(c); u.uDomR.value = r; u.uDomFlash.value = flash; u.uDomT.value = t; u.uDomTheme.value = theme; }
-  // Great Storm (Mjölnir ultimate): dark slate clouds + lightning flash
-  setStorm(amt = 0, flash = 0) { const u = this.comp.m.uniforms; u.uStorm.value = amt; u.uStormFlash.value = flash; }
+  // Time-of-day cycling (dawn, noon, dusk, stormy_night) with smooth uniform lerping
+  setTimeOfDay(name = 'dawn', instant = false) {
+    const preset = TIME_PRESETS[name] || TIME_PRESETS.dawn;
+    this._todName = TIME_PRESETS[name] ? name : 'dawn';
+    this._todTgt = preset;
+    if (instant) {
+      this._todCur = structuredClone(preset);
+      this.sunDir.set(...preset.sunDir).normalize();
+      this.staticDirty = true;
+      this._applyTodUniforms();
+    }
+  }
+  _applyTodUniforms() {
+    const c = this._todCur, u = this.comp.m.uniforms, f = this.fin.m.uniforms;
+    this.sunDir.set(c.sunDir[0], c.sunDir[1], c.sunDir[2]).normalize();
+    u.uSun.value.copy(this.sunDir);
+    u.uSunCol.value.set(c.sunCol[0], c.sunCol[1], c.sunCol[2]);
+    u.uSkyTop.value.set(c.skyTop[0], c.skyTop[1], c.skyTop[2]);
+    u.uSkyHor.value.set(c.skyHor[0], c.skyHor[1], c.skyHor[2]);
+    u.uHdriMix.value = c.hdriMix;
+    u.uCloudCov.value = c.cloudCov;
+    u.uFogDens.value = c.fogDens;
+    u.uAmbient.value = c.ambient;
+    u.uStorm.value = Math.max(this._mjStorm || 0, c.stormAmt || 0);
+    u.uStormFlash.value = Math.max(this._mjStormFlash || 0, this._nightFlash || 0);
+    f.uExposure.value = c.exposure;
+    f.uBloomK.value = c.bloom;
+    f.uShafts.value = c.shafts;
+    f.uSat.value = c.sat;
+    f.uGradeCool.value.set(c.gradeCool[0], c.gradeCool[1], c.gradeCool[2]);
+    f.uGradeWarm.value.set(c.gradeWarm[0], c.gradeWarm[1], c.gradeWarm[2]);
+  }
+  _stepTimeOfDay(dt) {
+    const c = this._todCur, t = this._todTgt;
+    const k = Math.min(1, dt * 0.55);
+    const lNum = (key) => { c[key] += (t[key] - c[key]) * k; return Math.abs(t[key] - c[key]); };
+    const lArr = (key) => {
+      let mx = 0;
+      for (let i = 0; i < 3; i++) { c[key][i] += (t[key][i] - c[key][i]) * k; mx = Math.max(mx, Math.abs(t[key][i] - c[key][i])); }
+      return mx;
+    };
+    const sunDiff = lArr('sunDir');
+    lArr('sunCol'); lArr('skyTop'); lArr('skyHor'); lArr('gradeCool'); lArr('gradeWarm');
+    lNum('hdriMix'); lNum('cloudCov'); lNum('fogDens'); lNum('ambient');
+    lNum('exposure'); lNum('bloom'); lNum('shafts'); lNum('stormAmt'); lNum('sat');
+    if (sunDiff > 0.015 && performance.now() - this._todDirtyAt > 420) {
+      this._todDirtyAt = performance.now();
+      this.staticDirty = true;
+    }
+    // Ambient lightning flashes during stormy night
+    if (this._todCur.stormAmt > 0.30) {
+      this._nightFlash = Math.max(0, this._nightFlash - dt * 2.8);
+      this._nightNextT -= dt;
+      if (this._nightNextT <= 0) {
+        this._nightFlash = 0.38 + Math.random() * 0.32;
+        this._nightNextT = 3.2 + Math.random() * 4.8;
+      }
+    } else this._nightFlash = Math.max(0, this._nightFlash - dt * 3.0);
+    this._applyTodUniforms();
+  }
+  // Great Storm (Mjölnir ultimate): combines cleanly with stormy_night ambience
+  setStorm(amt = 0, flash = 0) {
+    this._mjStorm = amt; this._mjStormFlash = flash;
+    const u = this.comp.m.uniforms;
+    u.uStorm.value = Math.max(amt, this._todCur ? this._todCur.stormAmt : 0);
+    u.uStormFlash.value = Math.max(flash, this._nightFlash || 0);
+  }
   // build the shaders an object will need (G-buffer and shadow) without drawing it, in the background
   // where the browser allows, so the first time one appears (the first foot soldier) does not stall
   async warm(obj) {
@@ -1300,6 +1466,13 @@ export class InkRenderer {
     if (this._ema > 1 / 48) { this._slowT += dt; this._fastT = 0; } else if (this._ema < 1 / 57) { this._fastT += dt; this._slowT = 0; } else { this._slowT = 0; this._fastT = 0; }
     if (this._slowT > 1.2 && this.quality > this.qualityMin) { this.quality = Math.max(this.qualityMin, +(this.quality - 0.1).toFixed(2)); this._slowT = 0; this.resize(); }
     else if (this._fastT > 5.0 && this.quality < this.qualityMax) { this.quality = Math.min(this.qualityMax, +(this.quality + 0.1).toFixed(2)); this._fastT = 0; this.resize(); }
+    if (this.autoQuality && this.fps < 26 && this.qualityPreset !== 'low') {
+      this._dropT = (this._dropT || 0) + dt;
+      if (this._dropT > 3.5) {
+        this._dropT = 0;
+        this.setQualityPreset(this.qualityPreset === 'high' ? 'balanced' : 'low');
+      }
+    } else this._dropT = 0;
   }
   clearCut() { for (let i = 0; i < 3; i++) { shared.uCutW.value[i] = 0; shared.uCutMelt.value[i] = 0; } }
   _pass(p, target) { this.renderer.setRenderTarget(target); this.renderer.render(p.s, this.postCam); }
@@ -1325,18 +1498,19 @@ export class InkRenderer {
   render(time, fx = {}) {
     const dtR = Math.min(0.05, Math.max(0.001, time - (this._prevRenderT || time)));
     this._prevRenderT = time;
+    this._stepTimeOfDay(dtR);
     if (this._shock > 0.001) {
       this._shockT += dtR * 1.95;
       this._shock = Math.max(0, this._shock - dtR * 1.85);
       if (this._shockT >= 1.15) { this._shock = 0; this._shockT = 0; }
     }
     shared.uTime.value = time;
-    const cam = this.camera, r = this.renderer;
+    const cam = this.camera, r = this.renderer, S = this.sunDir || LIGHT_WORLD;
     // world matrices once a frame: the scene is drawn up to three times (cached shadow, dynamic shadow,
     // G-buffer) and three.js would otherwise walk the whole graph again for each
     this.scene.updateMatrixWorld(); if (!cam.parent) cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
     this.scene.matrixWorldAutoUpdate = false;
-    shared.uLightDir.value.copy(LIGHT_WORLD).transformDirection(cam.matrixWorldInverse);
+    shared.uLightDir.value.copy(S).transformDirection(cam.matrixWorldInverse);
     // 1. shadows. The level (flagged staticShadow) is drawn into a cached map only when it changed;
     //    everything else that casts goes into the small dynamic map round the camera every frame.
     //    The first-person rig and anything flagged noShadow (grass, far scenery, glows) never casts.
@@ -1350,7 +1524,7 @@ export class InkRenderer {
     const nowS = performance.now();
     if (this.staticDirty && nowS - (this._staticAt || 0) > 160) {
       this.staticDirty = false; this._staticAt = nowS;
-      const sc = this.shadowCam; sc.position.copy(LIGHT_WORLD).multiplyScalar(280); sc.up.set(0, 1, 0); sc.lookAt(0, 0, 0); sc.updateMatrixWorld(); sc.matrixWorldInverse.copy(sc.matrixWorld).invert();
+      const sc = this.shadowCam; sc.position.copy(S).multiplyScalar(280); sc.up.set(0, 1, 0); sc.lookAt(0, 0, 0); sc.updateMatrixWorld(); sc.matrixWorldInverse.copy(sc.matrixWorld).invert();
       this.shadowMatrix.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse);
       const mark = hidden.length; for (const o of this.scene.children) if (!o.userData.staticShadow) hide(o);
       r.setRenderTarget(this.rtShadow); r.clear(true, true, false); r.render(this.scene, sc);
@@ -1359,7 +1533,7 @@ export class InkRenderer {
     {
       const mark = hidden.length; for (const o of this.scene.children) if (o.userData.staticShadow) hide(o);
       // centre on the camera, snapped to whole shadow texels so the dynamic shadows do not shimmer
-      const dc = this.shadowCamD, t = this._dmTexel; dc.position.copy(LIGHT_WORLD).multiplyScalar(280); dc.up.set(0, 1, 0); dc.lookAt(0, 0, 0); dc.updateMatrixWorld();
+      const dc = this.shadowCamD, t = this._dmTexel; dc.position.copy(S).multiplyScalar(280); dc.up.set(0, 1, 0); dc.lookAt(0, 0, 0); dc.updateMatrixWorld();
       this._sp.copy(cam.position).applyMatrix4(dc.matrixWorldInverse.copy(dc.matrixWorld).invert()); this._sp.x = Math.round(this._sp.x / t) * t; this._sp.y = Math.round(this._sp.y / t) * t;
       dc.left = this._sp.x - 35; dc.right = this._sp.x + 35; dc.bottom = this._sp.y - 35; dc.top = this._sp.y + 35; dc.updateProjectionMatrix();
       this.shadowMatrixD.multiplyMatrices(dc.projectionMatrix, dc.matrixWorldInverse);
@@ -1374,7 +1548,7 @@ export class InkRenderer {
     for (const o of sOnly) o.visible = true;
     this.scene.matrixWorldAutoUpdate = true;
     // where the sun is on screen (behind you = off)
-    this._sp.copy(cam.position).addScaledVector(LIGHT_WORLD, 300); this._sv.set(this._sp.x, this._sp.y, this._sp.z, 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+    this._sp.copy(cam.position).addScaledVector(S, 300); this._sv.set(this._sp.x, this._sp.y, this._sp.z, 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
     const front = this._sv.w > 0; const su = front ? (this._sv.x / this._sv.w) * 0.5 + 0.5 : -9, sv = front ? (this._sv.y / this._sv.w) * 0.5 + 0.5 : -9;
     const onScreen = front ? Math.max(0, 1 - Math.max(Math.abs(su - 0.5), Math.abs(sv - 0.5)) * 1.4) : 0;
     // 3. composite
@@ -1390,12 +1564,14 @@ export class InkRenderer {
     // each blur goes src -> tmp (horizontal) -> src (vertical), so no pass reads what it writes
     this._pass(this.bright, this.rtB1a); this._blur(this.rtB1a, this.rtB1b, this.rtB1a); if (!lowQ) this._blur(this.rtB1a, this.rtB1b, this.rtB1a);
     this.copy.m.uniforms.tSrc.value = this.rtB1a.texture; this._pass(this.copy, this.rtB2a); this._blur(this.rtB2a, this.rtB2b, this.rtB2a); if (!lowQ) this._blur(this.rtB2a, this.rtB2b, this.rtB2a);
-    // 5. god rays and the sun's visibility (dim daytime sun flare during Domain Expansion)
+    // 5. god rays and the sun's visibility (strong on High, softer on Medium, off on Low)
+    const shaftQ = this.qualityPreset === 'high' ? 1.0 : this.qualityPreset === 'balanced' ? 0.58 : 0.0;
     const domDim = Math.max(0, (1 - u.uDom.value * 0.95) * (1 - u.uStorm.value * 0.9));
-    const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = (!lowQ && front) ? Math.min(1, onScreen * 2.2) * domDim : 0; this._pass(this.rays, this.rtRays);
+    const flareDim = Math.max(0, (1 - u.uDom.value * 0.95) * (1 - u.uStorm.value * 1.65));
+    const ru = this.rays.m.uniforms; ru.uSunUv.value.set(su, sv); ru.uOn.value = (shaftQ > 0 && front) ? Math.min(1, onScreen * 2.2) * domDim * shaftQ : 0; this._pass(this.rays, this.rtRays);
     this.vis.m.uniforms.uSunUv.value.set(su, sv); this._pass(this.vis, this.rtVis);
     // 6. final
-    const f = this.fin.m.uniforms; f.uSunUv.value.set(su, sv); f.uSunOn.value = Math.min(1, onScreen * 1.8) * domDim; f.uTime.value = time;
+    const f = this.fin.m.uniforms; f.uSunUv.value.set(su, sv); f.uSunOn.value = Math.min(1, onScreen * 1.8) * flareDim; f.uTime.value = time;
     f.uHurt.value = fx.hurt || 0; f.uFlash.value = fx.flash || 0; f.uSlow.value = fx.slow || 0; f.uLowHp.value = fx.lowHp || 0;
     f.uShock.value = this._shock || 0; f.uShockT.value = this._shockT || 0; f.uShockUv.value.copy(this._shockUv);
     this._pass(this.fin, null);

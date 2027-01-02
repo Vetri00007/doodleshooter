@@ -2,7 +2,7 @@
 // Online play is peer-to-peer: one player's browser hosts the lobby and keeps score, every
 // player runs their own body, and each one tells the others what it did.
 import * as THREE from 'three';
-import { InkRenderer, INK, makeInkMaterial, loadMaterials } from './render.js';
+import { InkRenderer, INK, makeInkMaterial, loadMaterials, TIME_PRESETS, TOD_ORDER, detectGraphicsPreset } from './render.js';
 import { World, SEE_THROUGH } from './physics.js';
 import { Input } from './input.js';
 import { buildLevel, LEVELS } from './level.js';
@@ -185,7 +185,7 @@ const settings = {
   musicVol: localStorage.getItem('doodle_music_vol') == null ? 45 : Number(localStorage.getItem('doodle_music_vol')),
   haptics: localStorage.getItem('doodle_haptics') !== '0',
   hapticStrength: localStorage.getItem('doodle_haptic_str') == null ? 100 : Number(localStorage.getItem('doodle_haptic_str')),
-  quality: localStorage.getItem('doodle_quality') || 'balanced',
+  quality: localStorage.getItem('doodle_quality') || 'auto',
   showFps: localStorage.getItem('doodle_show_fps') === '1',
   showRadar: localStorage.getItem('doodle_show_radar') !== '0',
   autoFire: localStorage.getItem('doodle_auto_fire') === '1',
@@ -221,11 +221,14 @@ function applySettings() {
   input.hapticStrength = clamp((settings.hapticStrength ?? 100) / 100, 0, 1);
   audio.setSfxVolume(clamp((settings.sfxVol ?? 72) / 100, 0, 1));
   audio.setMusicVolume(clamp((settings.musicVol ?? 45) / 100, 0, 1));
-  R.setQualityPreset(settings.quality || 'balanced');
-  realVfx.setQuality(settings.quality || 'balanced');
-  if (nature) nature.setQuality(settings.quality || 'balanced');
-  if (castleProps) castleProps.setQuality(settings.quality || 'balanced');
-  if (playerShadow) playerShadow.setEnabled((settings.quality || 'balanced') !== 'low');
+  const rawQ = settings.quality || 'auto';
+  const effQ = rawQ === 'auto' ? detectGraphicsPreset(R.renderer) : rawQ;
+  R.autoQuality = rawQ === 'auto';
+  R.setQualityPreset(effQ);
+  realVfx.setQuality(effQ);
+  if (nature) nature.setQuality(effQ);
+  if (castleProps) castleProps.setQuality(effQ);
+  if (playerShadow) playerShadow.setEnabled(effQ !== 'low');
   ctx.domain.setStyle(settings.domainStyle || 'shrine');
   if (level.vox && level.vox.setRepairMode) level.vox.setRepairMode(settings.repairMode || 'timed');
   settings.gyro = settings.gyroMode !== 'off';
@@ -631,6 +634,10 @@ function startWave(n) {
   if (n >= 2 && !game.queue.includes('flyer')) game.queue.splice(Math.min(3, game.queue.length), 0, 'flyer');
   if (boss) { hud.message('Wave ' + n, enemyName(bossFor(n)) + ' approaches', 3); audio.bossRoar(player.center); }
   else hud.message('Wave ' + n, n === 1 ? 'The enemy pours through the gates' : mod.name || choose(['Hold the castle', 'For the kingdom', 'Stay off the ground', 'Draw your sword', 'Send the arrows back', 'Let the staff sing']), 2.6);
+  if (R.setTimeOfDay) {
+    const tod = TOD_ORDER[(n - 1) % TOD_ORDER.length];
+    R.setTimeOfDay(tod, n <= 1);
+  }
   audio.wave();
   if (n <= tips().length && !(n === 1 && player._didHook)) hud.tip(tips()[n - 1], 4.2);
   player.grenades = Math.min(player.maxGrenades, player.grenades + 1);
@@ -1050,8 +1057,9 @@ function settingsHTML() {
       <div class="mob-subhead">Graphics, World &amp; Domain</div>
       <label>Graphics Quality
         <select id="setQuality">
+          <option value="auto" ${settings.quality === 'auto' ? 'selected' : ''}>Auto (Recommended)</option>
           <option value="low" ${settings.quality === 'low' ? 'selected' : ''}>Low (Smooth)</option>
-          <option value="balanced" ${settings.quality === 'balanced' ? 'selected' : ''}>Balanced</option>
+          <option value="balanced" ${settings.quality === 'balanced' ? 'selected' : ''}>Medium (Balanced)</option>
           <option value="high" ${settings.quality === 'high' ? 'selected' : ''}>High (Crisp)</option>
         </select>
       </label>
@@ -1275,7 +1283,7 @@ function wireSettings() {
     if (['off', 'ads', 'always'].includes(d.gyroMode)) settings.gyroMode = d.gyroMode;
     setNum('gyroSens', d.gyroSens, 25, 400); setNum('gyroAdsSens', d.gyroAdsSens, 25, 400);
     setNum('hudScale', d.hudScale, 75, 130); setNum('hudOpacity', d.hudOpacity, 40, 100);
-    if (['low', 'balanced', 'high'].includes(d.quality)) settings.quality = d.quality;
+    if (['auto', 'low', 'balanced', 'high'].includes(d.quality)) settings.quality = d.quality;
     if (['timed', 'wave', 'off'].includes(d.repairMode)) settings.repairMode = d.repairMode;
     if (DOMAIN_STYLES[d.domainStyle]) settings.domainStyle = d.domainStyle;
     if (d.autoFire != null) settings.autoFire = !!d.autoFire;
@@ -1528,7 +1536,7 @@ function closeWeaponWheel() {
   game.wheelOpen = false;
   hud.hideWeaponWheel();
 }
-Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart, settings, renderer: R, applySettings, openWeaponWheel, closeWeaponWheel });
+Object.assign(window.__game, { startWave, updateWaves, begin, beginAtWave, jumpToWave, resetGame, spawnPickup, focusCandidate, enterFocus, pickSpawn, startMatch, createLobby, joinLobby, quickPlay, leaveOnline, hostStart, settings, renderer: R, applySettings, openWeaponWheel, closeWeaponWheel, setTimeOfDay: (n, inst) => R.setTimeOfDay(n, inst), todPresets: TIME_PRESETS, detectGraphicsPreset: () => detectGraphicsPreset(R.renderer) });
 hud.onScreenClick = () => {
   const st = game.state;
   if (st === 'over') { if (net.isHost) { net.send('backtolobby', {}); toLobbyScreen(); } return; }
