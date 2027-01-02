@@ -111,7 +111,7 @@ export class IsraAlly {
   get alive() { return !!(this.root && this.root.visible); }
 
   _buildCrystalMaterials() {
-    this._iceMat = makeInkMaterial({ ink: INK.WATER, noCut: true, side: THREE.DoubleSide });
+    this._iceMat = makeInkMaterial({ ink: INK.BOLT, noCut: true, side: THREE.DoubleSide });
     this._iceGlowMat = makeInkMaterial({ ink: INK.BOLT, fill: true, side: THREE.DoubleSide });
     this._snowMat = makeInkMaterial({ ink: INK.CLOUD, fill: true });
     this._shardGeo = new THREE.ConeGeometry(0.085, 0.82, 5);
@@ -355,6 +355,7 @@ export class IsraAlly {
       ctx.realVfx.sparkBurst(p.clone().add(_v.set(0, 0.8, 0)), null, 18, [1.1, 2.5, 3.9], 13);
     }
     if (ctx.effects.flashLight) ctx.effects.flashLight(p, [0.48, 0.88, 1.0], 14, 4.6, 0.25);
+    if (ctx.effects.frostDecal) ctx.effects.frostDecal(p.clone().setY(Math.max(0.05, p.y)), _up, cfg.radius * 0.92);
     audio.israFreezeBurst(p);
     let n = 0;
     for (const e of ctx.enemies.enemies) {
@@ -403,6 +404,8 @@ export class IsraAlly {
     }
     ctx.scene.add(grp);
     this.walls.push({ group: grp, pos: wallPos.clone(), yaw: wallYaw, normal: dir.clone(), halfW: cfg.width * 0.5, halfD: cfg.depth * 0.55, life: cfg.duration });
+    if (ctx.effects.flashLight) ctx.effects.flashLight(wallPos.clone().add(_v.set(0, 1.5, 0)), [0.55, 0.9, 1.0], 14, 4.2, 0.36);
+    if (ctx.effects.frostDecal) ctx.effects.frostDecal(wallPos, _up, cfg.width * 0.75);
     if (ctx.realVfx) {
       ctx.realVfx.dustBurst(wallPos, 3.0, 6, { size: 1.3 });
       ctx.realVfx.sparkBurst(wallPos.clone().add(_v.set(0, 1.2, 0)), _up, 12, [1.2, 2.5, 3.8], 10);
@@ -431,6 +434,14 @@ export class IsraAlly {
     grp.add(inner);
     ctx.scene.add(grp);
     this.blizzards.push({ group: grp, ring, pos: p, radius: cfg.radius, life: cfg.duration, tickT: 0.25 });
+    if (ctx.effects.flashLight) ctx.effects.flashLight(p.clone().add(_v.set(0, 1.8, 0)), [0.55, 0.9, 1.0], cfg.radius * 1.8, 4.4, 0.45);
+    if (ctx.effects.frostDecal) {
+      ctx.effects.frostDecal(p, _up, cfg.radius * 0.78);
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * TAU + rand(-0.3, 0.3);
+        ctx.effects.frostDecal(p.clone().add(_v.set(Math.cos(a) * cfg.radius * 0.42, 0, Math.sin(a) * cfg.radius * 0.42)), _up, 2.8);
+      }
+    }
     audio.israBlizzard(p);
     if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('BLIZZARD!', 'combo');
     return true;
@@ -442,6 +453,7 @@ export class IsraAlly {
     this.cd.frostArmor = cfg.cooldown;
     this.frostArmorT = cfg.duration;
     this.castT = 0.38; this.lastCast = 'FROST ARMOR';
+    if (P && ctx.effects.flashLight) ctx.effects.flashLight(P.center, [0.5, 0.9, 1.0], 12, 3.8, 0.32);
     if (P && ctx.realVfx) ctx.realVfx.shockRing(P.body.pos, 3.4, 0.38, null, [1.0, 2.4, 3.9]);
     audio.israFrostArmor();
     if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop('FROST ARMOR 50%!', 'combo');
@@ -469,6 +481,8 @@ export class IsraAlly {
     grp.position.copy(spawnPos);
     ctx.scene.add(grp);
     this.golems.push({ group: grp, pos: spawnPos, hp: cfg.hp, maxHp: cfg.hp, life: cfg.duration, atkCd: 0.4, bobT: 0 });
+    if (ctx.effects.flashLight) ctx.effects.flashLight(spawnPos.clone().add(_v.set(0, 1.4, 0)), [0.48, 0.88, 1.0], 14, 4.5, 0.35);
+    if (ctx.effects.frostDecal) ctx.effects.frostDecal(spawnPos, _up, 3.6);
     if (ctx.realVfx) {
       ctx.realVfx.shockRing(spawnPos, 4.8, 0.45, null, [1.0, 2.4, 3.9]);
       ctx.realVfx.dustBurst(spawnPos, 2.8, 8, { size: 1.5 });
@@ -487,6 +501,8 @@ export class IsraAlly {
     this.castT = 0.42; this.lastCast = 'HEALING SNOW';
     const heal = Math.round(P.maxHp * cfg.healFrac);
     P.hp = Math.min(P.maxHp, P.hp + heal);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(P.center, [0.7, 0.96, 1.0], 14, 4.2, 0.42);
+    if (ctx.effects.frostDecal) ctx.effects.frostDecal(P.body.pos, _up, cfg.radius * 0.72);
     if (ctx.realVfx) {
       ctx.realVfx.shockRing(P.body.pos, cfg.radius, 0.55, null, [1.4, 2.8, 3.6]);
       ctx.realVfx.sparkBurst(P.center, _up, 14, [1.3, 2.7, 3.8], 8);
@@ -505,12 +521,14 @@ export class IsraAlly {
     this.castT = 0.7; this.lastCast = 'DEEP WINTER!';
     audio.israDeepWinter();
     if (ctx.effects.flashLight) ctx.effects.flashLight(this.pos, [0.55, 0.9, 1.0], 30, 5.2, 0.45);
+    if (ctx.effects.frostDecal) ctx.effects.frostDecal(this.pos, _up, 5.2);
     if (ctx.realVfx) ctx.realVfx.shockRing(this.ctx.player.body.pos, 22, 0.75, null, [1.3, 2.7, 4.0]);
     let cnt = 0;
     for (const e of ctx.enemies.enemies) {
       if (!e.alive) continue;
       cnt++;
       this._freezeEnemy(e, cfg.freezeDur);
+      if (ctx.effects.frostDecal && cnt <= 8) ctx.effects.frostDecal(e.body.pos, _up, 2.4);
     }
     if (ctx.hud && ctx.hud.spawnDmgPop) ctx.hud.spawnDmgPop(`DEEP WINTER ×${cnt}!`, 'combo');
     return true;

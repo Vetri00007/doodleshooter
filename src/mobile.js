@@ -599,6 +599,10 @@ export class MobileControls {
         </button>
 
         <button type="button" class="mob-btn mob-domain" id="mobDomain" data-btn="domain" data-cust="domain" aria-label="Domain Expansion">
+          <svg class="dom-cd-ring" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="cr-track" cx="50" cy="50" r="44"/>
+            <circle class="cr-fill" id="mobDomainFill" cx="50" cy="50" r="44" stroke-dasharray="${RING_CIRC.toFixed(1)}" stroke-dashoffset="0"/>
+          </svg>
           <span class="ico">${ICONS.domain}</span><span class="lbl">DOMAIN</span>
         </button>
 
@@ -661,7 +665,7 @@ export class MobileControls {
       lookZone: q('mobLookZone'),
       fireL: q('mobFireL'), fire: q('mobFire'), chargeFill: q('mobChargeFill'),
       block: q('mobBlock'), jump: q('mobJump'), crouch: q('mobCrouch'),
-      fly: q('mobFly'), domain: q('mobDomain'), grapple: q('mobGrapple'), melee: q('mobMelee'),
+      fly: q('mobFly'), domain: q('mobDomain'), domainFill: q('mobDomainFill'), grapple: q('mobGrapple'), melee: q('mobMelee'),
       grenade: q('mobGrenade'), nadeBadge: q('mobNadeBadge'), nadeCancel: q('mobNadeCancel'),
       focus: q('mobFocus'), weapons: q('mobWeapons'), arsenal: q('mobArsenal'),
       editor: q('mobEditor'), edSelName: q('edSelName'), edPreset: q('edPreset'),
@@ -1537,6 +1541,15 @@ export class MobileControls {
       this.el.domain.classList.toggle('active', sc.domainActive);
       this.el.domain.classList.toggle('collapse-ready', sc.canCollapse);
       this.el.domain.classList.toggle('cd', !sc.domainReady && !sc.domainActive);
+    }
+    if (this.el.domainFill) {
+      const dMax = Math.max(1, snap.domainCdMax || 40);
+      const dDur = Math.max(1, snap.domainDur || 10);
+      const dFrac = sc.domainActive ? Math.max(0, Math.min(1, (snap.domainLeft || 0) / dDur))
+        : sc.domainReady ? 1
+        : Math.max(0, Math.min(1, 1 - (snap.domainCd || 0) / dMax));
+      const dOff = (RING_CIRC * (1 - dFrac)).toFixed(1);
+      if (this._domRingOff !== dOff) { this._domRingOff = dOff; this.el.domainFill.setAttribute('stroke-dashoffset', dOff); }
     }
     if (c.nadeCount !== sc.nadeCount || c.nadeEmpty !== sc.nadeEmpty) {
       this.el.nadeBadge.textContent = String(sc.nadeCount);

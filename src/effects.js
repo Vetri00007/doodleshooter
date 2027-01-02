@@ -37,12 +37,68 @@ function splatGeometry(seed) {
   return new THREE.ShapeGeometry(shapes, 6);
 }
 
+function crackGeometry(seed = 0) {
+  const shapes = [];
+  const arms = 6 + (seed % 3);
+  for (let k = 0; k < arms; k++) {
+    const a0 = (k / arms) * TAU + ((seed * 1.37 + k * 2.13) % 0.45) - 0.22;
+    const len = 0.36 + (((k * 7 + seed * 3) % 5) / 5) * 0.22;
+    const w0 = 0.011 + ((k + seed) % 3) * 0.0025;
+    const s = new THREE.Shape();
+    const nx = -Math.sin(a0), ny = Math.cos(a0);
+    const fx = Math.cos(a0), fy = Math.sin(a0);
+    const mx = fx * len * 0.48 + nx * ((k % 2 ? 1 : -1) * 0.038);
+    const my = fy * len * 0.48 + ny * ((k % 2 ? 1 : -1) * 0.038);
+    const ex = fx * len, ey = fy * len;
+    s.moveTo(-nx * w0 * 0.8, -ny * w0 * 0.8);
+    s.lineTo(mx - nx * w0 * 0.48, my - ny * w0 * 0.48);
+    s.lineTo(ex, ey);
+    s.lineTo(mx + nx * w0 * 0.48, my + ny * w0 * 0.48);
+    s.lineTo(nx * w0 * 0.8, ny * w0 * 0.8);
+    s.closePath();
+    shapes.push(s);
+    // Secondary branching hairline fissure
+    const ba = a0 + (k % 2 ? 0.58 : -0.6);
+    const blen = len * 0.44;
+    const bnx = -Math.sin(ba), bny = Math.cos(ba);
+    const bw = w0 * 0.5;
+    const b = new THREE.Shape();
+    b.moveTo(mx - bnx * bw, my - bny * bw);
+    b.lineTo(mx + Math.cos(ba) * blen, my + Math.sin(ba) * blen);
+    b.lineTo(mx + bnx * bw, my + bny * bw);
+    b.closePath();
+    shapes.push(b);
+  }
+  const hub = new THREE.Shape().absarc(0, 0, 0.034, 0, TAU, false);
+  shapes.push(hub);
+  return new THREE.ShapeGeometry(shapes, 2);
+}
+
+function frostGeometry(seed = 0) {
+  const shapes = [];
+  const pts = [];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    const r = i % 2 === 0 ? 0.48 + (((i + seed * 3) % 4) / 4) * 0.08 : 0.22;
+    pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r));
+  }
+  shapes.push(new THREE.Shape(pts));
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * TAU + 0.18;
+    const r = 0.54 + ((k + seed) % 3) * 0.08;
+    shapes.push(new THREE.Shape().absarc(Math.cos(a) * r, Math.sin(a) * r, 0.04 + ((k + seed) % 2) * 0.025, 0, TAU, false));
+  }
+  return new THREE.ShapeGeometry(shapes, 3);
+}
+
 export class Effects {
   constructor(scene, world) {
     this.scene = scene; this.world = world;
     this.drops = this._pool(new THREE.IcosahedronGeometry(0.5, 1), 1600);
     this.strokes = this._pool(new THREE.BoxGeometry(1, 1, 1), 900);
     this.splats = [0, 1, 2, 3, 4].map((i) => this._pool(splatGeometry(i), 650, true));
+    this.cracks = [0, 1, 2].map((i) => this._pool(crackGeometry(i), 90, true));
+    this.frosts = [0, 1].map((i) => this._pool(frostGeometry(i), 80, true));
     // raised puddles: flattened domes of blood that give pools and big splashes some body
     this.blobs = this._pool(new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2), 520);
     // shared looks for gibs: chunks of meat, darker offal and splinters of bone
@@ -69,7 +125,7 @@ export class Effects {
     this.particles.length = 0; this.growing.length = 0;
     for (const d of this.debrisList) this.scene.remove(d.mesh); this.debrisList.length = 0;
     if (this._lights) { for (const fl of this._lights) if (fl.l) fl.l.dead = true; this._lights.length = 0; }
-    for (const p of [this.drops, this.strokes, this.holes, this.blobs, ...this.splats]) { p.next = 0; p.used = 0; p.mesh.count = 0; }
+    for (const p of [this.drops, this.strokes, this.holes, this.blobs, ...this.splats, ...this.cracks, ...this.frosts]) { p.next = 0; p.used = 0; p.mesh.count = 0; }
   }
 
   // ---------- decals ----------
@@ -89,6 +145,36 @@ export class Effects {
     }
     this._write(pool, i, _v, _q, _s, ink, glows(ink));
     uploadRange(pool.mesh.instanceMatrix, i, 1); uploadRange(pool.mesh.instanceColor, i, 1);
+    return { pool, i };
+  }
+  // Radial jagged impact fracture decal (ground/wall) — snaps to intact surface, auto-fades after ~14s
+  crack(point, normal = _up, size = 2.6, ink = INK.BLACK) {
+    const nrm = normal && normal.lengthSq() > 1e-4 ? normal : _up;
+    let pHit = point, nHit = nrm;
+    if (this.world && this.world.raycast) {
+      _ps.copy(point).addScaledVector(nrm, 0.45);
+      _pd.copy(nrm).negate();
+      const h = this.world.raycast(_ps, _pd, 1.35, SEE_THROUGH);
+      if (!h) return null; // surface was carved away — never float a crack in mid-air
+      pHit = h.point; nHit = h.normal;
+    }
+    const pool = this.cracks[randInt(0, this.cracks.length - 1)];
+    const i = this._alloc(pool);
+    const quat = new THREE.Quaternion().setFromUnitVectors(_z, nHit);
+    _q2.setFromAxisAngle(nHit, rand(0, TAU)); quat.premultiply(_q2);
+    const p = pHit.clone().addScaledVector(nHit, rand(0.022, 0.036));
+    this.growing.push({ pool, i, pos: p, quat, size, t: 0, dur: 0.14, ink, hold: 12.0, fadeDur: 2.5, fill: false });
+    return { pool, i };
+  }
+  // Crystalline frost star decal for Isra's ice spells — auto-fades smoothly after ~9s
+  frostDecal(point, normal = _up, size = 2.2) {
+    const pool = this.frosts[randInt(0, this.frosts.length - 1)];
+    const i = this._alloc(pool);
+    const nrm = normal && normal.lengthSq() > 1e-4 ? normal : _up;
+    const quat = new THREE.Quaternion().setFromUnitVectors(_z, nrm);
+    _q2.setFromAxisAngle(nrm, rand(0, TAU)); quat.premultiply(_q2);
+    const p = point.clone().addScaledVector(nrm, rand(0.024, 0.04));
+    this.growing.push({ pool, i, pos: p, quat, size, t: 0, dur: 0.28, ink: INK.BOLT, hold: 7.5, fadeDur: 2.0, fill: false });
     return { pool, i };
   }
   // Find the surface a mark should actually sit on. Casting back along the normal catches the
@@ -143,14 +229,14 @@ export class Effects {
       if (!hit) continue;
       const pool = this.splats[randInt(0, this.splats.length - 1)]; const i = this._alloc(pool);
       const quat = new THREE.Quaternion().setFromUnitVectors(_z, hit.normal); _q2.setFromAxisAngle(hit.normal, rand(0, TAU)); quat.premultiply(_q2);
-      // stagger heights slightly so dark venous core sits cleanly inside bright wet crimson rim
+      // stagger heights slightly so dark venous core sits cleanly inside damp crimson rim
       const layerInk = isBlood && k > 0 && k <= 2 ? INK.GORE : ink;
       const p = hit.point.clone().addScaledVector(hit.normal, (layerInk === INK.GORE ? 0.028 : 0.018) + k * 0.0018);
-      const sc = k === 0 ? rand(0.92, 1.15) : k <= 2 ? rand(0.45, 0.72) : rand(0.24, 0.5);
+      const sc = k === 0 ? rand(0.76, 0.96) : k <= 2 ? rand(0.4, 0.62) : rand(0.22, 0.44);
       this.growing.push({ pool, i, pos: p, quat, size: size * sc, t: 0, dur: WET.has(ink) ? rand(2.2, 4.8) : rand(0.45, 1.0), ink: layerInk });
-      // raised glossy meniscus domes for wet pools
-      if (WET.has(ink) && hit.normal.y > 0.6 && k < 5) {
-        this.puddle(hit.point, hit.normal, size * (k === 0 ? rand(0.52, 0.72) : rand(0.18, 0.38)), (k === 0 ? 0.055 : 0.028) + size * 0.012, rand(2.8, 5.5), k === 1 && isBlood ? INK.GORE : ink);
+      // subtle low meniscus domes for wet pools
+      if (WET.has(ink) && hit.normal.y > 0.6 && k < 3) {
+        this.puddle(hit.point, hit.normal, size * (k === 0 ? rand(0.46, 0.62) : rand(0.16, 0.32)), (k === 0 ? 0.024 : 0.014) + size * 0.006, rand(2.8, 5.5), k === 1 && isBlood ? INK.GORE : ink);
       }
     }
   }
@@ -192,32 +278,32 @@ export class Effects {
   blood(pos, dir, amount = 1, opts = {}) {
     const ink = opts.ink ?? INK.BLOOD;
     const isBlood = ink === INK.BLOOD;
-    amount *= 1.7;
-    // heavy arterial core droplets (mix deep venous INK.GORE with bright crimson INK.BLOOD)
-    const n = Math.round(16 * amount);
+    amount *= 1.35;
+    // focused arterial droplets (mix deep venous INK.GORE with damp crimson INK.BLOOD)
+    const n = Math.round(13 * amount);
     for (let i = 0; i < n; i++) {
-      _v.copy(dir).multiplyScalar(rand(1.2, 6.8)).add(_v2.set(rand(-1, 1), rand(-0.4, 1.3), rand(-1, 1)).multiplyScalar(rand(0.9, 4.4)));
+      _v.copy(dir).multiplyScalar(rand(1.2, 6.4)).add(_v2.set(rand(-1, 1), rand(-0.4, 1.2), rand(-1, 1)).multiplyScalar(rand(0.75, 3.8)));
       const dropInk = isBlood && i % 3 === 0 ? INK.GORE : ink;
-      this._spawn('drop', pos, _v, { size: rand(0.024, 0.085), life: rand(1.1, 2.5), ink: dropInk, collide: 'decal', gravity: 29, decalSize: rand(4.2, 8.2), drag: 0.4, shrink: false });
+      this._spawn('drop', pos, _v, { size: rand(0.018, 0.056), life: rand(0.95, 2.1), ink: dropInk, collide: 'decal', gravity: 29, decalSize: rand(3.0, 5.4), drag: 0.45, shrink: false });
     }
     // high-velocity directional slash ribbons
-    const m = Math.round(9 * amount);
+    const m = Math.round(7 * amount);
     for (let i = 0; i < m; i++) {
-      _v.copy(dir).multiplyScalar(rand(5.5, 14.5)).add(_v2.set(rand(-1, 1), rand(-0.25, 1.05), rand(-1, 1)).multiplyScalar(rand(0.9, 3.8)));
-      const strInk = isBlood && i % 4 === 0 ? INK.GORE : ink;
-      this._spawn('stroke', pos, _v, { size: rand(0.028, 0.06), life: rand(0.42, 0.92), ink: strInk, collide: 'decal', gravity: 27, drag: 0.7, stretch: 0.085, decalSize: 6.2, shrink: false });
+      _v.copy(dir).multiplyScalar(rand(5.0, 13.0)).add(_v2.set(rand(-1, 1), rand(-0.25, 0.95), rand(-1, 1)).multiplyScalar(rand(0.75, 3.2)));
+      const strInk = isBlood && i % 3 === 0 ? INK.GORE : ink;
+      this._spawn('stroke', pos, _v, { size: rand(0.02, 0.044), life: rand(0.36, 0.8), ink: strInk, collide: 'decal', gravity: 27, drag: 0.75, stretch: 0.075, decalSize: 4.8, shrink: false });
     }
     // secondary fine spray droplets
-    const k = Math.round(9 * amount);
+    const k = Math.round(8 * amount);
     for (let i = 0; i < k; i++) {
-      _v.set(rand(-1, 1), rand(-0.2, 1.1), rand(-1, 1)).multiplyScalar(rand(0.6, 3.0)).addScaledVector(dir, rand(0.2, 2.8));
-      this._spawn('drop', pos, _v, { size: rand(0.01, 0.026), life: rand(0.32, 0.75), ink, collide: null, gravity: 7.5, drag: 2.6 });
+      _v.set(rand(-1, 1), rand(-0.2, 1.0), rand(-1, 1)).multiplyScalar(rand(0.5, 2.6)).addScaledVector(dir, rand(0.2, 2.5));
+      this._spawn('drop', pos, _v, { size: rand(0.008, 0.02), life: rand(0.28, 0.65), ink, collide: null, gravity: 7.5, drag: 2.8 });
     }
-    // lingering translucent crimson aerosol mist cloud
-    const mist = Math.round(6 * amount);
+    // subtle dark crimson aerosol mist cloud
+    const mist = Math.round(5 * amount);
     for (let i = 0; i < mist; i++) {
-      _v.copy(dir).multiplyScalar(rand(0.4, 2.2)).add(_v2.set(rand(-1, 1), rand(-0.2, 0.8), rand(-1, 1)));
-      this._spawn('drop', pos, _v, { size: rand(0.032, 0.068), life: rand(0.38, 0.72), ink: isBlood && i % 2 === 0 ? INK.GORE : ink, collide: null, gravity: 1.1, drag: 4.5, grow: 1.9, shrink: true });
+      _v.copy(dir).multiplyScalar(rand(0.4, 2.0)).add(_v2.set(rand(-1, 1), rand(-0.2, 0.7), rand(-1, 1)));
+      this._spawn('drop', pos, _v, { size: rand(0.024, 0.052), life: rand(0.32, 0.62), ink: isBlood ? INK.GORE : ink, collide: null, gravity: 1.1, drag: 4.8, grow: 1.6, shrink: true });
     }
   }
   // Chunks of meat, offal and bone thrown from a point; each one bleeds as it flies and splats where
@@ -395,30 +481,33 @@ export class Effects {
       ps[n++] = p;
     }
     ps.length = n;
-    // growing pools (smooth cubic spread so wet blood oozes outward organically, then fades smoothly over ~9.5s)
+    // growing pools (smooth cubic spread for wet blood, cracks, and frost decals, then fade out cleanly)
     for (let i = this.growing.length - 1; i >= 0; i--) {
       const g = this.growing[i]; g.t += dt;
       const isWet = g.ink === INK.BLOOD || g.ink === INK.GORE;
-      if (isWet && g.t > g.dur) {
+      const hold = g.hold != null ? g.hold : (isWet ? 7.5 : 0);
+      const fadeDur = g.fadeDur != null ? g.fadeDur : (isWet ? 2.0 : 0);
+      const autoFade = isWet || g.hold != null;
+      if (autoFade && g.t > g.dur) {
         const age = g.t - g.dur;
-        if (age > 9.5) {
+        if (age > hold + fadeDur) {
           _s.set(0, 0, 0); this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, false);
           uploadRange(g.pool.mesh.instanceMatrix, g.i, 1);
           this.growing.splice(i, 1); continue;
         }
-        const fade = age > 7.5 ? 1 - smoothstep01((age - 7.5) / 2.0) : 1;
+        const fade = age > hold ? 1 - smoothstep01((age - hold) / Math.max(0.01, fadeDur)) : 1;
         if (fade < 1) {
           if (g.blob) _s.set(g.size * fade * g.sx, g.h * fade, g.size * fade); else _s.set(g.size * fade, g.size * fade, 1);
-          this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, false);
+          this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, g.fill ?? false);
           uploadRange(g.pool.mesh.instanceMatrix, g.i, 1);
         }
         continue;
       }
       const f = Math.min(1, g.t / g.dur); const e = easeOut3(f);
       if (g.blob) _s.set(g.size * e * g.sx, g.h * Math.pow(e, 0.42), g.size * e); else _s.set(g.size * e, g.size * e, 1);
-      this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, glows(g.ink));
+      this._write(g.pool, g.i, g.pos, g.quat, _s, g.ink, g.fill ?? glows(g.ink));
       uploadRange(g.pool.mesh.instanceMatrix, g.i, 1); uploadRange(g.pool.mesh.instanceColor, g.i, 1);
-      if (f >= 1 && !isWet) this.growing.splice(i, 1);
+      if (f >= 1 && !autoFade) this.growing.splice(i, 1);
     }
     // debris
     const ds = this.debrisList;

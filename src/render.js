@@ -35,10 +35,10 @@ const PAL_LIT = [
   V4(0.60, 0.66, 0.56, 0.06), // ogre
   V4(0.66, 0.88, 0.36, 0.0),  // grass tufts
   V4(0.34, 0.66, 0.30, 0.04), // foliage
-  V4(0.62, 0.028, 0.045, 1.0), // blood: rich arterial crimson, wet and glossy
+  V4(0.46, 0.045, 0.055, 0.34), // blood: deeper natural crimson, damp satin sheen
   V4(0.90, 0.42, 0.44, 0.35), // flesh
   V4(0.97, 0.93, 0.82, 0.24), // bone
-  V4(0.28, 0.015, 0.032, 0.92), // gore: deep coagulated venous claret
+  V4(0.22, 0.025, 0.032, 0.38), // gore: deep coagulated venous claret
   V4(0.50, 0.48, 0.52, 0.0),  // smoke
   V4(1.00, 0.85, 0.40, 0.0),  // fire (lit fallback; it is drawn as glow)
   V4(0.62, 0.36, 0.95, 0.45), // arcane violet
@@ -846,7 +846,7 @@ void main() {
     bool isMetal = (id == 10 || id == 11 || id == 2);
     float texRough = (s.r > 1.01 && s.r < 1.48) ? clamp((s.r - 1.0) / 0.45, 0.05, 0.99) : -1.0;
     float rough = isMetal ? clamp(0.42 - microSpec * 0.24 + patina * 0.32, 0.14, 0.72)
-      : (id == 16 || id == 19) ? 0.14
+      : (id == 16 || id == 19) ? 0.42
       : (id == 8 || id == 23) ? 0.16
       : (texRough >= 0.0) ? clamp(texRough - wetK * 0.35, 0.18, 0.98)
       : (wetK > 0.1) ? clamp(0.68 - wetK * 0.50, 0.18, 0.68)
@@ -869,7 +869,7 @@ void main() {
     base = mix(base, base * (1.0 - metallic * 0.55), metallic);
     base += uSunCol * min(specBRDF, vec3(6.0)) * ndlP * sh * (isMetal ? 0.92 : max(L.a, 0.14 + wetK * 0.65) * 0.85);
     // Procedural IBL sky reflection (reflects animated clouds/horizon/sun — or blood eclipse inside Shrine)
-    float reflAmt = isMetal ? (1.0 - rough * 0.75) * 0.52 : max(wetK * 0.45, (id == 16 || id == 19 || id == 8) ? 0.28 : 0.0);
+    float reflAmt = isMetal ? (1.0 - rough * 0.75) * 0.52 : max(wetK * 0.45, (id == 16 || id == 19) ? 0.08 : (id == 8) ? 0.28 : 0.0);
     if (reflAmt > 0.04) {
       vec3 Rdir = reflect(-Vd, wn);
       float fe = 1.0 - ndv; float fe2 = fe * fe;
@@ -882,7 +882,7 @@ void main() {
     float fres = 1.0 - clamp(nV.z, 0.0, 1.0); rimK = smoothstep(0.52, 0.60, fres);
     float upright = 1.0 - smoothstep(0.55, 0.9, abs(wn.y));
     base += mix(uSkyTop, vec3(0.95, 0.92, 0.86), albedo ? 0.35 : 0.1) * pow(fres, 2.6) * (0.12 + upright * (albedo ? 0.24 : 0.09)) * ao;
-    if (id == 16 || id == 19) base += vec3(0.5, 0.25, 0.3) * smoothstep(0.82, 0.86, dot(wn, normalize(vec3(0.0, 1.0, 0.0) - dir))) * 0.22;
+    if (id == 16 || id == 19) base += vec3(0.38, 0.16, 0.18) * smoothstep(0.84, 0.89, dot(wn, normalize(vec3(0.0, 1.0, 0.0) - dir))) * 0.07;
     col = base;
   }
   // ---- inside a domain the world is redrawn in themed ink (Shrine crimson, Void indigo, Solar gold);

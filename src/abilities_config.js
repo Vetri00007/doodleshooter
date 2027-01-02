@@ -38,29 +38,29 @@ export const MJOLNIR_CFG = {
   },
   weapon: {
     id: 'mjolnir', name: 'Mjölnir', short: 'THOR',
-    meleeRange: 5.8, meleeDamage: 125, meleeCd: 0.36,
+    meleeRange: 5.8, meleeDamage: 125, meleeCd: 0.36, meleeCarveR: 1.75, meleeCrackR: 2.35,
     missileCount: 3, missileDamage: 75, missileRange: 85,
     barrageCount: 10, barrageDamage: 90, barrageRange: 95, barrageCd: 1.65,
-    maxPool: 96, missileSpeed: 54, hitRadius: 1.45, blastRadius: 5.6, chainCount: 2, chainRadius: 11,
+    maxPool: 96, missileSpeed: 54, hitRadius: 1.45, blastRadius: 5.6, missileCarveR: 1.9, chainCount: 2, chainRadius: 11,
   },
   throw: {
     id: 'throw', label: 'THROW', key: 'KeyH', keyLabel: 'H',
-    damage: 40, range: 26, speed: 36, hitRadius: 1.55, cooldown: 3.0,
+    damage: 40, range: 26, speed: 36, hitRadius: 1.55, cooldown: 3.0, carveR: 1.9, crackR: 2.7,
     color: [0.42, 0.86, 1.0],
   },
   lightning: {
     id: 'lightning', label: 'BOLT', key: 'KeyJ', keyLabel: 'J',
-    damage: 60, range: 72, chains: 4, chainRadius: 15, cooldown: 8.0,
+    damage: 60, range: 72, chains: 4, chainRadius: 15, cooldown: 8.0, carveR: 2.2, crackR: 3.2,
     stunDur: 0.45, color: [0.55, 0.9, 1.0],
   },
   slam: {
     id: 'slam', label: 'SLAM', key: 'KeyK', keyLabel: 'K',
-    damage: 50, radius: 9.0, knockback: 18, lift: 9.0, cooldown: 10.0,
+    damage: 50, radius: 9.0, knockback: 18, lift: 9.0, cooldown: 10.0, carveR: 3.0, crackR: 5.2,
     color: [1.0, 0.78, 0.35],
   },
   clap: {
     id: 'clap', label: 'CLAP', key: 'KeyL', keyLabel: 'L',
-    radius: 14.0, stunDur: 2.0, cooldown: 15.0, knockback: 11.0,
+    radius: 14.0, stunDur: 2.0, cooldown: 15.0, knockback: 11.0, carveR: 1.65, crackR: 3.4,
     color: [0.65, 0.9, 1.0],
   },
   belt: {
@@ -70,12 +70,12 @@ export const MJOLNIR_CFG = {
   },
   chariot: {
     id: 'chariot', label: 'CHARIOT', key: 'KeyO', keyLabel: 'O',
-    damage: 80, distance: 42, speed: 26, width: 4.8, knockback: 20, lift: 8.0, cooldown: 45.0,
+    damage: 80, distance: 42, speed: 26, width: 4.8, knockback: 20, lift: 8.0, cooldown: 45.0, carveR: 1.55,
     color: [0.75, 0.92, 1.0],
   },
   storm: {
     id: 'storm', label: 'STORM', key: 'KeyY', keyLabel: 'Y',
-    duration: 8.0, killsRequired: 10, strikeInterval: 0.3, strikeDamage: 65,
+    duration: 8.0, killsRequired: 10, strikeInterval: 0.3, strikeDamage: 65, carveR: 1.85, crackR: 2.8,
     radius: 48, rainCount: { low: 140, balanced: 260, high: 420 },
     color: [0.48, 0.84, 1.0],
   },

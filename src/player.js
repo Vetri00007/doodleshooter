@@ -713,7 +713,10 @@ export class Player {
       bx = n(8.2, 0.9, 14.1, 2.8, 25.7, 1.4) * 0.018 * a; bv = n(7.6, 3.7, 13.4, 0.2, 22.9, 2.6) * 0.022 * a;
     }
     if (this.grappleStrikeT > 0) this.grappleStrikeT = Math.max(0, this.grappleStrikeT - dt);
-    cam.position.copy(this.eye).addScaledVector(this.right, bobX + bx + (Math.random() - 0.5) * shk * 0.07); cam.position.y += bv + (Math.random() - 0.5) * shk * 0.07;
+    const st = (this._t || 0) * 42;
+    const shX = (Math.sin(st * 1.13) * 0.6 + Math.sin(st * 2.41 + 1.7) * 0.4) * shk * 0.048;
+    const shY = (Math.cos(st * 1.37 + 0.6) * 0.6 + Math.sin(st * 2.83 + 2.9) * 0.4) * shk * 0.044;
+    cam.position.copy(this.eye).addScaledVector(this.right, bobX + bx + shX); cam.position.y += bv + shY;
     // Camera-to-wall minimum clearance pushback (eliminates near-plane blackouts inside walls/pillars)
     const wd = this.ctx.world;
     if (wd) {

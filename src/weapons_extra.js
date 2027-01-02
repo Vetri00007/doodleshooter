@@ -1025,9 +1025,30 @@ export class MjolnirHammer extends ExtraBase {
           ctx.enemies.shock(e, 0.35);
         }
         this._fireOdin(ult ? 6 : wcfg.missileCount, wcfg.missileDamage, wcfg.missileRange, 0.44, 0.30);
-        if (hits.length) {
-          audio.mjolnirSlam ? audio.mjolnirSlam(P.eye) : audio.thunder(P.eye);
-          ctx.effects.shakeAmt += 0.22; ctx.input.haptic('crit');
+        // Carve wall/ground crater + fracture crack decal whenever Mjölnir strikes stone/earth
+        let struckWorld = false;
+        const hw = ctx.world && ctx.world.raycast(P.eye, P.forward, reach + 0.6, SEE_THROUGH);
+        if (hw && ctx.destroy) {
+          struckWorld = true;
+          const cr = ult ? wcfg.meleeCarveR * 1.45 : wcfg.meleeCarveR;
+          ctx.destroy(hw.point.clone(), cr, { push: 16, debris: 0.46, maxDebris: 42, chunky: true, hot: 0.25 });
+          if (ctx.effects && ctx.effects.crack) {
+            const cSize = ult ? wcfg.meleeCrackR * 1.15 : wcfg.meleeCrackR * 0.9;
+            ctx.effects.crack(hw.point, hw.normal, cSize);
+            // Also try a hairline fracture on the rim just beside the carved hole
+            const side = new THREE.Vector3().crossVectors(hw.normal, Math.abs(hw.normal.y) > 0.8 ? new THREE.Vector3(1, 0, 0) : _up).normalize();
+            ctx.effects.crack(hw.point.clone().addScaledVector(side, cr + 0.55), hw.normal, cSize * 0.72);
+          }
+          if (ctx.realVfx) {
+            ctx.realVfx.dustBurst(hw.point, cr * 1.4, 7, { size: 1.5 });
+            ctx.realVfx.sparkBurst(hw.point, hw.normal, 14, [1.4, 2.7, 4.0], 14);
+          }
+          if (ctx.effects && ctx.effects.flashLight) ctx.effects.flashLight(hw.point, [0.45, 0.88, 1.0], 14, 5.2, 0.22);
+          if (ctx.spellfx && ctx.spellfx.ring) ctx.spellfx.ring(hw.point.clone().addScaledVector(hw.normal, 0.14), cr * 1.6, 0.32);
+        }
+        if (hits.length || struckWorld) {
+          audio.mjolnirSlam ? audio.mjolnirSlam(hw ? hw.point : P.eye) : audio.thunder(P.eye);
+          ctx.effects.shakeAmt += struckWorld ? 0.34 : 0.22; ctx.input.haptic('crit');
         } else {
           audio.mjolnirThrow ? audio.mjolnirThrow() : audio.katanaSwing();
         }

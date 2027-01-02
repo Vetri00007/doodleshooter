@@ -498,9 +498,14 @@ canvas#c { height: 100dvh; }
 .mob-jump { right: 4px; bottom: 146px; width: 52px; height: 52px; }
 .mob-domain { right: 66px; bottom: 150px; width: 52px; height: 52px; border-color: rgba(196, 134, 255, .86); background: radial-gradient(circle, rgba(130, 62, 230, .42), rgba(22, 14, 42, .68)); }
 .mob-domain .lbl { font-size: 7.5px; letter-spacing: .2px; }
+.mob-domain .dom-cd-ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); transform: rotate(-90deg); pointer-events: none; }
+.mob-domain .dom-cd-ring .cr-track { fill: none; stroke: rgba(255, 244, 220, .14); stroke-width: 4.5; }
+.mob-domain .dom-cd-ring .cr-fill { fill: none; stroke: #c588ff; stroke-width: 5; stroke-linecap: round; transition: stroke-dashoffset .08s linear; }
+.mob-domain.ready .dom-cd-ring .cr-fill { stroke: #fff4b8; }
+.mob-domain.active .dom-cd-ring .cr-fill { stroke: #ffd36b; }
 .mob-domain.ready { box-shadow: 0 0 14px rgba(190, 120, 255, .58); border-color: #e4beff; }
 .mob-domain.active { border-color: var(--gold); background: radial-gradient(circle, rgba(255, 211, 107, .52), rgba(102, 42, 180, .75)); box-shadow: 0 0 18px rgba(255, 211, 107, .7); }
-.mob-domain.cd { opacity: .6; border-color: rgba(170, 160, 190, .55); }
+.mob-domain.cd { opacity: .78; border-color: rgba(170, 160, 190, .55); }
 .mob-fly { right: 128px; bottom: 154px; width: 48px; height: 48px; border-color: rgba(130, 220, 255, .84); }
 .mob-crouch { right: 118px; bottom: 6px; width: 48px; height: 48px; }
 .mob-block { right: 116px; bottom: 72px; width: 56px; height: 56px; border-color: rgba(255, 211, 107, .92); background: radial-gradient(circle, rgba(255, 211, 107, .26), rgba(18, 22, 40, .62)); }

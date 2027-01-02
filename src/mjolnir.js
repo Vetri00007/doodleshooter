@@ -93,6 +93,7 @@ export class MjolnirAbilities {
     this._ui = null;
     this._uiT = 0;
     this._beltAura = null;
+    this._carveBudget = 0;
     this._buildBar();
     this._buildRainPool(MJOLNIR_CFG.storm.rainCount.high);
     this._buildOdinPool(MJOLNIR_CFG.weapon.maxPool);
@@ -111,29 +112,36 @@ export class MjolnirAbilities {
     style.textContent = `
       #mjolnirBar {
         position: fixed; left: 43%; bottom: 12px; transform: translateX(-50%);
-        display: none; gap: 4px; z-index: 28; pointer-events: auto;
-        padding: 3px 5px; border-radius: 999px;
-        background: rgba(12, 18, 28, 0.62); border: 1px solid rgba(135, 200, 255, 0.3);
+        display: none; gap: 5px; z-index: 28; pointer-events: auto;
+        padding: 4px 6px; border-radius: 999px;
+        background: rgba(12, 18, 28, 0.66); border: 1px solid rgba(135, 200, 255, 0.32);
         backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
       }
-      body.touch-fs #mjolnirBar { bottom: 58px; left: 50%; gap: 3px; padding: 3px 4px; }
+      body.touch-fs #mjolnirBar { bottom: 58px; left: 50%; gap: 4px; padding: 3px 5px; }
       .mj-btn {
-        position: relative; min-width: 40px; height: 32px; padding: 0 6px; border-radius: 9px;
-        border: 1px solid rgba(160, 215, 255, 0.35); background: rgba(24, 36, 56, 0.85);
-        color: #e8f4ff; font: 700 9px/1.1 system-ui, sans-serif; letter-spacing: 0.03em;
+        --cd-deg: 0deg; --cd-col: rgba(96, 196, 255, 0.9);
+        position: relative; min-width: 42px; height: 36px; padding: 0 6px; border-radius: 12px;
+        border: 1px solid rgba(160, 215, 255, 0.35); background: rgba(20, 30, 48, 0.88);
+        color: #e8f4ff; font: 700 8.5px/1.05 system-ui, sans-serif; letter-spacing: 0.03em;
         cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
         overflow: hidden; user-select: none; -webkit-tap-highlight-color: transparent;
         transition: transform 0.08s ease, border-color 0.15s ease;
       }
-      body.touch-fs .mj-btn { min-width: 36px; height: 30px; padding: 0 4px; font-size: 8px; }
+      .mj-btn::before {
+        content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 2px;
+        background: conic-gradient(var(--cd-col) var(--cd-deg), rgba(255,255,255,0.08) 0deg);
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
+      }
+      body.touch-fs .mj-btn { min-width: 37px; height: 33px; padding: 0 4px; font-size: 7.6px; }
       .mj-btn:active { transform: scale(0.92); }
       .mj-btn .mj-k { font-size: 7.5px; opacity: 0.65; }
       body.touch-fs .mj-btn .mj-k { display: none; }
-      .mj-btn .mj-fill { position: absolute; inset: auto 0 0 0; height: 0%; background: rgba(96, 188, 255, 0.28); pointer-events: none; transition: height 0.1s linear; }
-      .mj-btn.on-cd { opacity: 0.62; border-color: rgba(140, 160, 185, 0.25); }
-      .mj-btn.active-buff { border-color: #ffd56b; box-shadow: 0 0 10px rgba(255, 200, 60, 0.65); }
-      .mj-btn.ult-ready { border-color: #6ad7ff; box-shadow: 0 0 12px rgba(80, 200, 255, 0.85); }
-      .mj-cd { position: relative; z-index: 1; font-size: 9px; color: #ffe28c; }
+      .mj-btn .mj-fill { position: absolute; inset: 2px; border-radius: 10px; height: 0%; background: rgba(96, 188, 255, 0.18); pointer-events: none; transition: height 0.1s linear; }
+      .mj-btn.on-cd { opacity: 0.72; border-color: rgba(140, 160, 185, 0.25); --cd-col: rgba(145, 195, 255, 0.85); }
+      .mj-btn.active-buff { border-color: #ffd56b; box-shadow: 0 0 10px rgba(255, 200, 60, 0.65); --cd-col: #ffd56b; }
+      .mj-btn.ult-ready { border-color: #6ad7ff; box-shadow: 0 0 12px rgba(80, 200, 255, 0.85); --cd-col: #6ad7ff; }
+      .mj-cd { position: relative; z-index: 1; font-size: 8.5px; color: #ffe28c; }
       .mj-lbl { position: relative; z-index: 1; }
     `;
     document.head.appendChild(style);
@@ -378,6 +386,11 @@ export class MjolnirAbilities {
       ctx.realVfx.dustBurst(targetPt, 3.2, 5, { size: 1.4 });
     }
     ctx.effects.decal(targetPt, _up, INK.BLACK, 1.5, 'splat');
+    if (ctx.destroy) {
+      const gn = (hw && hw.normal) ? hw.normal : _up;
+      ctx.destroy(targetPt.clone(), cfg.carveR, { push: 16, debris: 0.44, maxDebris: 36, chunky: true, hot: 0.55 });
+      if (ctx.effects.crack) ctx.effects.crack(targetPt, gn, cfg.crackR);
+    }
 
     // Chain to 4 nearby enemies (5 total including primary!)
     const hit = [];
@@ -411,15 +424,31 @@ export class MjolnirAbilities {
     this.cd.slam = cfg.cooldown;
     this._pulseWeaponAnim('slam', 0.42);
     const p = P.body.pos.clone();
-    audio.mjolnirSlam(p); ctx.input.haptic('crit');
+    const flatFwd = new THREE.Vector3(P.forward.x, 0, P.forward.z).normalize();
+    if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
+    const impact = p.clone().addScaledVector(flatFwd, 1.85);
+    const gy = ctx.world ? ctx.world.groundBelow(impact.x, p.y + 4, impact.z, 16) : p.y;
+    if (gy > -4) impact.y = gy;
+    audio.mjolnirSlam(impact); ctx.input.haptic('crit');
     ctx.effects.shakeAmt += 0.72;
     fx.ring(p.clone().add(_v.set(0, 0.25, 0)), cfg.radius * 1.22, 0.48);
     fx.ring(p.clone().add(_v.set(0, 0.85, 0)), cfg.radius * 0.85, 0.34);
-    if (ctx.effects.flashLight) ctx.effects.flashLight(p, cfg.color, 18, 5.8, 0.3);
+    if (ctx.effects.flashLight) ctx.effects.flashLight(impact, cfg.color, 20, 6.2, 0.34);
+    if (ctx.destroy) {
+      ctx.destroy(impact.clone(), cfg.carveR, { push: 18, debris: 0.52, maxDebris: 56, chunky: true, hot: 0.3 });
+    }
+    if (ctx.effects.crack) {
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * TAU + rand(-0.22, 0.22);
+        const rr = cfg.carveR + rand(0.9, 2.2);
+        const sp = impact.clone().add(_v.set(Math.cos(a) * rr, 0, Math.sin(a) * rr));
+        ctx.effects.crack(sp, _up, cfg.crackR * rand(0.42, 0.58));
+      }
+    }
     if (ctx.realVfx) {
       ctx.realVfx.shockRing(p, cfg.radius * 1.45, 0.52, null, [2.6, 2.0, 1.0]);
-      ctx.realVfx.dustBurst(p, cfg.radius, 12, { size: 1.9 });
-      ctx.realVfx.sparkBurst(p, null, 20, [3.2, 2.4, 0.9], 16);
+      ctx.realVfx.dustBurst(impact, cfg.radius, 12, { size: 1.9 });
+      ctx.realVfx.sparkBurst(impact, null, 20, [3.2, 2.4, 0.9], 16);
     }
     for (const e of ctx.enemies.enemies) {
       if (!e.alive) continue;
@@ -445,10 +474,16 @@ export class MjolnirAbilities {
     this.cd.clap = cfg.cooldown;
     this._pulseWeaponAnim('clap', 0.3);
     const p = P.center.clone();
+    const flatFwd = new THREE.Vector3(P.forward.x, 0, P.forward.z).normalize();
+    if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     audio.mjolnirClap(p); ctx.input.haptic('crit');
     ctx.effects.shakeAmt += 0.52;
     this.stormFlash = Math.max(this.stormFlash, 0.38);
     fx.ring(p, cfg.radius * 1.15, 0.42);
+    if (ctx.destroy) {
+      ctx.destroy(P.body.pos.clone().addScaledVector(flatFwd, 2.4), cfg.carveR, { filter: ctx.WOOD_ONLY, push: 18, debris: 0.45, maxDebris: 24 });
+    }
+    if (ctx.effects.crack) ctx.effects.crack(P.body.pos, _up, cfg.crackR);
     if (ctx.effects.flashLight) ctx.effects.flashLight(p, cfg.color, 22, 6.0, 0.25);
     if (ctx.realVfx) {
       ctx.realVfx.shockRing(P.body.pos, cfg.radius * 1.25, 0.44, null, [1.5, 2.5, 3.6]);
@@ -555,12 +590,21 @@ export class MjolnirAbilities {
     th.mesh.rotation.z += dt * 8;
     if (!th.returning) {
       const step = cfg.speed * dt;
-      th.mesh.position.addScaledVector(th.dir, step);
+      const hw = ctx.world.raycast(th.mesh.position, th.dir, Math.max(0.65, step * 1.15), SEE_THROUGH);
+      th.mesh.position.addScaledVector(th.dir, hw ? Math.max(0, hw.dist - 0.1) : step);
       th.dist += step;
-      const hw = ctx.world.raycast(th.mesh.position, th.dir, 0.6, SEE_THROUGH);
       if (hw || th.dist >= cfg.range) {
         th.returning = true;
-        if (hw && ctx.realVfx) ctx.realVfx.sparkBurst(hw.point, hw.normal, 12, [1.2, 2.6, 3.8], 13);
+        if (hw) {
+          if (ctx.destroy) ctx.destroy(hw.point.clone(), cfg.carveR, { push: 15, debris: 0.44, maxDebris: 34, chunky: true, hot: 0.2 });
+          if (ctx.effects.crack) ctx.effects.crack(hw.point, hw.normal, cfg.crackR);
+          if (ctx.effects.flashLight) ctx.effects.flashLight(hw.point, cfg.color, 14, 5.0, 0.2);
+          if (ctx.realVfx) {
+            ctx.realVfx.sparkBurst(hw.point, hw.normal, 14, [1.2, 2.6, 3.8], 13);
+            ctx.realVfx.dustBurst(hw.point, 2.4, 5, { size: 1.4 });
+          }
+          ctx.effects.shakeAmt += 0.22;
+        }
       }
       for (const e of ctx.enemies.enemies) {
         if (!e.alive || th.hitOut.has(e)) continue;
@@ -613,9 +657,14 @@ export class MjolnirAbilities {
         gt.rotation.x = Math.sin(ch.phase + k * 0.9) * 0.16;
       });
       ch.dustT -= dt;
-      if (ch.dustT <= 0 && ctx.realVfx) {
-        ch.dustT = 0.07;
-        ctx.realVfx.dustBurst(ch.group.position, 2.2, 3, { size: 1.25 });
+      if (ch.dustT <= 0) {
+        ch.dustT = 0.09;
+        if (ctx.realVfx) ctx.realVfx.dustBurst(ch.group.position, 2.2, 3, { size: 1.25 });
+        if (ctx.destroy && this._carveBudget > 0) {
+          this._carveBudget--;
+          ctx.destroy(ch.group.position.clone().add(_v.set(0, 0.9, 0)), cfg.carveR, { filter: ctx.WOOD_ONLY, push: 16, debris: 0.4, maxDebris: 16, quiet: true });
+        }
+        if (ctx.effects.crack && Math.random() < 0.35) ctx.effects.crack(ch.group.position, _up, 2.0);
       }
       ch.sparkT -= dt;
       if (ch.sparkT <= 0 && ctx.realVfx) {
@@ -689,6 +738,8 @@ export class MjolnirAbilities {
       this.stormFlash = 0.65;
       ctx.effects.shakeAmt += 0.18;
       if (ctx.effects.flashLight) ctx.effects.flashLight(pt, cfg.color, 18, 5.8, 0.22);
+      if (ctx.destroy) ctx.destroy(pt.clone(), cfg.carveR, { push: 14, debris: 0.32, maxDebris: 20, chunky: true, hot: 0.45, quiet: true });
+      if (ctx.effects.crack) ctx.effects.crack(pt, _up, cfg.crackR);
       if (ctx.realVfx) {
         ctx.realVfx.flash(pt, 2.4, 0.1, [1.5, 2.6, 3.8]);
         ctx.realVfx.sparkBurst(pt, null, 12, [1.3, 2.6, 3.8], 14);
@@ -754,7 +805,7 @@ export class MjolnirAbilities {
       }
 
       // Hit check: enemy proximity or ground/wall impact
-      let hit = false, hitPt = m.pos, hitE = null;
+      let hit = false, hitPt = m.pos, hitE = null, hitN = _up;
       if (ctx.enemies && ctx.enemies.enemies) {
         for (const e of ctx.enemies.enemies) {
           if (!e.alive) continue;
@@ -765,7 +816,7 @@ export class MjolnirAbilities {
       }
       if (!hit && ctx.world) {
         const hw = ctx.world.raycast(m.pos, _v2, Math.max(0.5, step * 0.65), SEE_THROUGH);
-        if (hw) { hit = true; hitPt = hw.point.clone(); }
+        if (hw) { hit = true; hitPt = hw.point.clone(); hitN = hw.normal || _up; }
         else if (m.pos.y < -1) { hit = true; hitPt = m.pos.clone().setY(0.15); }
       }
 
@@ -778,6 +829,12 @@ export class MjolnirAbilities {
         if (rv) {
           rv.flash(hitPt, 1.55, 0.1, [1.4, 2.7, 4.0]);
           rv.sparkBurst(hitPt, null, 10, [1.4, 2.7, 4.0], 14);
+        }
+        if (ctx.destroy && this._carveBudget > 0) {
+          this._carveBudget--;
+          const cr = Math.max(1.35, Math.min(wcfg.missileCarveR || 1.9, m.blastR * 0.34));
+          ctx.destroy(hitPt.clone(), cr, { push: 15, debris: 0.36, maxDebris: 24, chunky: true, hot: 0.42, quiet: true });
+          if (ctx.effects.crack) ctx.effects.crack(hitPt, hitN, cr * 1.38);
         }
         if (ctx.effects && ctx.effects.flashLight) ctx.effects.flashLight(hitPt, [0.45, 0.88, 1.0], 12, 4.6, 0.16);
         audio.mjolnirBolt(hitPt);
@@ -852,15 +909,18 @@ export class MjolnirAbilities {
     for (const [id, ui] of Object.entries(this._ui)) {
       const c = ui.cfg;
       if (id === 'storm') {
-        const pct = Math.min(100, Math.round((this.stormKills / c.killsRequired) * 100));
-        ui.fill.style.height = this.stormT > 0 ? `${Math.round((this.stormT / c.duration) * 100)}%` : `${pct}%`;
+        const pct = this.stormT > 0 ? Math.min(1, this.stormT / c.duration) : Math.min(1, this.stormKills / c.killsRequired);
+        ui.btn.style.setProperty('--cd-deg', `${Math.round(pct * 360)}deg`);
+        ui.fill.style.height = '0%';
         ui.btn.classList.toggle('ult-ready', this.stormReady);
         ui.btn.classList.toggle('active-buff', this.stormT > 0);
         ui.btn.classList.toggle('on-cd', !this.stormReady && this.stormT <= 0);
         ui.sub.textContent = this.stormT > 0 ? `${Math.ceil(this.stormT)}s` : this.stormReady ? (isTouch ? 'READY' : c.keyLabel) : `${this.stormKills}/${c.killsRequired}`;
       } else {
         const left = this.cd[id] || 0;
-        ui.fill.style.height = left > 0 ? `${Math.round((left / c.cooldown) * 100)}%` : '0%';
+        const frac = id === 'belt' && this.beltT > 0 ? (this.beltT / c.duration) : left > 0 ? (1 - left / c.cooldown) : 1;
+        ui.btn.style.setProperty('--cd-deg', `${Math.round(clamp(frac, 0, 1) * 360)}deg`);
+        ui.fill.style.height = '0%';
         ui.btn.classList.toggle('on-cd', left > 0);
         ui.btn.classList.toggle('active-buff', id === 'belt' && this.beltT > 0);
         ui.sub.textContent = id === 'belt' && this.beltT > 0 ? `${Math.ceil(this.beltT)}s` : left > 0 ? `${Math.ceil(left)}s` : (isTouch ? '' : c.keyLabel);
@@ -869,6 +929,7 @@ export class MjolnirAbilities {
   }
 
   update(dt) {
+    this._carveBudget = 3; // cap voxel carves per frame for rock-solid 60 FPS during barrages
     for (const k of Object.keys(this.cd)) if (this.cd[k] > 0) this.cd[k] = Math.max(0, this.cd[k] - dt);
     if (this.beltT > 0) this.beltT = Math.max(0, this.beltT - dt);
 

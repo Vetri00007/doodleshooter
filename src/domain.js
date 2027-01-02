@@ -93,7 +93,7 @@ function curvedRoofGeo(bottomR, topR, h) {
 
 export class Domain {
   constructor(ctx) {
-    this.ctx = ctx; this.state = 'idle'; this.t = 0; this.cd = 0; this.center = new THREE.Vector3(); this.r = 0; this.k = 0; this.flash = 0; this.age = 0;
+    this.ctx = ctx; this.state = 'idle'; this.t = 0; this.cd = 0; this.cdMax = DOMAIN_COOLDOWN; this.center = new THREE.Vector3(); this.r = 0; this.k = 0; this.flash = 0; this.age = 0;
     this.remote = false; this.timeScaleEnemies = 1;
     this.style = 'shrine';
     this.critMul = 1.0;
