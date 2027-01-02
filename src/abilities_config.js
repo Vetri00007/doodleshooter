@@ -81,17 +81,22 @@ export const MJOLNIR_CFG = {
   },
 };
 
-// Pre-declared for Phase 2 (Isra, Frost Sorceress AI ally)
+// Phase 2: Isra, Frost Sorceress AI ally — all values live here
 export const ISRA_CFG = {
   height: 1.78,
+  golemHeight: 2.55,
   followDist: 5.5,
   engageRange: 28,
-  shards:     { count: 5, damage: 15, cooldown: 2.0, speed: 30, spread: 0.14 },
-  freezeBurst:{ radius: 5.0, freezeDur: 3.0, cooldown: 12.0 },
+  assets: {
+    israUrl: './assets/models/isra/isra.glb',
+    golemUrl: './assets/models/isra/ice_golem.glb',
+  },
+  shards:     { count: 5, damage: 15, cooldown: 2.0, speed: 30, spread: 0.14, hitRadius: 0.85 },
+  freezeBurst:{ radius: 5.0, freezeDur: 3.0, cooldown: 12.0, damage: 22 },
   iceWall:    { width: 6.0, height: 3.2, depth: 0.9, duration: 5.0, cooldown: 15.0 },
-  blizzard:   { radius: 8.0, duration: 6.0, slowMult: 0.5, dps: 10, cooldown: 25.0 },
+  blizzard:   { radius: 8.0, duration: 6.0, slowMult: 0.5, dps: 10, cooldown: 25.0, snowCount: { low: 100, balanced: 200, high: 340 } },
   frostArmor: { damageTakenMult: 0.5, duration: 6.0, cooldown: 20.0 },
-  iceGolem:   { duration: 15.0, cooldown: 40.0, hp: 500, damage: 28, tauntRadius: 12 },
-  healingSnow:{ healFrac: 0.30, cooldown: 30.0, radius: 5.5 },
-  deepWinter: { freezeDur: 4.0, killsRequired: 12 },
+  iceGolem:   { duration: 15.0, cooldown: 40.0, hp: 500, damage: 28, tauntRadius: 12, speed: 4.8, attackRange: 2.4, attackCd: 1.1 },
+  healingSnow:{ healFrac: 0.30, cooldown: 30.0, radius: 5.5, duration: 1.8 },
+  deepWinter: { freezeDur: 4.0, killsRequired: 12, snowCount: { low: 140, balanced: 260, high: 420 } },
 };

@@ -1,6 +1,6 @@
 // Offline-capable Service Worker for Kingdom of Dawn PWA.
 // Network-first for HTML/JS/CSS so updates ship right away; cache-first for heavy assets/vendor.
-const CACHE_NAME = 'kod-v15-m1b';
+const CACHE_NAME = 'kod-v15-m2';
 const SHELL = [
   './',
   './index.html',
@@ -60,6 +60,8 @@ const SHELL = [
   './assets/models/mjolnir/hero_viking.glb',
   './assets/models/mjolnir/billy_goat.glb',
   './assets/models/mjolnir/war_chariot.glb',
+  './assets/models/isra/isra.glb',
+  './assets/models/isra/ice_golem.glb',
 ];
 
 self.addEventListener('install', (e) => {

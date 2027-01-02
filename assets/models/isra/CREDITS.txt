@@ -1,0 +1,11 @@
+Phase 2 Isra (Frost Sorceress) & Ice Golem 3D Assets — CC0 1.0 Universal (no login required)
+
+- isra.glb (324 KB, 4,800 tris, 512x512 JPEG PBR)
+  Source: Mint.gg "Female Sorceress" (https://mint.gg/free-3d-models/female-sorceress)
+  License: CC0 1.0 Universal
+  Modifications: Meshopt-simplified from 19,942 tris; texture recolored from indigo/lavender to deep teal hooded robe, bronze trim, and pale ice-blue crystal; runtime silver braid and pale blue crystal glow added in src/isra.js.
+
+- ice_golem.glb (268 KB, 4,200 tris, 512x512 JPEG PBR)
+  Source: Mint.gg "Stone Golem" (https://mint.gg/free-3d-models/stone-golem)
+  License: CC0 1.0 Universal
+  Modifications: Meshopt-simplified from 19,696 tris; stone & moss recolored to glacial ice-blue stone with white frost patches and intensified cyan runes.

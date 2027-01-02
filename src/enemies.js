@@ -577,7 +577,8 @@ export class EnemyManager {
     }
     amount *= this.mods.damage;
     const isMjAbility = typeof info.source === 'string' && info.source.startsWith('mjolnir_') && info.source !== 'mjolnir_hammer';
-    if (!isMjAbility && info.source !== 'blast') amount *= WEAPON_BOOST.damageMult;
+    const isIsra = typeof info.source === 'string' && info.source.startsWith('isra_');
+    if (!isMjAbility && !isIsra && info.source !== 'blast') amount *= WEAPON_BOOST.damageMult;
     const D = this.ctx.domain, P = this.ctx.player;
     if (P && P.overchargeT > 0) amount *= 1.5;
     if (this.ctx.mjolnir && this.ctx.mjolnir.dmgMult > 1) amount *= this.ctx.mjolnir.dmgMult;
@@ -1103,9 +1104,17 @@ export class EnemyManager {
         const d = Math.sqrt(d2); const push = (rr - d) * 9; a.body.vel.x -= dx / d * push; a.body.vel.z -= dz / d * push; b.body.vel.x += dx / d * push; b.body.vel.z += dz / d * push; } }
   }
   _steer(e, dt, gx, gz, speed, accel) {
-    const b = e.body; let dx = gx - b.pos.x, dz = gz - b.pos.z; const l = Math.hypot(dx, dz);
+    const b = e.body;
+    if (this.ctx.isra) {
+      if (this.ctx.isra.walls.length) this.ctx.isra.resolveWall(e);
+      if (this.ctx.isra.golems.length) {
+        const tg = this.ctx.isra.getTauntTarget(b.pos);
+        if (tg) { gx = tg.pos.x; gz = tg.pos.z; }
+      }
+    }
+    let dx = gx - b.pos.x, dz = gz - b.pos.z; const l = Math.hypot(dx, dz);
     if (l < 1e-4) { b.vel.x = damp(b.vel.x, 0, 8, dt); b.vel.z = damp(b.vel.z, 0, 8, dt); return; }
-    dx /= l; dz /= l; const a = (b.onGround ? accel : accel * 0.3) * dt; speed *= this.mods.speed * (e.cripple ?? 1) * (e.frostT > 0 ? 0.38 : 1);
+    dx /= l; dz /= l; const a = (b.onGround ? accel : accel * 0.3) * dt; speed *= this.mods.speed * (e.cripple ?? 1) * (e.frostT > 0 ? 0.5 : 1);
     b.vel.x += clamp(dx * speed - b.vel.x, -a, a); b.vel.z += clamp(dz * speed - b.vel.z, -a, a); e.yawT = Math.atan2(dx, dz);
   }
   _groundAhead(e, dx, dz) { _v.set(e.body.pos.x + dx * 0.9, e.body.pos.y + 0.5, e.body.pos.z + dz * 0.9); return this.ctx.world.raycast(_v, _d.set(0, -1, 0), 3.5) !== null; }

@@ -698,4 +698,40 @@ Sfx.prototype.mjolnirStorm = function () {
   this.noise({ dur: 1.2, type: 'lowpass', freq: 850, freqEnd: 240, q: 0.4, gain: 0.34 });
 };
 
+// Phase 2 Isra (Frost Sorceress) procedural Web Audio SFX
+Sfx.prototype.israShards = function (pos) {
+  this.tone({ freq: 1480, freqEnd: 820, dur: 0.16, type: 'triangle', gain: 0.18, pos });
+  this.noise({ dur: 0.14, type: 'highpass', freq: 3400, gain: 0.18, pos });
+};
+Sfx.prototype.israFreezeBurst = function (pos) {
+  this.tone({ freq: 1240, freqEnd: 240, dur: 0.38, type: 'sine', gain: 0.28, pos });
+  this.noise({ dur: 0.42, type: 'bandpass', freq: 2900, freqEnd: 900, q: 1.1, gain: 0.28, pos });
+};
+Sfx.prototype.israIceWall = function (pos) {
+  this.tone({ freq: 180, freqEnd: 64, dur: 0.45, type: 'triangle', gain: 0.32, pos });
+  this.tone({ freq: 920, freqEnd: 1380, dur: 0.32, type: 'sine', gain: 0.16, pos });
+  this.noise({ dur: 0.36, type: 'bandpass', freq: 1600, freqEnd: 2800, q: 0.8, gain: 0.22, pos });
+};
+Sfx.prototype.israBlizzard = function (pos) {
+  this.noise({ dur: 1.15, type: 'bandpass', freq: 1100, freqEnd: 2100, q: 0.6, gain: 0.24, pos });
+  this.tone({ freq: 440, freqEnd: 330, dur: 0.7, type: 'sine', gain: 0.14, pos });
+};
+Sfx.prototype.israFrostArmor = function () {
+  this.tone({ freq: 523, freqEnd: 1046, dur: 0.45, type: 'sine', gain: 0.2 });
+  this.tone({ freq: 784, freqEnd: 1568, dur: 0.42, type: 'triangle', gain: 0.14, delay: 0.05 });
+};
+Sfx.prototype.israGolem = function (pos) {
+  this.tone({ freq: 112, freqEnd: 46, dur: 0.65, type: 'sawtooth', gain: 0.26, pos });
+  this.noise({ dur: 0.5, type: 'lowpass', freq: 520, freqEnd: 160, q: 0.8, gain: 0.28, pos });
+};
+Sfx.prototype.israHealSnow = function () {
+  this.tone({ freq: 659, freqEnd: 988, dur: 0.4, type: 'sine', gain: 0.16 });
+  this.tone({ freq: 880, freqEnd: 1319, dur: 0.48, type: 'sine', gain: 0.14, delay: 0.09 });
+};
+Sfx.prototype.israDeepWinter = function () {
+  this.tone({ freq: 146, freqEnd: 55, dur: 1.25, type: 'triangle', gain: 0.28 });
+  this.tone({ freq: 1175, freqEnd: 587, dur: 1.0, type: 'sine', gain: 0.18 });
+  this.noise({ dur: 1.3, type: 'bandpass', freq: 2600, freqEnd: 820, q: 0.6, gain: 0.3 });
+};
+
 export const audio = new Sfx();

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { makeBody } from './physics.js';
 import { makeInkMaterial, INK, markViewModel } from './render.js';
 import { WEAPON_REGISTRY, DEFAULT_QUICKBAR_IDS } from './weapon_registry.js';
+import { ISRA_CFG } from './abilities_config.js';
 // the dome shell and anything else flagged this way cannot be hooked
 const NO_GRAPPLE = (b) => !!b.data.noGrapple;
 const STAM_FIRE = 0.09, STAM_DRAIN = 0.08, STAM_GROUND = 0.4, STAM_AIR = 0.2, STAM_MIN = 0.18, STAM_PAUSE = 0.5, PARRY_WINDOW = 0.55;
@@ -124,6 +125,7 @@ export class Player {
       else if (this.isBlocking) amount *= 0.15;
       else if (this.weapon.slashT > 0 || this.weapon.ignitedT > 0) amount *= 0.55;
     }
+    if (this.ctx.isra && this.ctx.isra.frostArmorT > 0) amount *= ISRA_CFG.frostArmor.damageTakenMult;
     if (this.shield > 0) {
       const abs = Math.min(this.shield, amount);
       this.shield -= abs; amount -= abs;

@@ -29,6 +29,7 @@ import { loadHeroAvatar, heroAsset, PlayerHeroShadow } from './player_avatar.js'
 import { loadEnemyModels, enemyAssets } from './enemy_models.js';
 import { loadWeaponModels, weaponAssets } from './weapon_models.js';
 import { MjolnirAbilities, loadMjolnirAssets, mjolnirAssets } from './mjolnir.js';
+import { IsraAlly, loadIsraAssets, israAssets } from './isra.js';
 import { MobileControls, TOUCH_DEFAULTS, SENS_PRESETS, resolveTouchEnabled, computeAimAssistFactor, encodeShareCode, decodeShareCode } from './mobile.js';
 
 const canvas = document.getElementById('c');
@@ -116,6 +117,7 @@ const ctx = { scene: R.scene, camera: R.camera, world, level, nav, input, hud, e
 ctx.spellfx = new SpellFX(ctx);
 ctx.domain = new Domain(ctx);
 ctx.mjolnir = new MjolnirAbilities(ctx);
+ctx.isra = new IsraAlly(ctx);
 wireVoxels(); levelLights();
 // every explosion flashes the walls around it
 { const boom0 = effects.boom.bind(effects); effects.boom = (pos, r = 5) => { R.addLight({ pos: pos.clone().add(new THREE.Vector3(0, 0.8, 0)), color: [1.0, 0.55, 0.22], radius: r * 2.6, intensity: 4.5, life: 0.7 }); boom0(pos, r); }; }
@@ -369,6 +371,10 @@ loadWeaponModels().then(() => {
 loadMjolnirAssets().then(() => {
   if (window.__game) window.__game.mjolnirReady = !!mjolnirAssets.ready;
 });
+loadIsraAssets().then(() => {
+  if (window.__game) window.__game.israReady = !!israAssets.ready;
+  if (israAssets.isra && ctx.isra) ctx.isra.ensureBuilt();
+});
 loadMaterials().then(() => { R.invalidateStaticShadows(); if (window.__game) window.__game.matsReady = true; }).catch((e) => console.warn('materials did not load', e));   // the castle's textures
 R.loadHDRI('./assets/hdri/plains_sunset_1k.hdr').catch((e) => console.warn('HDRI did not load; using procedural sky', e));
 nature = new Nature(R.scene, { arena: false, name: 'Castle' }, settings.quality || 'balanced');
@@ -383,7 +389,7 @@ const remote = new Map();      // peer id -> RemotePlayer
 const lobby = { players: new Map(), hostId: null, isPublic: true, status: '', code: '', map: null };
 const scores = new Map();      // peer id -> { name, kills, deaths }
 let screen = 'main';           // which start-screen panel is showing: main | online | lobby
-window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile, nature, castleProps, playerShadow, mjolnir: ctx.mjolnir, matsReady: false, soldierReady: !!soldierAsset.ready, heroReady: !!heroAsset.ready, enemyModelsReady: !!enemyAssets.ready, weaponModelsReady: !!weaponAssets.ready, mjolnirReady: !!mjolnirAssets.ready };
+window.__game = { ctx, game, player, enemies, nav, world, level, hud, effects, input, net, remote, lobby, scores, mobile, nature, castleProps, playerShadow, mjolnir: ctx.mjolnir, isra: ctx.isra, matsReady: false, soldierReady: !!soldierAsset.ready, heroReady: !!heroAsset.ready, enemyModelsReady: !!enemyAssets.ready, weaponModelsReady: !!weaponAssets.ready, mjolnirReady: !!mjolnirAssets.ready, israReady: !!israAssets.ready };
 
 // anything a bullet or a blade can hit besides enemies
 ctx.targets = () => [player, ...remote.values()];
@@ -674,6 +680,7 @@ enemies.onKill = (e, info, over) => {
   game.kills++; game.combo++; game.comboT = 3.5; game.maxCombo = Math.max(game.maxCombo || 0, game.combo);
   if (ctx.domain) ctx.domain.onKillInside(e.center);
   if (ctx.mjolnir) ctx.mjolnir.onKill();
+  if (ctx.isra) ctx.isra.onKill();
   let label = e.T.name, pts = e.T.score;
   if (info.crit) { label = 'Headshot'; pts += 60; }
   if (info.source === 'katana') { label = over ? 'Cut in two' : 'Cut down'; pts += 50; }
@@ -1444,7 +1451,7 @@ function resetGame() {
   // a new run gets a fresh castle if the last one was knocked about
   if (level.breakables.some((b) => !b.alive) || (level.vox && level.vox.everChanged)) setLevel(loadedKey, arenaLoaded, true);
   closeWeaponWheel();
-  enemies.clear(); effects.clear(); realVfx.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); if (ctx.mjolnir) ctx.mjolnir.reset(); hud.cinema(false); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
+  enemies.clear(); effects.clear(); realVfx.clear(); ctx.spellfx.clear(); R.clearCut && R.clearCut(); ctx.domain.reset(); if (ctx.mjolnir) ctx.mjolnir.reset(); if (ctx.isra) ctx.isra.reset(); hud.cinema(false); for (const p of pickups) R.scene.remove(p.mesh); pickups.length = 0; pickupClock = 0;
   player.maxHp = online() ? 110 : 120; player.regenDelay = online() ? 4 : 4.5; player.regenRate = online() ? 14 : 11;
   player.reset(level.playerStart); player.name = myName; player.lastHitBy = null; player.lastHit = null; enemies.mods.speed = 1; enemies.mods.damage = 1; hud.setModifier(''); hud.setBoss(null, null); game.boss = null; endFocus(); game.katanaStreak = 0; game.castleFallen = false; hud.setCastleIntegrity(100);
   game.score = 0; game.kills = 0; game.combo = 0; game.maxCombo = 0; game.wave = 0; game.intermission = 0; game.queue = []; game.time = 0; game.over = null; game.matchT = 0; hud.setScore(0, 0); hud.setTimer(''); hud.setPvpScore(null); hud.setWave(1, 0); hud.setBoard(null);
@@ -1599,7 +1606,7 @@ function step(now) {
       if (playerShadow) playerShadow.update(sdt, st === 'play', false);
       enemies.update(sdt * ctx.domain.timeScaleEnemies); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); netUpdate(sdt);
     } else {
-      player.update(sdt); if (playerShadow) playerShadow.update(sdt, st === 'play', !!player.firing); enemies.update(sdt * ctx.domain.timeScaleEnemies); if (ctx.mjolnir) ctx.mjolnir.update(sdt); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(sdt);
+      player.update(sdt); if (playerShadow) playerShadow.update(sdt, st === 'play', !!player.firing); enemies.update(sdt * ctx.domain.timeScaleEnemies); if (ctx.mjolnir) ctx.mjolnir.update(sdt); if (ctx.isra) ctx.isra.update(sdt); effects.update(sdt); realVfx.update(sdt); ctx.spellfx.update(sdt); updatePickups(sdt); netUpdate(sdt);
     }
     if (st === 'play' && !online() && !ctx.domain.cutscene && !game.wheelOpen) updateWaves(sdt);
     if (online()) updateArenaPickups(dt);
@@ -1633,6 +1640,7 @@ function step(now) {
   }
   ctx.domain.update(dt);
   if (ctx.mjolnir) ctx.mjolnir.syncBar();
+  if (ctx.isra) ctx.isra.syncHud();
   // Dragon's Breath lights up what it's burning
   { const on = player.alive && player.firing && player.weapon.kind === 'flame';
     if (on && !breathLight) breathLight = R.addLight({ pos: player.eye, color: [1.0, 0.5, 0.18], radius: 9, intensity: 0, flicker: true });
