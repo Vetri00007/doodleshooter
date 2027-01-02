@@ -94,6 +94,25 @@ function wireVoxels() {
     return false;
   };
   vw.onRepair = (pos, n) => { if (n > 8 && Math.random() < 0.3) audio.bulletImpact(pos); };
+  vw.onDamageStage = (pos, stage, r = 1.8) => {
+    const cP = new THREE.Vector3(pos.x, pos.y, pos.z);
+    const rr = Math.max(1.2, r);
+    const crN = stage === 1 ? 2 : stage === 2 ? 3 : 4;
+    for (let i = 0; i < crN; i++) {
+      const a = (i / crN) * Math.PI * 2 + Math.random() * 0.5;
+      const off = new THREE.Vector3(Math.cos(a) * rr * 0.92, (Math.random() - 0.3) * rr * 0.7, Math.sin(a) * rr * 0.92);
+      effects.crack(cP.clone().add(off), off.clone().normalize().negate(), 1.1 + stage * 0.45 + Math.random() * 0.4, INK.BLACK);
+    }
+    if (stage >= 2) {
+      const chunks = stage === 2 ? 6 : 14;
+      for (let i = 0; i < chunks; i++) {
+        const sp = cP.clone().add(new THREE.Vector3((Math.random() - 0.5) * rr * 1.4, (Math.random() - 0.2) * rr * 0.8, (Math.random() - 0.5) * rr * 1.4));
+        const sv = new THREE.Vector3((Math.random() - 0.5) * (stage * 2.4), 1.5 + Math.random() * (stage * 1.8), (Math.random() - 0.5) * (stage * 2.4));
+        vw.rubble.spawn(sp, sv, 0.22 + Math.random() * 0.24 * stage, i % 3 === 0 ? INK.STEEL : INK.BLUE);
+      }
+      if (vw.fx && vw.fx.smoke && vw.fx.smoke.spawn) vw.fx.smoke.spawn(cP, { size: 0.45 + stage * 0.2, rise: 0.9, life: 1.8, spread: 0.7, hot: 0 });
+    }
+  };
   vw.setRepairMode(localStorage.getItem('doodle_repair_mode') || 'timed');
   vw.onDetach = (c, n) => { if (n > 40) audio.crumble(c, Math.min(1, n / 2000)); };
   // a falling piece lands: whatever is under it is crushed
@@ -1674,12 +1693,19 @@ function step(now) {
   if ((st === 'play' || st === 'dead') && !game.menu && settings.quality !== 'low') {
     dustT -= dt;
     if (dustT <= 0) {
-      dustT = st === 'dead' ? 0.08 : (settings.quality === 'high' ? 0.11 : 0.14);
+      const isNight = R._todName === 'stormy_night';
+      dustT = isNight ? 0.045 : (st === 'dead' ? 0.08 : (settings.quality === 'high' ? 0.09 : 0.13));
       const epos = st === 'dead' ? R.camera.position : player.eye;
-      const isEmber = Math.random() < (st === 'dead' ? 0.52 : (settings.quality === 'high' ? 0.34 : 0.24));
-      _dustPos.set(epos.x + (Math.random() - 0.5) * 22, Math.max(0.6, epos.y + (Math.random() - 0.45) * 6.5), epos.z + (Math.random() - 0.5) * 22);
-      _dustVel.set((Math.random() - 0.5) * (isEmber ? 0.85 : 0.45), (isEmber ? 0.35 : 0.14) + Math.random() * 0.28, (Math.random() - 0.5) * (isEmber ? 0.85 : 0.45));
-      effects._spawn('drop', _dustPos, _dustVel, { size: isEmber ? 0.024 + Math.random() * 0.02 : 0.025 + Math.random() * 0.02, life: isEmber ? 2.2 + Math.random() * 1.4 : 2.6 + Math.random() * 1.4, ink: isEmber ? (st === 'dead' ? INK.RED : INK.FIRE) : INK.GOLD, gravity: isEmber ? -0.14 : -0.04, drag: 0.32, collide: null, grow: 1.0, shrink: true });
+      if (isNight && st !== 'dead') {
+        _dustPos.set(epos.x + (Math.random() - 0.5) * 24, epos.y + 4.5 + Math.random() * 5.0, epos.z + (Math.random() - 0.5) * 24);
+        _dustVel.set(-1.6 + (Math.random() - 0.5) * 0.8, -11.5 - Math.random() * 3.0, -1.2 + (Math.random() - 0.5) * 0.8);
+        effects._spawn('drop', _dustPos, _dustVel, { size: 0.022 + Math.random() * 0.012, life: 0.9 + Math.random() * 0.35, ink: INK.BOLT, gravity: 4.5, drag: 0.05, collide: null, grow: 1.0, shrink: false });
+      } else {
+        const isEmber = Math.random() < (st === 'dead' ? 0.52 : (settings.quality === 'high' ? 0.30 : 0.22));
+        _dustPos.set(epos.x + (Math.random() - 0.5) * 22, Math.max(0.6, epos.y + (Math.random() - 0.45) * 6.5), epos.z + (Math.random() - 0.5) * 22);
+        _dustVel.set((Math.random() - 0.5) * (isEmber ? 0.85 : 0.55) + 0.18, (isEmber ? 0.35 : 0.14) + Math.random() * 0.28, (Math.random() - 0.5) * (isEmber ? 0.85 : 0.55));
+        effects._spawn('drop', _dustPos, _dustVel, { size: isEmber ? 0.024 + Math.random() * 0.02 : 0.028 + Math.random() * 0.022, life: isEmber ? 2.2 + Math.random() * 1.4 : 2.8 + Math.random() * 1.4, ink: isEmber ? (st === 'dead' ? INK.RED : INK.FIRE) : INK.GOLD, gravity: isEmber ? -0.14 : -0.03, drag: 0.30, collide: null, grow: 1.0, shrink: true });
+      }
     }
   }
   const w = player.weapon;

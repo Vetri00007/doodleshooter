@@ -177,7 +177,16 @@ void main() {
   #else
     vColorData = vec4(0.0, 0.0, 0.0, -1.0);
   #endif
-  if (uSway > 0.5) {
+  if (uSway > 1.5) {
+    // Hanging castle banners wave smoothly in the wind (anchored at top crossbar uv.y = 1)
+    float hang = clamp(1.0 - uv.y, 0.0, 1.0);
+    float env = hang * hang;
+    vec3 wpB = (modelMatrix * vec4(transformed, 1.0)).xyz;
+    float wave = sin(uTime * 2.6 + wpB.x * 0.25 + wpB.z * 0.25 + hang * 3.8) * 0.22
+               + sin(uTime * 4.4 - hang * 6.5 + wpB.x * 0.6) * 0.07;
+    transformed += objectNormal * wave * env;
+    transformed.x += sin(uTime * 1.4 + wpB.z * 0.2) * 0.06 * env;
+  } else if (uSway > 0.5) {
     // grass and flowers lean in the wind and shade like the ground they grow from
     float h = max(position.y, 0.0);
     vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
@@ -262,12 +271,12 @@ void main() {
           vec2 uvD = bw.x > max(bw.y, bw.z) ? ux : bw.y > bw.z ? uy : uz;
           if (hc < 0.07 && uRough >= 0.0) c = mix(c, texture(tMatC, vec3(uvD * 1.3, uRough)).rgb * vec3(1.16, 1.12, 1.06) * (0.90 + hc * 1.5), 0.35);
           float wetN = cutNoise(vWorld.xz * 0.18 + vWorld.y * 0.21) * 0.65 + cutNoise(vWorld.xz * 0.6 - vWorld.y * 0.5) * 0.35;
-          float streak = smoothstep(0.46, 0.84, cutNoise(vec2(vWorld.x * 0.72 + vWorld.z * 0.72, vWorld.y * 0.14))) * (1.0 - abs(nw.y));
-          float moss = clamp(wetN * 1.7 - 0.85 + (1.0 - smoothstep(0.0, 2.8, vWorld.y)) * 0.75 + max(nw.y, 0.0) * 0.25, 0.0, 1.0);
-          if (uMoss >= 0.0 && moss > 0.01) { vec3 mc = texture(tMatC, vec3(uvD, uMoss)).rgb * vec3(0.95, 1.0, 0.9); c = mix(c, mc, smoothstep(0.15, 0.75, moss)); if (packR >= 0.0) packR = mix(packR, 0.9, smoothstep(0.15, 0.75, moss)); }
-          c *= 1.0 - streak * 0.20;
-          if (packR >= 0.0) packR = clamp(packR - streak * 0.18, 0.18, 0.98);
-          c *= mix(0.68, 1.0, smoothstep(0.0, 1.8, vWorld.y + 0.3 * wetN));
+          float streak = smoothstep(0.42, 0.80, cutNoise(vec2(vWorld.x * 0.72 + vWorld.z * 0.72, vWorld.y * 0.13))) * (1.0 - abs(nw.y));
+          float moss = clamp(wetN * 1.85 - 0.82 + (1.0 - smoothstep(0.0, 3.2, vWorld.y)) * 0.85 + max(nw.y, 0.0) * 0.30, 0.0, 1.0);
+          if (uMoss >= 0.0 && moss > 0.01) { vec3 mc = texture(tMatC, vec3(uvD, uMoss)).rgb * vec3(0.90, 0.98, 0.84); c = mix(c, mc, smoothstep(0.14, 0.72, moss)); if (packR >= 0.0) packR = mix(packR, 0.9, smoothstep(0.14, 0.72, moss)); }
+          c *= 1.0 - streak * 0.26;
+          if (packR >= 0.0) packR = clamp(packR - streak * 0.20, 0.18, 0.98);
+          c *= mix(0.64, 1.0, smoothstep(0.0, 2.0, vWorld.y + 0.3 * wetN));
         }
       } else if (id == 3) {
         // weathered timber: damp splash darkening near ground and subtle broad plank age variation
@@ -338,7 +347,7 @@ void main() {
 export function makeInkMaterial(opts = {}) {
   const m = new THREE.ShaderMaterial({
     uniforms: {
-      uInk: { value: opts.ink ?? INK.BLUE }, uFill: { value: opts.fill ? 1 : 0 }, uSway: { value: opts.sway ? 1 : 0 }, uView: { value: opts.view ? 1 : 0 },
+      uInk: { value: opts.ink ?? INK.BLUE }, uFill: { value: opts.fill ? 1 : 0 }, uSway: { value: opts.clothWave ? 2 : opts.sway ? 1 : 0 }, uView: { value: opts.view ? 1 : 0 },
       uTime: shared.uTime, ...CUT_UNIFORMS(),
     },
     vertexShader: inkVert, fragmentShader: inkFrag, side: opts.side ?? THREE.FrontSide,
@@ -346,7 +355,7 @@ export function makeInkMaterial(opts = {}) {
   if (opts.vertexInk) { m.defines = { VERTEX_INK: 1, NO_CUT: 1 }; Object.assign(m.uniforms, matShared); }
   // everything else in the world (props, debris, rubble, crates) is textured like the voxels too,
   // unless it glows, is held in first person or sways in the wind
-  else if (opts.matTex ?? !(opts.fill || opts.view || opts.sway || opts.noTex || opts.albedo)) { m.defines = { MAT_TEX: 1, ...(opts.noCut ? { NO_CUT: 1 } : {}) }; Object.assign(m.uniforms, matShared); }
+  else if (opts.matTex ?? !(opts.fill || opts.view || opts.sway || opts.clothWave || opts.noTex || opts.albedo)) { m.defines = { MAT_TEX: 1, ...(opts.noCut ? { NO_CUT: 1 } : {}) }; Object.assign(m.uniforms, matShared); }
   else if (opts.noCut) m.defines = { NO_CUT: 1 };
   if (opts.albedo) {
     m.defines = { ...(m.defines || {}), ALBEDO: 1 };
@@ -800,11 +809,38 @@ void main() {
     // (textures are painted darker than the toon palette: lifted to sit in the same bright world)
     if (albedo) { lit = albC; shd = albC * 0.48; L.a = 0.22; }
     bool isView = s.r > 1.5;
-    float wetK = 0.0, microSpec = (id == 10 || id == 11) ? 0.82 : 0.0, patina = 0.0;
+    float wetK = 0.0, puddleK = 0.0, microSpec = (id == 10 || id == 11) ? 0.82 : 0.0, patina = 0.0;
     vec3 an = abs(wn); bool isFlat = an.y > max(an.x, an.z);
+    bool isWater = (!albedo && id == 8 && isFlat);
+    if (!isView && isWater) {
+      float w1 = sin(wp.x * 1.4 + uTime * 1.8) * cos(wp.z * 1.2 - uTime * 1.4);
+      float w2 = sin(wp.x * 3.1 - wp.z * 2.7 + uTime * 2.6);
+      float w3 = cos(wp.x * 0.7 + wp.z * 0.9 - uTime * 1.1);
+      wn = normalize(vec3((w1 * 0.045 + w2 * 0.025), 1.0, (w3 * 0.04 + w2 * 0.025)));
+      lit = mix(vec3(0.08, 0.24, 0.34), vec3(0.16, 0.38, 0.48), 0.5 + 0.5 * w1);
+      shd = vec3(0.04, 0.11, 0.18);
+      wetK = 1.0;
+    } else if (!isView && albedo && isFlat && wp.y > -0.45 && wp.y < 0.16 && d < 66.0 && wn.y > 0.88) {
+      float notGrass = 1.0 - smoothstep(1.06, 1.24, albC.g / max(albC.r, 0.01));
+      if (notGrass > 0.05) {
+        float pN = vnoise(wp.xz * 0.18 + 4.3) * 0.65 + vnoise(wp.xz * 0.54 - 2.1) * 0.35;
+        float pFade = 1.0 - smoothstep(26.0, 62.0, d);
+        puddleK = smoothstep(0.55, 0.65, pN) * notGrass * pFade;
+        float mudHalo = smoothstep(0.41, 0.57, pN) * (1.0 - puddleK) * notGrass * pFade;
+        lit = mix(lit, lit * vec3(0.68, 0.62, 0.55), mudHalo * 0.55);
+        shd = mix(shd, shd * vec3(0.68, 0.62, 0.55), mudHalo * 0.55);
+        wetK = max(wetK, mudHalo * 0.45 + puddleK);
+        if (puddleK > 0.05) {
+          float pr = sin(wp.x * 5.2 + uTime * 2.1) * cos(wp.z * 4.8 - uTime * 1.7) * 0.018;
+          wn = normalize(mix(wn, vec3(pr, 1.0, pr * 0.8), puddleK * 0.92));
+          lit *= 1.0 - puddleK * 0.32;
+          shd *= 1.0 - puddleK * 0.32;
+        }
+      }
+    }
     vec2 uv = isFlat ? wp.xz : (an.x > an.z ? wp.zy : wp.xy);
     float nearA = 1.0 - smoothstep(10.0, 30.0, d), nearB = 1.0 - smoothstep(3.0, 10.0, d), nearC = 1.0 - smoothstep(0.8, 3.5, d);
-    if (!isView) {
+    if (!isView && !isWater) {
       // Surface detail, all fixed to the world. Each material gets a few layers at different sizes:
       // the big ones carry it from afar, the small ones fade in as you come close, so there is always
       // something at the scale you are looking at, whether across the yard or nose to the wall.
@@ -935,6 +971,8 @@ void main() {
     bool isMetal = (id == 10 || id == 11 || id == 2);
     float texRough = (s.r > 1.01 && s.r < 1.48) ? clamp((s.r - 1.0) / 0.45, 0.05, 0.99) : -1.0;
     float rough = isMetal ? clamp(0.42 - microSpec * 0.24 + patina * 0.32, 0.14, 0.72)
+      : isWater ? 0.07
+      : (puddleK > 0.05) ? mix(0.66, 0.06, puddleK)
       : (id == 16 || id == 19) ? 0.42
       : (id == 8 || id == 23) ? 0.16
       : (texRough >= 0.0) ? clamp(texRough - wetK * 0.35, 0.18, 0.98)
@@ -958,14 +996,14 @@ void main() {
     base = mix(base, base * (1.0 - metallic * 0.55), metallic);
     base += uSunCol * min(specBRDF, vec3(6.0)) * ndlP * sh * (isMetal ? 0.92 : max(L.a, 0.14 + wetK * 0.65) * 0.85);
     // Procedural IBL sky reflection (reflects animated clouds/horizon/sun — or blood eclipse inside Shrine)
-    float reflAmt = isMetal ? (1.0 - rough * 0.75) * 0.52 : max(wetK * 0.45, (id == 16 || id == 19) ? 0.08 : (id == 8) ? 0.28 : 0.0);
+    float reflAmt = isMetal ? (1.0 - rough * 0.75) * 0.52 : isWater ? 0.84 : max(max(puddleK * 0.82, wetK * 0.45), (id == 16 || id == 19) ? 0.08 : (id == 8) ? 0.28 : 0.0);
     if (reflAmt > 0.04) {
       vec3 Rdir = reflect(-Vd, wn);
       float fe = 1.0 - ndv; float fe2 = fe * fe;
       vec3 Fenv = F0 + (max(vec3(1.0 - rough), F0) - F0) * (fe2 * fe2 * fe);
       vec3 domEnv = mix(vec3(0.36, 0.02, 0.036), vec3(0.08, 0.006, 0.014), clamp(Rdir.y * 1.6, 0.0, 1.0)) + vec3(1.3, 0.14, 0.16) * pow(max(dot(Rdir, normalize(vec3(0.1, 0.48, -0.88))), 0.0), 10.0);
       vec3 envC = uDom > 0.92 ? domEnv : (uDom > 0.05 ? mix(skyBase(Rdir), domEnv, uDom) : skyBase(Rdir));
-      base += envC * Fenv * reflAmt * ao;
+      base = (isWater || puddleK > 0.05) ? mix(base, envC * (isWater ? 0.95 : 0.90), clamp(reflAmt * (0.28 + 0.72 * (fe2 * fe2 * fe)) * (isWater ? 1.0 : puddleK), 0.0, 0.82)) : (base + envC * Fenv * reflAmt * ao);
     }
     // crisp atmospheric rim light on upright silhouettes (makes characters & armor pop in shadow)
     float fres = 1.0 - clamp(nV.z, 0.0, 1.0); rimK = smoothstep(0.52, 0.60, fres);
@@ -1027,7 +1065,7 @@ void main() {
     float bd = abs(length(wp - uDomC) - uDomR); col += bdC * (1.0 - smoothstep(0.0, 0.6, bd)) * uDom;
   }
   if (uStorm > 0.0) {
-    col = mix(col, col * vec3(0.42, 0.50, 0.68), uStorm * 0.68);
+    col = mix(col, col * vec3(0.56, 0.64, 0.80), uStorm * 0.58);
     col += vec3(0.28, 0.44, 0.72) * uStormFlash * (0.28 + 0.35 * lightK);
   }
   // aerial perspective: distant things fade into the sky colour of their direction

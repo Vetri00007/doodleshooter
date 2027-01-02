@@ -51,6 +51,13 @@ function ridged(x, z) {
 
 // Smooth heightfield for terrain outside the castle courtyard
 export function terrainHeight(x, z) {
+  // Rectangular moat channel right outside the voxel apron (keeps [-62,62] courtyard untouched)
+  const mb = Math.max(Math.abs(x), Math.abs(z));
+  if (mb >= 61.5 && mb <= 76.5) {
+    const outerE = Math.min(1, Math.max(0, (mb - 61.5) / 2.2)) * Math.min(1, Math.max(0, (76.5 - mb) / 2.6));
+    const sm = outerE * outerE * (3 - 2 * outerE);
+    return -0.35 - 1.05 * sm;
+  }
   const r = Math.hypot(x, z);
   if (r <= FLAT_R) return -0.35;
   const t = Math.min(1, (r - FLAT_R) / 36);
@@ -262,9 +269,17 @@ void main() {
   c = mix(c, rC, rockW);
   // Subtle meadow patch variation breaking up large hillside repetition
   c *= 0.88 + 0.24 * vn(vWorld.xz * 0.009 + 7.4);
+  // Damp mud bank strictly around the moat waterline + crisp high-altitude snow-dusted mountain peaks
+  float mb = max(abs(vWorld.x), abs(vWorld.z));
+  float moatBand = smoothstep(59.8, 62.5, mb) * (1.0 - smoothstep(75.5, 79.0, mb));
+  float bankWet = (1.0 - smoothstep(-0.35, 0.35, vWorld.y)) * moatBand;
+  c = mix(c, dC * vec3(0.46, 0.42, 0.38), bankWet * 0.72);
+  float snowW = smoothstep(42.0, 68.0, vWorld.y + nDetail * 10.0) * smoothstep(0.32, 0.78, nw.y);
+  c = mix(c, vec3(0.86, 0.90, 0.96), snowW * 0.82);
 
   float rough = mix(texture2D(tGrassR, uvG).r, texture2D(tDirtR, uvD).r, dirtW * 0.65);
   rough = mix(rough, texture2D(tRockR, uvR).r, rockW);
+  rough = mix(rough, 0.28, bankWet * 0.65);
 
   float nFade = 1.0 - smoothstep(60.0, 240.0, dist);
   vec3 gn = texture2D(tGrassN, uvG).xyz * 2.0 - 1.0;

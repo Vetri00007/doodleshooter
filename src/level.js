@@ -382,29 +382,98 @@ function buildCastle(B, arena = false) {
     const n = Math.max(1, Math.round(len / 2)); for (let i = 0; i <= n; i++) { const t = i / n; box(x1 + (x2 - x1) * t, y, z1 + (z2 - z1) * t, 0.14, 0.95, 0.14, { noCollide: true, ink: WD }); }
     if (!VW) collider(cx, y, cz, ax ? len : 0.12, 1.0, ax ? 0.12 : len, { noNav: true, noShoot: true });
   }
-  // a hanging banner: a pole, a cloth with a swallowtail and a simple emblem
+  // Shared GPU wind-wave cloth geometry batches (1 draw call per color!) + torch flame collector (2 draw calls total)
+  const _clothGeos = new Map();
+  const pushCloth = (ink, geo) => { if (!_clothGeos.has(ink)) _clothGeos.set(ink, []); _clothGeos.get(ink).push(geo.index ? geo.toNonIndexed() : geo); };
+  const _torchSpots = [];
+  // a hanging banner: iron crossbar with finials and a wind-waving swallowtail cloth with gold emblem
   function banner(x, y, z, face, ink = RF, h = 3) {
     const ax = face === 'x';                               // the cloth faces along x (hangs on a wall running along z)
-    const w = 1.3; box(x, y, z, ax ? 0.06 : w + 0.3, 0.1, ax ? w + 0.3 : 0.06, { noCollide: true, ink: BK });
-    box(x, y - h, z, ax ? 0.05 : w, h, ax ? w : 0.05, { noCollide: true, ink });
-    for (const s of [-1, 1]) { const g = new THREE.ConeGeometry(w / 4, 0.6, 3); g.rotateZ(Math.PI); if (ax) g.rotateY(Math.PI / 2); g.translate(x + (ax ? 0 : s * w / 4), y - h - 0.3, z + (ax ? s * w / 4 : 0)); addGeo(g, ink); }
-    const em = new THREE.TorusGeometry(0.32, 0.07, 4, 10); if (ax) em.rotateY(Math.PI / 2); em.translate(x + (ax ? 0.04 : 0), y - h * 0.45, z + (ax ? 0 : 0.04)); addGeo(em, WD);
+    const w = 1.38;
+    box(x, y, z, ax ? 0.08 : w + 0.38, 0.1, ax ? w + 0.38 : 0.08, { noCollide: true, ink: BK });
+    for (const s of [-1, 1]) {
+      const fx = x + (ax ? 0 : s * (w / 2 + 0.22)), fz = z + (ax ? s * (w / 2 + 0.22) : 0);
+      addGeo(new THREE.SphereGeometry(0.08, 6, 5).translate(fx, y + 0.05, fz), INK.GOLD);
+    }
+    const geo = new THREE.PlaneGeometry(w, h + 0.45, 3, 6);
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      if (uv.getY(i) < 0.05) {
+        const cx = 1 - Math.min(1, Math.abs(pos.getX(i)) / (w * 0.5));
+        pos.setY(i, pos.getY(i) + cx * 0.58);
+      }
+    }
+    if (ax) geo.rotateY(Math.PI / 2);
+    geo.translate(x, y - (h + 0.45) * 0.5, z);
+    geo.computeVertexNormals();
+    pushCloth(ink, geo);
+    const bar = new THREE.PlaneGeometry(w * 0.58, 0.12, 2, 1);
+    if (ax) bar.rotateY(Math.PI / 2);
+    bar.translate(x + (ax ? 0.03 : 0), y - h * 0.36, z + (ax ? 0 : 0.03));
+    bar.computeVertexNormals();
+    pushCloth(INK.GOLD, bar);
   }
-  // a round tower: drum, a ring of merlons and a red cone roof with a pennant
+  // a round tower: drum, a ring of merlons and a red cone roof with a wind-waving pennant
   function tower(x, z, r, h, o = {}) {
     cyl(x, 0, z, r, h, { seg: 16, noCollide: o.noCollide });
     const n = Math.round(r * 3.2); for (let k = 0; k < n; k++) { const a = k / n * TAU; box(x + Math.cos(a) * (r - 0.25), h, z + Math.sin(a) * (r - 0.25), 0.7, 0.8, 0.7, { noCollide: true }); }
-    if (o.roof !== false) { VW.fillCone(x, h + 0.8, z, r + 0.6, r * 1.6, RF); box(x, h + 0.8 + r * 1.6, z, 0.12, 2.4, 0.12, { noCollide: true, ink: BK }); box(x + 0.6, h + 2.6 + r * 1.6, z, 1.2, 0.6, 0.05, { noCollide: true, ink: o.flag ?? WD }); }
+    if (o.roof !== false) {
+      VW.fillCone(x, h + 0.8, z, r + 0.6, r * 1.6, RF);
+      box(x, h + 0.8 + r * 1.6, z, 0.12, 2.4, 0.12, { noCollide: true, ink: BK });
+      const pg = new THREE.PlaneGeometry(1.5, 0.72, 3, 2);
+      pg.translate(x + 0.78, h + 2.8 + r * 1.6, z);
+      pg.computeVertexNormals();
+      pushCloth(o.flag ?? WD, pg);
+    }
     for (const a of [0.5, 2.2, 3.9, 5.4]) box(x + Math.cos(a) * (r + 0.02), h * 0.55, z + Math.sin(a) * (r + 0.02), 0.25, 1.4, 0.25, { noCollide: true, ink: BK });   // arrow slits
   }
-  // an arched gateway in the inner face of the curtain wall, portcullis half raised
+  // an arched gateway with stone voussoirs, keystone, iron portcullis & ajar iron-banded oak double doors (merged into static meshes)
   function gate(x, z, alongX) {
-    const o = { noCollide: true, ink: BK }; const g = new THREE.TorusGeometry(1.45, 0.28, 5, 14, Math.PI); if (!alongX) g.rotateY(Math.PI / 2); g.translate(x, 2.6, z); addGeo(g, ST);
-    if (alongX) { box(x - 1.45, 0, z, 0.55, 2.6, 0.6, { noCollide: true }); box(x + 1.45, 0, z, 0.55, 2.6, 0.6, { noCollide: true }); for (let i = -2; i <= 2; i++) box(x + i * 0.5, 3.2, z, 0.08, 0.9, 0.08, o); box(x, 3.2, z, 2.4, 0.08, 0.08, o); }
-    else { box(x, 0, z - 1.45, 0.6, 2.6, 0.55, { noCollide: true }); box(x, 0, z + 1.45, 0.6, 2.6, 0.55, { noCollide: true }); for (let i = -2; i <= 2; i++) box(x, 3.2, z + i * 0.5, 0.08, 0.9, 0.08, o); box(x, 3.2, z, 0.08, 0.08, 2.4, o); }
+    const o = { noCollide: true, ink: BK };
+    const g = new THREE.TorusGeometry(1.48, 0.30, 5, 14, Math.PI); if (!alongX) g.rotateY(Math.PI / 2); g.translate(x, 2.6, z); addGeo(g, ST);
+    for (let k = 0; k <= 6; k++) {
+      const a = (k / 6) * Math.PI, isKey = k === 3;
+      const vx = x + (alongX ? Math.cos(a) * 1.56 : 0), vz = z + (alongX ? 0 : Math.cos(a) * 1.56), vy = 2.6 + Math.sin(a) * 1.56;
+      const vg = new THREE.BoxGeometry(alongX ? (isKey ? 0.42 : 0.30) : 0.68, isKey ? 0.56 : 0.38, alongX ? 0.68 : (isKey ? 0.42 : 0.30));
+      vg.rotateZ(alongX ? a - Math.PI / 2 : 0); if (!alongX) vg.rotateX(-(a - Math.PI / 2));
+      vg.translate(vx, vy, vz); addGeo(vg, isKey ? INK.STEEL : ST);
+    }
+    if (alongX) {
+      box(x - 1.5, 0, z, 0.62, 2.65, 0.72, { noCollide: true }); box(x + 1.5, 0, z, 0.62, 2.65, 0.72, { noCollide: true });
+      for (let i = -2; i <= 2; i++) box(x + i * 0.5, 3.25, z, 0.08, 0.95, 0.08, o);
+      box(x, 3.25, z, 2.5, 0.1, 0.1, o);
+    } else {
+      box(x, 0, z - 1.5, 0.72, 2.65, 0.62, { noCollide: true }); box(x, 0, z + 1.5, 0.72, 2.65, 0.62, { noCollide: true });
+      for (let i = -2; i <= 2; i++) box(x, 3.25, z + i * 0.5, 0.08, 0.95, 0.08, o);
+      box(x, 3.25, z, 0.1, 0.1, 2.5, o);
+    }
+    const dirSign = alongX ? (z < 0 ? 1 : -1) : (x < 0 ? 1 : -1);
+    const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(1, 1, 1), tmpY = new THREE.Vector3(0, 1, 0);
+    for (const side of [-1, 1]) {
+      const hx = alongX ? x + side * 1.24 : x + dirSign * 0.25;
+      const hz = alongX ? z + dirSign * 0.25 : z + side * 1.24;
+      const baseAng = alongX ? (side < 0 ? 0 : Math.PI) : (side < 0 ? -Math.PI / 2 : Math.PI / 2);
+      const swing = (dirSign > 0 ? -1 : 1) * side * 1.18;
+      tmpQ.setFromAxisAngle(tmpY, baseAng + swing);
+      tmpM.compose(new THREE.Vector3(hx, 0, hz), tmpQ, tmpS);
+      addGeo(new THREE.BoxGeometry(1.18, 2.55, 0.16).translate(0.59, 1.275, 0).applyMatrix4(tmpM), WD);
+      for (const yy of [0.42, 1.28, 2.15]) {
+        addGeo(new THREE.BoxGeometry(1.22, 0.14, 0.20).translate(0.60, yy, 0).applyMatrix4(tmpM), BK);
+        for (const rx of [0.22, 0.62, 1.0]) {
+          addGeo(new THREE.BoxGeometry(0.06, 0.06, 0.23).translate(rx, yy, 0).applyMatrix4(tmpM), INK.STEEL);
+        }
+      }
+      addGeo(new THREE.TorusGeometry(0.11, 0.025, 4, 10).translate(0.95, 1.15, 0.12).applyMatrix4(tmpM), INK.GOLD);
+    }
   }
-  // a torch on a post: the flame is drawn as a little stack of orange tongues
-  function torch(x, y, z, h = 3) { (L.lights || (L.lights = [])).push({ pos: new THREE.Vector3(x, y + h + 0.6, z), color: [1.0, 0.55, 0.22], radius: 8, intensity: 2.3, flicker: true }); box(x, y, z, 0.18, h, 0.18, { noCollide: true, ink: WD }); addGeo(new THREE.CylinderGeometry(0.3, 0.16, 0.3, 6).translate(x, y + h + 0.15, z), BK); for (let i = 0; i < 3; i++) addGeo(new THREE.ConeGeometry(0.16 - i * 0.03, 0.6 - i * 0.1, 5).translate(x + (i - 1) * 0.08, y + h + 0.55 + i * 0.08, z), WD); }
+  // a torch on a post (or wall sconce when h===0): glowing flickering flame queued for instanced animation
+  function torch(x, y, z, h = 3) {
+    (L.lights || (L.lights = [])).push({ pos: new THREE.Vector3(x, y + h + 0.65, z), color: [1.0, 0.56, 0.20], radius: 11.5, intensity: 3.1, flicker: true });
+    if (h > 0.1) box(x, y, z, 0.18, h, 0.18, { noCollide: true, ink: WD });
+    addGeo(new THREE.CylinderGeometry(0.28, 0.14, 0.30, 7).translate(x, y + h + 0.15, z), BK);
+    addGeo(new THREE.TorusGeometry(0.29, 0.03, 4, 10).rotateX(Math.PI / 2).translate(x, y + h + 0.26, z), INK.STEEL);
+    _torchSpots.push([x, y + h + 0.34, z, Math.random() * TAU]);
+  }
   // breakables: barrels, crates, hay bales and straw training dummies
   const barrel = (x, z, y = 0) => breakable('barrel', x, y, z, 1.1, 1.2, 1.1, (g) => { g.add(mesh(new THREE.CylinderGeometry(0.5, 0.45, 1.2, 10).translate(0, 0.6, 0), WD)); for (const yy of [0.25, 0.95]) g.add(mesh(new THREE.TorusGeometry(0.5, 0.04, 4, 14).rotateX(Math.PI / 2).translate(0, yy, 0), BK)); }, { hp: 30, ink: WD });
   const crate = (x, z, y = 0) => breakable('crate', x, y, z, 1.1, 1.1, 1.1, (g) => { g.add(mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1).translate(0, 0.55, 0), WD)); for (const k of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(1.14, 0.12, 0.12).translate(0, 0.55 + k * 0.35, 0.56), BK)); g.add(mesh(new THREE.BoxGeometry(0.12, 1.0, 0.12).rotateZ(0.78).translate(0, 0.55, 0.56), BK)); }, { hp: 30, ink: WD });
@@ -717,6 +786,123 @@ function buildCastle(B, arena = false) {
     // scattered cover in the open middle: hay, stone blocks and crates
     box(-16, 0, -8, 2.2, 1.2, 2.2); box(18, 0, -10, 2.2, 1.6, 2.2); hay(-20, 8, 0, true); hay(-20, 9.6, 0, true); hay(20, -2); hay(21.6, -2);
     box(-8, 0, -18, 4, 1.1, 1.2); box(8, 0, -18, 4, 1.1, 1.2); box(0, 0, 22, 5, 0.5, 1.4, { ink: WD }); box(-24, 0, -18, 2.4, 2.6, 2.4, { ink: WD }); box(26, 0, -18, 2.4, 2.6, 2.4, { ink: WD });
+    // Warm keep archway sconces so the central keep glows vividly on Stormy Night
+    for (const [tx, ty, tz] of [[-5.6, 2.1, 5.8], [5.6, 2.1, 5.8], [-5.6, 2.1, -5.8], [5.6, 2.1, -5.8], [0, 5.8, 6.2], [0, 9.8, 6.2]]) {
+      addGeo(new THREE.BoxGeometry(0.14, 0.14, 0.42).translate(tx, ty - 0.1, tz), BK);
+      torch(tx, ty, tz, 0);
+    }
+    // Outer castle moat ring (reflective INK.WATER at y=-0.22 inside terrainHeight channel 61.5..76.5) + stone coping + 4 drawbridges
+    {
+      const mIn = 62.6, mOut = 74.8, mW = mOut - mIn, mLen = mOut * 2, mC = (mIn + mOut) * 0.5, mY = -0.22;
+      const wGeo = mergeGeometries([
+        new THREE.PlaneGeometry(mLen, mW).rotateX(-Math.PI / 2).translate(0, mY, -mC),
+        new THREE.PlaneGeometry(mLen, mW).rotateX(-Math.PI / 2).translate(0, mY, mC),
+        new THREE.PlaneGeometry(mW, mIn * 2).rotateX(-Math.PI / 2).translate(-mC, mY, 0),
+        new THREE.PlaneGeometry(mW, mIn * 2).rotateX(-Math.PI / 2).translate(mC, mY, 0),
+      ], false);
+      const moat = new THREE.Mesh(wGeo, makeInkMaterial({ ink: WA, noTex: true, noCut: true }));
+      moat.userData.noShadow = true; moat.receiveShadow = false;
+      scene.add(moat); L.meshes.push(moat);
+      // Low stone embankment coping lining BOTH inner and outer moat banks (1 merged mesh)
+      const cGeos = [];
+      for (const s of [-1, 1]) {
+        cGeos.push(new THREE.BoxGeometry(mIn * 2 + 1.2, 0.55, 0.90).translate(0, -0.05, s * mIn));
+        cGeos.push(new THREE.BoxGeometry(0.90, 0.55, mIn * 2 + 1.2).translate(s * mIn, -0.05, 0));
+        cGeos.push(new THREE.BoxGeometry(mOut * 2 + 1.6, 0.55, 0.95).translate(0, -0.10, s * mOut));
+        cGeos.push(new THREE.BoxGeometry(0.95, 0.55, mOut * 2 + 1.6).translate(s * mOut, -0.10, 0));
+      }
+      addGeo(mergeGeometries(cGeos, false), ST);
+      // 4 iron-chained timber drawbridges spanning N/S/E/W approaches
+      const brGeosW = [], brGeosI = [];
+      for (const [bx, bz, alongX] of [[0, mC, false], [0, -mC, false], [mC, 0, true], [-mC, 0, true]]) {
+        const bw = alongX ? mW + 1.8 : 5.4, bd = alongX ? 5.4 : mW + 1.8;
+        brGeosW.push(new THREE.BoxGeometry(bw, 0.42, bd).translate(bx, 0.16, bz));
+        for (const side of [-1, 1]) {
+          const rx = alongX ? bx : bx + side * 2.55, rz = alongX ? bz + side * 2.55 : bz;
+          brGeosW.push(new THREE.BoxGeometry(alongX ? bw : 0.24, 0.86, alongX ? 0.24 : bd).translate(rx, 0.72, rz));
+          const px = alongX ? (bx > 0 ? mIn - 0.3 : -mIn + 0.3) : bx + side * 2.5;
+          const pz = alongX ? bz + side * 2.5 : (bz > 0 ? mIn - 0.3 : -mIn + 0.3);
+          brGeosW.push(new THREE.BoxGeometry(0.36, 4.4, 0.36).translate(px, 2.2, pz));
+          const ch = new THREE.BoxGeometry(0.08, 7.6, 0.08);
+          ch.rotateX(alongX ? 0 : (bz > 0 ? -0.95 : 0.95));
+          ch.rotateZ(alongX ? (bx > 0 ? 0.95 : -0.95) : 0);
+          ch.translate(alongX ? bx - Math.sign(bx) * 2.8 : px, 2.4, alongX ? pz : bz - Math.sign(bz) * 2.8);
+          brGeosI.push(ch);
+        }
+      }
+      addGeo(mergeGeometries(brGeosW, false), WD);
+      addGeo(mergeGeometries(brGeosI, false), BK);
+    }
+  }
+  // Flush batched wind-waving cloth banners (1 draw call per color!)
+  for (const [ink, geos] of _clothGeos) {
+    if (!geos.length) continue;
+    const mg = mergeGeometries(geos, false);
+    const cm = new THREE.Mesh(mg, makeInkMaterial({ ink, clothWave: true, side: THREE.DoubleSide }));
+    cm.userData.noShadow = true;
+    scene.add(cm); L.meshes.push(cm);
+    for (const g of geos) g.dispose();
+  }
+  // Batched instanced flickering flames for every castle torch (2 draw calls total: outer FIRE + inner GOLD core)
+  if (_torchSpots.length) {
+    const fCount = _torchSpots.length;
+    const outerGeo = new THREE.ConeGeometry(0.18, 0.72, 6); outerGeo.translate(0, 0.34, 0);
+    const innerGeo = new THREE.ConeGeometry(0.10, 0.44, 5); innerGeo.translate(0, 0.22, 0);
+    const imOut = new THREE.InstancedMesh(outerGeo, makeInkMaterial({ ink: INK.FIRE, fill: true, noCut: true }), fCount);
+    const imIn = new THREE.InstancedMesh(innerGeo, makeInkMaterial({ ink: INK.GOLD, fill: true, noCut: true }), fCount);
+    imOut.userData.noShadow = true; imIn.userData.noShadow = true;
+    imOut.frustumCulled = false; imIn.frustumCulled = false;
+    scene.add(imOut, imIn); L.meshes.push(imOut, imIn);
+    const _td = new THREE.Object3D();
+    const updFlames = (t) => {
+      for (let i = 0; i < fCount; i++) {
+        const [tx, ty, tz, ph] = _torchSpots[i];
+        const fl = 0.86 + 0.24 * Math.sin(t * 9.5 + ph) + 0.14 * Math.sin(t * 17.3 + ph * 2.1);
+        const swayX = Math.sin(t * 5.2 + ph) * 0.18, swayZ = Math.cos(t * 4.4 + ph * 1.3) * 0.14;
+        _td.position.set(tx, ty, tz); _td.rotation.set(swayZ, ph + t * 0.9, swayX); _td.scale.set(0.9 + 0.14 * fl, fl, 0.9 + 0.14 * fl); _td.updateMatrix();
+        imOut.setMatrixAt(i, _td.matrix);
+        _td.position.set(tx + swayX * 0.06, ty + 0.04, tz + swayZ * 0.06); _td.scale.set(0.85, fl * 0.92, 0.85); _td.updateMatrix();
+        imIn.setMatrixAt(i, _td.matrix);
+      }
+      imOut.instanceMatrix.needsUpdate = true; imIn.instanceMatrix.needsUpdate = true;
+    };
+    updFlames(0);
+    L.animated.push({ mesh: imOut, update: updFlames });
+  }
+  // Circling flock of birds (18 flapping swallow/raven silhouettes in 1 InstancedMesh = 1 draw call)
+  if (!arena) {
+    const bCount = 18;
+    const bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0, 0.35, -0.75, 0.18, -0.15, 0, 0, -0.18,
+      0, 0, 0.35, 0, 0, -0.18, 0.75, 0.18, -0.15,
+    ], 3));
+    bGeo.computeVertexNormals();
+    const bMat = makeInkMaterial({ ink: BK, noTex: true, noCut: true, side: THREE.DoubleSide });
+    const birds = new THREE.InstancedMesh(bGeo, bMat, bCount);
+    birds.userData.noShadow = true; birds.frustumCulled = false;
+    scene.add(birds); L.meshes.push(birds);
+    const bSeed = Array.from({ length: bCount }, (_, i) => ({
+      r: 32 + (i % 6) * 8.5, h: 28 + (i % 5) * 4.8, ph: (i / bCount) * TAU + (i % 3) * 0.4,
+      sp: 0.16 + (i % 4) * 0.032, bob: 1.5 + (i % 3) * 0.9, sc: 0.78 + (i % 4) * 0.18,
+    }));
+    const _bd = new THREE.Object3D();
+    const updBirds = (t) => {
+      for (let i = 0; i < bCount; i++) {
+        const s = bSeed[i], a = t * s.sp + s.ph;
+        const x = Math.cos(a) * s.r, z = Math.sin(a) * s.r * 0.88;
+        const y = s.h + Math.sin(t * 0.9 + s.ph) * s.bob;
+        const flap = 0.65 + 0.55 * Math.sin(t * 8.5 + i * 1.9);
+        _bd.position.set(x, y, z);
+        _bd.rotation.set(0.08 * Math.sin(t * 2 + i), -a + Math.PI / 2, 0.28);
+        _bd.scale.set(s.sc, s.sc * flap, s.sc);
+        _bd.updateMatrix();
+        birds.setMatrixAt(i, _bd.matrix);
+      }
+      birds.instanceMatrix.needsUpdate = true;
+    };
+    updBirds(0);
+    L.animated.push({ mesh: birds, update: updBirds });
   }
 
   // ---------------- around and above: keep arena fallback; Castle uses Phase 2 Nature PBR terrain, GLTF rocks & branching trees ----------------

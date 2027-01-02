@@ -270,11 +270,23 @@ export class VoxelWorld {
     this.pendingSeeds = []; this.falling = []; this.changed = false; this.everChanged = false;
     this.rubble = new Rubble(this, scene); this.meshes = [this.rubble.mesh]; this.props = new Props(this);
     this.boxPool = Array.from({ length: 8192 }, () => ({ min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 }, data: { vox: true }, _q: -1 })); this.boxNext = 0;
-    this.onCrush = null; this.onSettle = null; this.onCarve = null; this.onCarveBand = null; this.impulse = null; this.onRepair = null; this.isOccupied = null;
+    this.onCrush = null; this.onSettle = null; this.onCarve = null; this.onCarveBand = null; this.impulse = null; this.onRepair = null; this.onDamageStage = null; this.isOccupied = null;
     this.repairMap = new Map(); this.repairMode = 'timed'; this.repairDelay = 14; this._clock = 0; this._repairSndT = 0;
+    this._dmgClusters = new Map();
     // weak materials (wood, leather, leaves) can rest on stone, but stone cannot hang off them: a
     // stone keep tied to the world only by plank bridges comes down
     this.weak = new Uint8Array(256); for (const m of [INK.ORANGE, INK.LEATHER, INK.FOLIAGE]) this.weak[m + 1] = 1;
+  }
+  _bumpDamageCluster(cx, cy, cz, count, r) {
+    const k = `${Math.floor(cx / 6)},${Math.floor(cy / 6)},${Math.floor(cz / 6)}`;
+    let rec = this._dmgClusters.get(k);
+    if (!rec) { rec = { count: 0, stage: 0 }; this._dmgClusters.set(k, rec); }
+    rec.count += count;
+    const ns = rec.count >= 105 ? 3 : rec.count >= 42 ? 2 : rec.count >= 10 ? 1 : 0;
+    if (ns > rec.stage) {
+      rec.stage = ns;
+      if (this.onDamageStage) this.onDamageStage({ x: cx, y: cy, z: cz }, ns, r);
+    }
   }
   _recordRepair(i, x, y, z, origVal, delayScale = 1) {
     if (!origVal || this.repairMap.has(i)) return;
@@ -447,6 +459,7 @@ export class VoxelWorld {
     if (this.fx && opts.dust !== false) { const dn = Math.min(26, 4 + n * 0.08); for (let k = 0; k < dn; k++) { const j = Math.floor(Math.random() * n) * 4; _v.set(this.ox + (removed[j] + 0.5) * VOX, this.oy + (removed[j + 1] + 0.5) * VOX, this.oz + (removed[j + 2] + 0.5) * VOX); this.fx.smoke.spawn(_v, { size: rand(0.22, 0.45), rise: 0.8, life: rand(1.4, 2.8), vel: _v2.subVectors(_v, center).normalize().multiplyScalar(rand(1, 4)), spread: 0.6, hot: opts.hot ?? 0 }); } }
     if (opts.wake !== false) this.rubble.wake(center, r + 2);
     if (this.onCarve) this.onCarve(center, r);
+    this._bumpDamageCluster(cx, cy, cz, n, r);
     // everything touching the hole gets its support checked (next update, batched)
     // (the earth itself always stands: only what is above it needs checking)
     const gy = this.gy;
@@ -649,6 +662,9 @@ export class VoxelWorld {
         }
         this.cells[idx] = rec.orig;
         this.repairMap.delete(idx);
+        const ck = `${Math.floor(wx / 6)},${Math.floor(wy / 6)},${Math.floor(wz / 6)}`;
+        const drec = this._dmgClusters.get(ck);
+        if (drec) { drec.count -= 1; if (drec.count <= 0) this._dmgClusters.delete(ck); else if (drec.count < 10) drec.stage = 0; else if (drec.count < 42 && drec.stage > 1) drec.stage = 1; else if (drec.count < 105 && drec.stage > 2) drec.stage = 2; }
         this._markDirty(rec.x, rec.y, rec.z);
         fixed++;
         if (fixed % 8 === 1 && this.fx) {
